@@ -232,3 +232,39 @@ a:focus-visible { outline: 2px solid #91a6ff; outline-offset: 4px; }
 .dataset-file-editor { display: flex; flex-direction: column; }
 .dataset-file-editor > * { flex-shrink: 0; }
 .dataset-file-editor > .dataset-tab-panel { display: flex; flex-direction: column; }
+
+/* 스테이지 캔버스는 창의 남은 본문 높이를 사용합니다. */
+.stage-editor-page { display:flex; flex-direction:column; flex:1; min-height:0; gap:12px; }
+.stage-page-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; }
+.stage-page-heading h1 { margin:0; } .stage-page-heading p { margin:6px 0 0; color:#64748b; }
+.stage-toolbar, .stage-create-form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.stage-toolbar label { display:flex; align-items:center; gap:6px; }
+.stage-toolbar select { max-width:220px; } .stage-create-form input { flex:1; min-width:160px; }
+.stage-editor-body { display:flex; flex:1; min-height:480px; gap:12px; }
+.stage-canvas { flex:1; min-width:0; min-height:480px; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; background:#f8fafc; }
+.stage-palette, .stage-properties { width:220px; flex-shrink:0; overflow:auto; padding:14px; border:1px solid #dbe2ea; border-radius:8px; }
+.stage-palette h2, .stage-properties h2 { font-size:15px; margin:0 0 12px; }
+.stage-palette p, .stage-properties p { font-size:12px; color:#64748b; }
+.stage-palette button, .stage-palette input, .stage-properties button, .stage-properties input, .stage-properties textarea { width:100%; margin:0 0 10px; box-sizing:border-box; }
+.stage-properties textarea { font:12px/1.6 monospace; resize:vertical; }
+.stage-palette h2:not(:first-child) { margin-top:24px; }
+.stage-flow-node { width:190px; padding:12px 14px; background:white; border:1px solid #94a3b8; border-radius:8px; box-shadow:0 2px 5px #0f172a12; font-size:13px; }
+.stage-flow-node.selected { outline:2px solid #2563eb; }
+.stage-flow-node.input, .stage-flow-node.output { border-color:#0d9488; background:#f0fdfa; width:155px; }
+.stage-node-kind { font-size:10px; color:#64748b; margin-bottom:6px; }
+.stage-port-columns { display:flex; justify-content:space-between; gap:16px; margin:12px -14px -4px; }
+.stage-port { position:relative; min-height:26px; padding:4px 12px; font-size:11px; }
+.output-port { text-align:right; } .stage-flow-node .react-flow__handle { width:9px; height:9px; background:#2563eb; border:2px solid white; }
+.stage-error { color:#b91c1c; margin:0; }
+@media(max-width:1100px) { .stage-properties { width:180px; } .stage-palette { width:170px; } }
+.dataset-list-layout .stage-editor-page { height:100%; min-height:0; }
+.stage-editor-page > :not(.stage-editor-body) { flex-shrink:0; }
+.stage-flow-node { color:#172033; }
+.stage-editor-page :is(button,input,select,textarea) { border:1px solid #65718b; border-radius:6px; padding:8px 10px; font:inherit; background:#171c26; color:#eef1f7; }
+.stage-editor-page button { cursor:pointer; }
+.stage-editor-page button:hover:not(:disabled) { background:#283555; }
+.stage-editor-page :is(button,input,select,textarea):disabled { opacity:.5; cursor:default; }
+.stage-editor-page :is(button,input,select,textarea):focus-visible { outline:2px solid #91a6ff; outline-offset:2px; }
+.stage-editor-page .react-flow__controls button { background:white; color:#172033; padding:5px; border:0; }
+.stage-page-heading p, .stage-palette p, .stage-properties p { color:#aab2c2; }
+.stage-error { color:#ffb4b4; }

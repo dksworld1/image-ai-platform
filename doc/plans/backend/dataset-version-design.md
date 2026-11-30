@@ -5,7 +5,7 @@
 - 구현 상태: 미구현
 - 갱신일: 2026-11-22
 - 관련 결정: [ADR-052](../../decisions/ADR-052-immutable-derived-datasets.md)
-- 관련 문서: [데이터셋 단계](stage-03-datasets.md), [파이썬 플러그인 스테이지 설계](python-plugin-stage-design.md)
+- 관련 문서: [데이터셋 단계](stage-03-datasets.md), [파이썬 플러그인 프로세서 설계](python-plugin-stage-design.md)
 
 ## 문제와 목표
 

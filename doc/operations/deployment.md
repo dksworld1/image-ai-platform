@@ -432,3 +432,15 @@ app DB에 V27__create_dataset_versions.sql을 적용합니다. 기존 마이그�
 ## 통합 데이터셋 관리 페이지 — 2026-11-23
 
 현재 진입점은 /datasets/manage?datasetId=... 하나입니다. 독립 버전 메뉴는 제거했고 /datasets/versions와 /datasets/images의 기존 주소는 통합 주소로 연결합니다. 편집 중 mode=edit는 새로고침 후 현재 편집본 재진입용이며 과거 버전을 자동 적용하지 않습니다. 스냅샷 API·권한·DB 스키마는 변경하지 않았습니다. 프런트 빌드와 테스트 39개·응답 대체 브라우저 시나리오가 통과했습니다. 이번 프런트 변경으로 백엔드를 재시작하지 않았습니다. 위 독립 버전 페이지 배포 기록은 이전 UI 이력입니다.
+
+## 스테이지 편집·저장 적용 — 2026-11-30
+
+V33은 app DB에 processor 4개와 stage 7개 테이블을 생성합니다. 운영에는 기존 절차대로 백업 후 migration을 적용하고 필요한 역할에 `stage:definition:read/create/update/publish`를 명시적으로 연결합니다. common R__09는 권한 정의만 만들며 운영 관리자에게 자동 부여하지 않습니다. 이번 작업에서 운영 DB에는 적용하지 않았습니다.
+
+local 전용 R__local_z_stage_seed는 workspace seed 이후 두 공통 공간에 편집 예시 프로세서 3개씩과 admin의 정의 관리 권한을 추가합니다. 운영 프로필은 local seed 경로를 포함하지 않습니다. 예시 code_ref는 편집용이며 실제 파이썬 실행·파일 출력은 지원하지 않습니다. 운영 카탈로그 등록·스크립트 배포 API는 후속이므로 빈 카탈로그인 공간에서는 프로세서 배치가 불가능합니다.
+
+프런트는 npm install 후 기존 빌드 명령을 사용합니다. @xyflow/react 12를 추가했고 캔버스 페이지는 별도 청크로 불러옵니다. 새 설정값·환경 변수는 추가하지 않았습니다.
+
+Linux 검증 환경은 Maven·JDK가 부족하여 /tmp에 JDK21/Maven을 준비했고, 환경 프록시와 시스템 CA를 사용하는 임시 Maven 설정으로 검증했습니다. 프로젝트 설정에는 추가하지 않았습니다. 기존 bin/start-local-backend.sh를 통해 local 8080 서버를 기동했고 GET /api/health의 UP을 확인했습니다. 프런트 Vite는 local.settings.ps1의 4173에서 실행했습니다. 기존 앱 리스너가 없어서 종료한 프로세스는 없습니다.
+
+local DB에는 V33과 local 예시 seed가 적용됐으며 Chromium으로 확인용 스테이지를 생성했습니다. 데이터셋 파일과 기존 버전은 변경하지 않았습니다. 선별 검증 결과는 [구현 결과](../plans/backend/pipeline-flow-persistence-design.md#구현-결과--2026-11-30)를 따릅니다.

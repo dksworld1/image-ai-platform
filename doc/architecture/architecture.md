@@ -170,3 +170,9 @@ DB 테이블은 `doc/db-schema/tables/` 아래 업무 그룹별 정의서로 관
 데이터 파일은 DatasetFileController → DatasetFileService → DatasetFileDao/MyBatisDatasetFileDao와 별도 mapper·dataset_file/history로 관리합니다. 이미지 모델·저장소·권한을 합치지 않습니다. 데이터 파일은 원본 바이너리 보관과 메타데이터 수명 주기를 담당하고 내용 파싱·분석 파이프라인은 담당하지 않습니다. 권한과 HTTP 상세는 [API](../api/api.md#데이터-파일-api--2026-11-13), 채택 근거는 [ADR-043](../decisions/ADR-043-dataset-file-tabs.md)을 따릅니다.
 
 후속 [ADR-044](../decisions/ADR-044-data-file-binary-upload.md)에 따라 데이터 파일은 이미지도 허용하며 확장자·내용을 판별하지 않습니다. 데이터 파일 경로에서는 이미지 처리·썸네일 생성을 수행하지 않습니다.
+
+## 스테이지 정의 모듈 — 2026-11-30
+
+React Flow 12의 `/stages` 편집기가 라이브러리 객체와 독립적인 JSON 정의를 전송합니다. stage 패키지의 StageController → StageService → StageDao/MyBatisStageDao → app DB로 저장합니다. 프로세서 카탈로그 4개와 스테이지 정의 7개 테이블은 V33이며 상위 파이프라인·실행기는 후속입니다. 도메인 record는 StageDefinition(전송 구조), StageRows(관계형 행)로 구분합니다.
+
+Method Security가 기능 권한, 서비스가 공간 멤버십·관리 범위와 그래프를 검사합니다. 버전 잠금·revision으로 작성본 충돌을 차단하고 연결·노드·포트를 트랜잭션으로 교체합니다. 공개된 스테이지 정의와 참조하는 공개 프로세서 버전은 고정합니다. GET도 버전 행을 잠근 상태에서 구성 행을 읽어 저장 중의 서로 다른 그래프를 섞지 않습니다. 상세는 [ADR-057](../decisions/ADR-057-stage-flow-persistence.md), [API](../api/api.md#스테이지-정의-편집--2026-11-30)를 따릅니다.

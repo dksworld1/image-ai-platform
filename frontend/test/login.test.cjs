@@ -99,11 +99,11 @@ test('데이터 파일 업로드는 파일별 설명과 수정 모드를 별도 
   await assert.rejects(uploadFile('dataset', file, 'token'), /권한/)
 })
 
-test('데이터셋 관리 화면은 두 파일 탭과 직접 진입한 데이터 파일 선택 상태를 제공한다', t => {
+test('작업본 파일 편집기는 두 파일 탭과 직접 진입한 데이터 파일 선택 상태를 제공한다', t => {
   const previous = globalThis.window
   globalThis.window = { location: { search: '?tab=files' } }
   t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous })
-  const markup = renderToStaticMarkup(React.createElement(require('../src/pages/DatasetFileEditor.tsx').default, { accessToken: 'token', datasetId: 'd', onBusyChange() {}, onDirtyChange() {} }))
+  const markup = renderToStaticMarkup(React.createElement(require('../src/pages/DatasetFileEditor.tsx').default, { accessToken: 'token', target: { datasetId: 'draft-working-dataset', name: '작업본', workspaceId: 'space', workspaceName: '공간' }, onBusyChange() {}, onDirtyChange() {} }))
   assert.match(markup, /현재 편집본 파일 관리/)
   assert.match(markup, /id="dataset-tab-files"[^>]*aria-selected="true"/)
   assert.match(markup, /이미지 파일/)
@@ -469,31 +469,40 @@ test('버전 생성 통신 실패는 자동 재시도하지 않고 목록 확인
   assert.equal(request.mock.callCount(), 1)
 })
 
-test('과거 버전 편집 시작은 선택한 고정 버전에만 POST하고 새 버전을 생성하지 않는다', async t => {
-  const { restoreDatasetVersion } = require('../src/api/datasetVersions.ts')
-  const version = { versionId: 'v5', versionNumber: 5 }
-  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(version))
+test('과거 버전 편집 시작은 선택한 버전으로 독립 작업본을 생성한다', async t => {
+  const { startDatasetVersionDraft } = require('../src/api/datasetVersions.ts')
+  const draft = { draftId: 'draft-1', workingDatasetId: 'working-1', baseVersionId: 'v/5', baseVersionNumber: 5 }
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(draft))
   const controller = new AbortController()
-  assert.deepEqual(await restoreDatasetVersion('data/set', 'v/5', 'current-token', controller.signal), version)
+  assert.deepEqual(await startDatasetVersionDraft('data/set', 'v/5', 'current-token', controller.signal), draft)
   const [url, options] = request.mock.calls[0].arguments
-  assert.equal(url, '/api/datasets/data%2Fset/versions/v%2F5/restore')
+  assert.equal(url, '/api/datasets/data%2Fset/versions/v%2F5/drafts')
   assert.equal(options.method, 'POST')
   assert.equal(options.headers.Authorization, 'Bearer current-token')
+  assert.equal(options.headers['Content-Type'], 'application/json')
   assert.equal(options.signal, controller.signal)
+  assert.deepEqual(JSON.parse(options.body), {})
   assert.equal(request.mock.callCount(), 1)
 })
 
-test('기준 파일 누락은 편집본 유지로 안내하고 적용 통신 오류를 자동 재시도하지 않는다', async t => {
-  const { restoreDatasetVersion } = require('../src/api/datasetVersions.ts')
+test('작업본 생성은 기준 파일 오류를 안내하고 통신 실패·취소를 자동 재시도하지 않는다', async t => {
+  const { startDatasetVersionDraft } = require('../src/api/datasetVersions.ts')
+  const controller = new AbortController()
   const request = t.mock.method(globalThis, 'fetch', async () => new Response('private server information', { status: 409 }))
-  await assert.rejects(restoreDatasetVersion('d', 'v5', 'token'), error => {
-    assert.match(error.message, /현재 편집본은 유지/)
+  await assert.rejects(startDatasetVersionDraft('d', 'v5', 'token', controller.signal), error => {
+    assert.match(error.message, /기준 버전의 파일을 확인할 수 없습니다/)
     assert.doesNotMatch(error.message, /private server/)
     return true
   })
-  request.mock.mockImplementation(async () => { throw new Error('network') })
-  await assert.rejects(restoreDatasetVersion('d', 'v5', 'token'), /현재 파일 목록을 확인/)
+  const failure = new Error('network failure')
+  request.mock.mockImplementation(async () => { throw failure })
+  await assert.rejects(startDatasetVersionDraft('d', 'v5', 'token', controller.signal), error => error === failure)
   assert.equal(request.mock.callCount(), 2)
+  const cancelled = new DOMException('Cancelled', 'AbortError')
+  controller.abort()
+  request.mock.mockImplementation(async () => { throw cancelled })
+  await assert.rejects(startDatasetVersionDraft('d', 'v5', 'token', controller.signal), error => error === cancelled)
+  assert.equal(request.mock.callCount(), 3)
 })
 
 test('통합 데이터셋 관리는 버전 목록부터 진입하고 별도 버전 메뉴를 제공하지 않는다', t => {
@@ -517,13 +526,14 @@ test('통합 관리 진입 시 파일 편집은 바로 열리지 않는다', t =
   assert.match(html, /데이터셋 관리/)
 })
 
-test('데이터셋 관리의 이미지·데이터 파일 탭에는 일반 업로드만 제공한다', t => {
+test('작업본의 두 파일 탭은 일반 업로드와 선택 삭제를 제공하고 수정 업로드 버튼은 두지 않는다', t => {
   sessionStorageForTest(t)
   saveAuthSession({ accessToken: 'saved-token', userKey: 'admin-key', userId: 'admin', username: 'Test User', tokenType: 'Bearer', expiresIn: 900 })
   for (const tab of ['images', 'files']) {
     globalThis.window.location = { pathname: '/datasets/manage', search: '?datasetId=d1&tab=' + tab }
-    const html = renderToStaticMarkup(React.createElement(require('../src/pages/DatasetFileEditor.tsx').default, { accessToken: 'token', datasetId: 'd1', onBusyChange() {}, onDirtyChange() {} }))
-    assert.doesNotMatch(html, /수정 업로드|기존 파일을 덮어씁니다|선택 삭제|삭제 중/)
+    const html = renderToStaticMarkup(React.createElement(require('../src/pages/DatasetFileEditor.tsx').default, { accessToken: 'token', target: { datasetId: 'draft-working-dataset', name: '작업본', workspaceId: 'space', workspaceName: '공간' }, onBusyChange() {}, onDirtyChange() {} }))
+    assert.doesNotMatch(html, /수정 업로드|기존 파일을 덮어씁니다/)
+    assert.match(html, /<button[^>]*disabled=[^>]*>선택 삭제<\/button>/)
     assert.match(html, /업로드<\/button>/)
   }
 })

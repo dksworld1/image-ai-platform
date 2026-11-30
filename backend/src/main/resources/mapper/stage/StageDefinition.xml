@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="stageDefinition">
+<resultMap id="StageRow" type="com.imageaiplatform.stage.domain.StageRows$StageRow"><constructor>
+<arg column="stage_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="description" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertStageRow">INSERT INTO stage(stage_id,workspace_id,name,description,created_at,updated_at,created_by,updated_by) VALUES(#{stageId},#{workspaceId},#{name},#{description,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="VersionRow" type="com.imageaiplatform.stage.domain.StageRows$VersionRow"><constructor>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="stage_id" javaType="java.lang.String"/>
+<arg column="version_no" javaType="java.lang.Integer"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="revision" javaType="java.lang.Long"/>
+<arg column="viewport_x" javaType="java.math.BigDecimal"/>
+<arg column="viewport_y" javaType="java.math.BigDecimal"/>
+<arg column="viewport_zoom" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertVersionRow">INSERT INTO stage_version(stage_version_id,stage_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom,created_at,updated_at,created_by,updated_by) VALUES(#{stageVersionId},#{stageId},#{versionNo},#{status},#{revision},#{viewportX},#{viewportY},#{viewportZoom},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="NodeRow" type="com.imageaiplatform.stage.domain.StageRows$NodeRow"><constructor>
+<arg column="processor_node_id" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="client_key" javaType="java.lang.String"/>
+<arg column="processor_version_id" javaType="java.lang.String"/>
+<arg column="label" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="parameters_json" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertNodeRow">INSERT INTO stage_processor_node(processor_node_id,stage_version_id,client_key,processor_version_id,label,position_x,position_y,parameters_json,created_at,updated_at,created_by,updated_by) VALUES(#{processorNodeId},#{stageVersionId},#{clientKey},#{processorVersionId},#{label},#{positionX},#{positionY},#{parametersJson,jdbcType=CLOB},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="InputRow" type="com.imageaiplatform.stage.domain.StageRows$InputRow"><constructor>
+<arg column="stage_input_id" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="input_name" javaType="java.lang.String"/>
+<arg column="description" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertInputRow">INSERT INTO stage_input(stage_input_id,stage_version_id,input_name,description,position_x,position_y,created_at,updated_at,created_by,updated_by) VALUES(#{stageInputId},#{stageVersionId},#{inputName},#{description,jdbcType=VARCHAR},#{positionX},#{positionY},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="EdgeRow" type="com.imageaiplatform.stage.domain.StageRows$EdgeRow"><constructor>
+<arg column="edge_id" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="source_processor_node_id" javaType="java.lang.String"/>
+<arg column="source_processor_output_id" javaType="java.lang.String"/>
+<arg column="target_processor_node_id" javaType="java.lang.String"/>
+<arg column="target_processor_input_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertEdgeRow">INSERT INTO stage_processor_edge(edge_id,stage_version_id,source_processor_node_id,source_processor_output_id,target_processor_node_id,target_processor_input_id,created_at,updated_at,created_by,updated_by) VALUES(#{edgeId},#{stageVersionId},#{sourceProcessorNodeId},#{sourceProcessorOutputId},#{targetProcessorNodeId},#{targetProcessorInputId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="BindingRow" type="com.imageaiplatform.stage.domain.StageRows$BindingRow"><constructor>
+<arg column="binding_id" javaType="java.lang.String"/>
+<arg column="stage_input_id" javaType="java.lang.String"/>
+<arg column="target_processor_node_id" javaType="java.lang.String"/>
+<arg column="target_processor_input_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertBindingRow">INSERT INTO stage_input_binding(binding_id,stage_input_id,target_processor_node_id,target_processor_input_id,created_at,updated_at,created_by,updated_by) VALUES(#{bindingId},#{stageInputId},#{targetProcessorNodeId},#{targetProcessorInputId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="OutputRow" type="com.imageaiplatform.stage.domain.StageRows$OutputRow"><constructor>
+<arg column="stage_output_id" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="output_name" javaType="java.lang.String"/>
+<arg column="source_processor_node_id" javaType="java.lang.String"/>
+<arg column="source_processor_output_id" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertOutputRow">INSERT INTO stage_output(stage_output_id,stage_version_id,output_name,source_processor_node_id,source_processor_output_id,position_x,position_y,created_at,updated_at,created_by,updated_by) VALUES(#{stageOutputId},#{stageVersionId},#{outputName},#{sourceProcessorNodeId},#{sourceProcessorOutputId},#{positionX},#{positionY},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="ProcessorRow" type="com.imageaiplatform.stage.domain.StageRows$ProcessorRow"><constructor>
+<arg column="processor_version_id" javaType="java.lang.String"/>
+<arg column="processor_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="version_no" javaType="java.lang.Integer"/>
+<arg column="parameter_defaults_json" javaType="java.lang.String"/>
+</constructor></resultMap>
+<resultMap id="PortRow" type="com.imageaiplatform.stage.domain.StageRows$PortRow"><constructor>
+<arg column="port_id" javaType="java.lang.String"/>
+<arg column="port_name" javaType="java.lang.String"/>
+<arg column="required" javaType="java.lang.Boolean"/>
+</constructor></resultMap>
+<select id="stage" resultMap="StageRow" useCache="false" flushCache="true">SELECT * FROM stage WHERE stage_id=#{value}</select>
+<select id="lockStage" resultMap="StageRow" useCache="false" flushCache="true">SELECT * FROM stage WHERE stage_id=#{value} FOR UPDATE</select>
+<select id="list" resultMap="StageRow" useCache="false" flushCache="true">SELECT * FROM stage WHERE workspace_id=#{value} ORDER BY updated_at DESC,stage_id</select>
+<select id="versions" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM stage_version WHERE stage_id=#{value} ORDER BY version_no DESC</select>
+<select id="version" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM stage_version WHERE stage_version_id=#{value}</select>
+<select id="lockVersion" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM stage_version WHERE stage_version_id=#{value} FOR UPDATE</select>
+<select id="nodes" resultMap="NodeRow" useCache="false" flushCache="true">SELECT * FROM stage_processor_node WHERE stage_version_id=#{value} ORDER BY client_key</select>
+<select id="inputs" resultMap="InputRow" useCache="false" flushCache="true">SELECT * FROM stage_input WHERE stage_version_id=#{value} ORDER BY input_name</select>
+<select id="edges" resultMap="EdgeRow" useCache="false" flushCache="true">SELECT * FROM stage_processor_edge WHERE stage_version_id=#{value} ORDER BY edge_id</select>
+<select id="outputs" resultMap="OutputRow" useCache="false" flushCache="true">SELECT * FROM stage_output WHERE stage_version_id=#{value} ORDER BY output_name</select>
+<select id="bindings" resultMap="BindingRow" useCache="false" flushCache="true">SELECT b.* FROM stage_input_binding b JOIN stage_input i ON i.stage_input_id=b.stage_input_id WHERE i.stage_version_id=#{value} ORDER BY binding_id</select>
+<select id="processors" resultMap="ProcessorRow" useCache="false" flushCache="true">SELECT v.processor_version_id,v.processor_id,p.workspace_id,p.name,v.version_no,v.parameter_defaults_json FROM processor_version v JOIN processor p ON p.processor_id=v.processor_id WHERE p.workspace_id=#{value} AND v.status='PUBLISHED' ORDER BY p.name,v.version_no</select>
+<select id="processorInputs" resultMap="PortRow" useCache="false" flushCache="true">SELECT processor_input_id AS port_id,port_name,required FROM processor_input WHERE processor_version_id=#{value} ORDER BY port_name</select>
+<select id="processorOutputs" resultMap="PortRow" useCache="false" flushCache="true">SELECT processor_output_id AS port_id,port_name,FALSE AS required FROM processor_output WHERE processor_version_id=#{value} ORDER BY port_name</select>
+<select id="isMember" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE'</select>
+<select id="isManager" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE' AND (w.owner_user_key=#{actor} OR m.role_code='ADMIN')</select>
+<update id="updateVersion">UPDATE stage_version SET status=#{status},revision=#{revision},viewport_x=#{viewportX},viewport_y=#{viewportY},viewport_zoom=#{viewportZoom},updated_at=#{updatedAt},updated_by=#{updatedBy} WHERE stage_version_id=#{stageVersionId}</update>
+<update id="touchStage">UPDATE stage SET updated_at=#{now},updated_by=#{actor} WHERE stage_id=#{stageId}</update>
+<delete id="deleteNodeRow">DELETE FROM stage_processor_node WHERE stage_version_id=#{value}</delete>
+<delete id="deleteInputRow">DELETE FROM stage_input WHERE stage_version_id=#{value}</delete>
+<delete id="deleteEdgeRow">DELETE FROM stage_processor_edge WHERE stage_version_id=#{value}</delete>
+<delete id="deleteBindingRow">DELETE FROM stage_input_binding WHERE stage_input_id IN (SELECT stage_input_id FROM stage_input WHERE stage_version_id=#{value})</delete>
+<delete id="deleteOutputRow">DELETE FROM stage_output WHERE stage_version_id=#{value}</delete>
+</mapper>

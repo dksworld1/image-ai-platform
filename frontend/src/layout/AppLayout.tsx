@@ -12,7 +12,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
     return path + (id ? '?datasetId=' + encodeURIComponent(id) : '')
   }
   return (
-    <div className={`app-layout${['/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
+    <div className={`app-layout${['/stages', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
       <header className="app-header">
         <a className="brand" href="/">Image AI Platform</a>
         <div className="header-account">
@@ -40,6 +40,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
 
           </ul>
         </details>
+        <a className="navigation-link" href="/stages" aria-current={currentPath === '/stages' ? 'page' : undefined}>스테이지 편집</a>
       </nav>
       <main className="app-main">{children}</main>
     </div>

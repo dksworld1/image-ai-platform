@@ -416,3 +416,24 @@ PUT 본문의 `changeNote`는 선택이며 최대 2,000자입니다. 두 API의 
 적용만으로 버전을 만들지 않습니다. 이미지/데이터 파일 관리 탭에서 편집하고 기존 POST /versions로 확정하면 최대 버전 번호+1을 발급합니다. v9까지 있는 데이터셋에서 v5를 적용하고 수정하면 다음 생성 버전은 v10입니다. base_version_id는 저장하지 않습니다.
 
 공유된 편집본을 변경하므로 미확정 변경을 보존하려면 먼저 버전을 생성해야 합니다. UI는 확인창·적용 중 중복 클릭/탭 전환 차단·실패 안내를 제공하며 네트워크 오류 시 자동 재시도하지 않습니다. 완료 기록은 기존 이미지·파일 UPDATE/DELETE 이력과 데이터셋 수정 감사 값으로 남깁니다. 반복 적용은 다시 작업 이력을 남길 수 있습니다.
+
+## 스테이지 정의 편집 — 2026-11-30
+
+프로세서는 개별 플러그인 처리 기능, 스테이지는 프로세서 흐름, 파이프라인은 스테이지 흐름입니다. 이번 API는 스테이지 정의만 관리하며 실행하지 않습니다. 계약 예시 JSON은 [정의 저장 제안서](../plans/backend/pipeline-flow-persistence-design.md#7-전송-json과-매핑-예시), 물리 구조는 [테이블 정의](../db-schema/tables/stage/README.md)를 따릅니다.
+
+| 메서드·경로 | 요청 | 응답·권한 |
+|---|---|---|
+| GET /api/stages?workspaceId={id} | 공간 ID | StageRow 배열, read |
+| GET /api/stages/processors?workspaceId={id} | 공간 ID | 공개 프로세서 버전·이름·기본 매개변수·입출력 포트 배열, read |
+| POST /api/stages | workspaceId, name(필수 200자), description(선택 2000자) | 201, 빈 DRAFT v1의 Detail, create |
+| GET /api/stages/{stageId} | 없음 | 최신 버전 Detail, read |
+| GET /api/stages/{stageId}/versions/{versionId} | 없음 | 지정 버전 Detail, read |
+| PUT /api/stages/{stageId}/versions/{versionId}/definition | schemaVersion=1, expectedRevision, viewport, inputs, processorNodes, processorEdges, inputBindings, outputs | 전체 정의 원자적 저장 후 Detail, update |
+| POST /api/stages/{stageId}/versions/{versionId}/publish | expectedRevision | 공개·고정 후 Detail, publish |
+| POST /api/stages/{stageId}/versions | baseVersionId(공개 버전) | 201, 다음 번호 DRAFT Detail, update |
+
+권한의 전체 이름은 `stage:definition:{read|create|update|publish}`입니다. 모든 동작은 활성 공간 멤버십이 필요합니다. 변경·공개는 생성자 또는 공간 소유자/ADMIN이어야 합니다. 프로세서 카탈로그 등록 API는 제공하지 않습니다.
+
+Detail은 `stage`, `version`, `versions`, `canManage`, `definition`입니다. version에 stageVersionId·versionNo·status·revision이 있고 definition.expectedRevision은 현재 revision입니다. create 직후 revision=0, 저장·공개 시 1 증가합니다. 공개 버전 수정과 revision 불일치, 기존 DRAFT가 있는 상태에서 새 작성본 생성은 409입니다. 인증 없음 401, 권한·공간·관리 범위 실패 403, 대상 없음 404, 그래프·문자열·좌표·필수 입력 오류 400입니다. 400/404/409 본문의 message는 사용자 안내입니다.
+
+작성본은 빈 그래프·미연결 필수 입력·최종 출력 생략이 가능합니다. 출력 행을 지정했다면 실제 프로세서 출력을 참조해야 합니다. 공개에는 하나 이상의 노드·최종 출력과 모든 필수 연결이 필요합니다. 입력당 공급원 하나, 동일 공간·포트 소속, DAG 규칙은 서버에서 검증합니다. JSON 파라미터는 객체여야 하며 플러그인별 매개변수 스키마·실파일 내용 검사는 후속입니다. 실행 결과 아티팩트 ID는 정의 저장 응답에 없습니다.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { AuthToken } from './api/auth'
 import { clearAuthSession, loadAuthSession, saveAuthSession } from './authSession'
 import AppLayout from './layout/AppLayout'
@@ -6,6 +6,7 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import DatasetCreatePage from './pages/DatasetCreatePage'
 import DatasetListPage from './pages/DatasetListPage'
+const StageEditorPage = lazy(() => import('./pages/StageEditorPage'))
 import DatasetManagePage from './pages/DatasetManagePage'
 
 export default function App() {
@@ -40,6 +41,7 @@ export default function App() {
   return (
     <AppLayout userId={token.userId} username={token.username} onLogout={logout} currentPath={path}>
       {path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />
+        : path === '/stages' ? <Suspense fallback={<p>스테이지 편집기를 불러오는 중입니다.</p>}><StageEditorPage accessToken={token.accessToken} /></Suspense>
         : path === '/datasets/new' ? <DatasetCreatePage accessToken={token.accessToken} />
         : path === '/datasets/manage' || path === '/datasets/images' ? <DatasetManagePage accessToken={token.accessToken} /> : (
         <section>
