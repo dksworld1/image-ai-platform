@@ -12,7 +12,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
     return path + (id ? '?datasetId=' + encodeURIComponent(id) : '')
   }
   return (
-    <div className={`app-layout${['/stages', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
+    <div className={`app-layout${['/pipelines', '/stages/image-processing', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
       <header className="app-header">
         <a className="brand" href="/">Image AI Platform</a>
         <div className="header-account">
@@ -40,7 +40,14 @@ export default function AppLayout({ children, userId, username, onLogout, curren
 
           </ul>
         </details>
-        <a className="navigation-link" href="/stages" aria-current={currentPath === '/stages' ? 'page' : undefined}>스테이지 편집</a>
+        <details className="navigation-group" open={currentPath.startsWith('/stages/')}>
+          <summary><h2 id="stage-menu-title">스테이지 편집</h2></summary>
+          <ul aria-labelledby="stage-menu-title">
+            <li><a className="navigation-link" href="/stages/image-processing"
+              aria-current={currentPath === '/stages/image-processing' ? 'page' : undefined}>이미지 처리</a></li>
+          </ul>
+        </details>
+        <a className="navigation-link" href="/pipelines" aria-current={currentPath === '/pipelines' ? 'page' : undefined}>파이프라인 편집</a>
       </nav>
       <main className="app-main">{children}</main>
     </div>

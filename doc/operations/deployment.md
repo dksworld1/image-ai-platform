@@ -444,3 +444,47 @@ local 전용 R__local_z_stage_seed는 workspace seed 이후 두 공통 공간에
 Linux 검증 환경은 Maven·JDK가 부족하여 /tmp에 JDK21/Maven을 준비했고, 환경 프록시와 시스템 CA를 사용하는 임시 Maven 설정으로 검증했습니다. 프로젝트 설정에는 추가하지 않았습니다. 기존 bin/start-local-backend.sh를 통해 local 8080 서버를 기동했고 GET /api/health의 UP을 확인했습니다. 프런트 Vite는 local.settings.ps1의 4173에서 실행했습니다. 기존 앱 리스너가 없어서 종료한 프로세스는 없습니다.
 
 local DB에는 V33과 local 예시 seed가 적용됐으며 Chromium으로 확인용 스테이지를 생성했습니다. 데이터셋 파일과 기존 버전은 변경하지 않았습니다. 선별 검증 결과는 [구현 결과](../plans/backend/pipeline-flow-persistence-design.md#구현-결과--2026-11-30)를 따릅니다.
+
+## 파이프라인 정의 저장 적용 — 2026-11-30
+
+V34는 app DB에 파이프라인 정의 7개 테이블을 추가합니다. 기존 V33과 스테이지 파일은 수정하지 않았습니다. 운영 적용 시 백업·migration 후 R__10의 pipeline:definition:read/create/update/publish를 필요한 역할에 명시적으로 연결합니다. local의 R__local_pipeline_permissions만 admin에 자동 부여하며 운영 프로필은 해당 seed를 읽지 않습니다. 배치할 스테이지는 같은 공간에서 먼저 공개해야 합니다.
+
+기존 local 앱의 프로세스·프로필·포트를 확인하고 종료한 뒤 bin/start-local-backend.sh로 8080 local 백엔드를 재기동했습니다. V34 적용 및 /api/health UP을 확인했습니다. 검증 환경은 기존 /tmp의 JDK21·Maven·프록시 설정을 재사용했으며 프로젝트 설정값·환경 변수·의존성은 추가하지 않았습니다. Vite 4173의 실제 API로 확인용 파이프라인과 공개 스테이지를 생성했습니다. 운영 DB·기존 데이터셋 파일은 변경하지 않았습니다. 실행 엔진 배포는 이번 범위가 아닙니다.
+
+## 스테이지 실행 엔진 적용 — 2026-12-01
+
+V35는 app DB에 stage_run·stage_run_input·processor_run·processor_attempt·processor_attempt_input·processor_attempt_output·stage_run_output을 추가합니다. R__11은 stage:execution:run/read 권한 카탈로그만 등록하고 local 전용 R__local_z_stage_execution이 admin에 연결합니다. 운영에는 기존 절차대로 백업·migration 후 필요한 역할에 명시적으로 부여합니다. 스테이지 실행자는 stage:definition:read 및 pipeline:artifact:read/create/update도 필요하고 데이터셋 입력이면 dataset:version:read가 필요합니다.
+
+일반 설정은 application.yaml의 app.stage-execution이며 프로필 차이만 application-local.yaml에서 덮어씁니다. 비밀값이나 외부 운영 매핑은 기존 spring.config.additional-location YAML 방식으로 제공합니다. 환경 변수를 읽는 프로젝트 코드는 추가하지 않았습니다.
+
+```yaml
+app:
+  stage-execution:
+    work-directory: /srv/image-ai/stage-runs
+    timeout: PT5M
+    max-log-bytes: 65536
+    deployments:
+      - code-ref: image-resize-v1
+        directory: /srv/image-ai/plugins/image-resize-v1
+    runtimes:
+      - runtime-ref: image-python-v1
+        executable: /srv/image-ai/python/image-v1/bin/python
+```
+
+processor_version의 code_ref·runtime_ref와 설정값을 일치시키며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 계약 1만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 매핑과 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
+
+local은 backend/plugins/local/file-copy-v1/main.py와 python3를 연결하고 두 공통 공간에 「파일 복사 (실행 예시)」 프로세서를 추가합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
+
+작업 폴더에는 시도별 request.json·result.json·입력 복사본과 원시 출력이 남습니다. 확정 아티팩트 파일은 별도 ArtifactStorage에 등록되므로 두 저장 위치를 혼동하지 않습니다. 자동 정리는 미구현이며 운영에서 보관 정책을 정해야 합니다. stdout/stderr DB 보관은 각각 max-log-bytes로 제한합니다. 스크립트는 자식 작업을 기다린 뒤 종료하고 백그라운드 작업을 남기지 않아야 합니다.
+
+동기 API 앞단의 프록시·클라이언트 제한 시간은 실제 작업 길이에 맞게 운영에서 설정해야 합니다. 통신 실패 시 실행 목록으로 결과를 확인합니다. JVM 강제 종료·DB 장애 시 RUNNING 상태가 남을 수 있으며 자동 복구·스케줄러·취소 API는 이번에 추가하지 않았습니다. 재시도는 새 실행이며 중복 실행 방지 키는 제공하지 않습니다.
+
+Java 21에서 관련 백엔드 24개 테스트를 통과했습니다. Linux 환경에서는 /tmp에 준비한 JDK21·Maven·프록시/시스템 CA 설정을 사용하고 기존 bin/start-local-backend.sh로 local 8080 서버를 기동했습니다. V35·local seed 적용과 health UP을 확인했습니다. 실제 API로 확인용 데이터셋·파일·고정 버전과 파일 복사 스테이지를 생성해 실행 성공·출력 아티팩트·기록 조회를 확인했습니다. 기존 앱 리스너는 없어 종료한 프로세스는 없으며, 운영 DB는 변경하지 않았습니다.
+
+## 동일 서버의 프로세서 병렬 실행 — 2026-12-02
+
+app.stage-execution.max-parallel-processors를 application.yaml에 추가했으며 기본값은 2입니다. 한 JVM의 모든 스테이지 실행이 같은 제한된 풀을 사용합니다. 1이면 순차 실행합니다. 변경 적용에는 서버 재기동이 필요합니다. GPU 하나를 공유하거나 메모리 사용이 큰 환경은 실제 자원에 맞게 값을 정합니다. 스테이지를 다른 서버로 나누어 실행하지 않습니다.
+
+추가 DB migration·권한·프런트 의존성은 없습니다. Python timeout은 각 작업이 시작한 뒤 프로세스에 적용되며 공유 풀의 큐 대기는 포함하지 않습니다. 첫 실패가 발생해도 이미 제출된 작업이 끝날 때까지 동기 요청이 유지될 수 있습니다. 트랜잭션은 작업 스레드별로 열고 요청자 인증은 명시적으로 전달합니다. 분산 워커나 자동 복구 설정은 추가하지 않았습니다.
+
+병렬 조정자 검증은 StageExecutionCoordinatorTest 3개와 StageExecutionTest 9개 총 12개가 통과했습니다. 실제 Python 분기 시작 장벽과 깊은 합류의 커밋 순서를 확인했습니다. Linux의 /tmp JDK21·Maven을 사용해 기존 bin/start-local-backend.sh로 local 서버를 기동했으며 /api/health UP을 확인했습니다. 기존 앱 리스너는 없었고 DB 스키마 변경·운영 적용은 없습니다.

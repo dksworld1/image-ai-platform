@@ -173,6 +173,26 @@ DB 테이블은 `doc/db-schema/tables/` 아래 업무 그룹별 정의서로 관
 
 ## 스테이지 정의 모듈 — 2026-11-30
 
-React Flow 12의 `/stages` 편집기가 라이브러리 객체와 독립적인 JSON 정의를 전송합니다. stage 패키지의 StageController → StageService → StageDao/MyBatisStageDao → app DB로 저장합니다. 프로세서 카탈로그 4개와 스테이지 정의 7개 테이블은 V33이며 상위 파이프라인·실행기는 후속입니다. 도메인 record는 StageDefinition(전송 구조), StageRows(관계형 행)로 구분합니다.
+React Flow 12의 `/stages/image-processing` 이미지 처리 편집기가 라이브러리 객체와 독립적인 JSON 정의를 전송합니다. stage 패키지의 StageController → StageService → StageDao/MyBatisStageDao → app DB로 저장합니다. 프로세서 카탈로그 4개와 스테이지 정의 7개 테이블은 V33이며 상위 파이프라인·실행기는 후속입니다. 도메인 record는 StageDefinition(전송 구조), StageRows(관계형 행)로 구분합니다.
 
 Method Security가 기능 권한, 서비스가 공간 멤버십·관리 범위와 그래프를 검사합니다. 버전 잠금·revision으로 작성본 충돌을 차단하고 연결·노드·포트를 트랜잭션으로 교체합니다. 공개된 스테이지 정의와 참조하는 공개 프로세서 버전은 고정합니다. GET도 버전 행을 잠근 상태에서 구성 행을 읽어 저장 중의 서로 다른 그래프를 섞지 않습니다. 상세는 [ADR-057](../decisions/ADR-057-stage-flow-persistence.md), [API](../api/api.md#스테이지-정의-편집--2026-11-30)를 따릅니다.
+
+## 상위 파이프라인 정의 모듈 — 2026-11-30
+
+`pipeline` 패키지의 PipelineController → PipelineService → PipelineDao/MyBatisPipelineDao가 app DB의 V34 7개 테이블에 정의를 저장합니다. React Flow `/pipelines` 페이지는 공개된 스테이지 버전을 선택하며 외부 포트만 연결합니다. 참조 버전은 고정하고 내부 프로세서 설정은 변경하지 않습니다. 단계별 실행기·재귀 그룹·공통 그래프 프레임워크를 추가하지 않았습니다.
+
+버전 행 잠금·revision·트랜잭션 교체·공개 불변과 공간 접근 검사를 적용합니다. 조회도 버전 행을 잠가 교체 중인 그래프가 섞이지 않게 합니다. 스테이지 외부 입력의 필수 여부는 하위 바인딩의 필수 프로세서 포트에서 파생합니다. 결정은 [ADR-058](../decisions/ADR-058-pipeline-definition-persistence.md), 계약은 [API](../api/api.md#파이프라인-정의-편집--2026-11-30), 스키마는 [정의서](../db-schema/tables/pipeline/README.md)를 따릅니다.
+
+## 스테이지 실행 엔진 — 2026-12-01
+
+StageExecutionController → StageExecutionService가 공개 스테이지를 동기·순차 실행합니다. 기존 StageService로 정의와 읽기 권한을 확인하고 StageExecutionDao/MyBatisStageExecutionDao가 V35의 실제 실행·시도·입출력 7개 테이블을 저장합니다. PythonScriptRunner는 등록 배포물·런타임을 해석하고 자식 프로세스와 JSON 파일 계약만 담당합니다. 새 실행 프레임워크·분산 스케줄러는 추가하지 않았습니다.
+
+실행 진입에서 외부 app 트랜잭션은 NOT_SUPPORTED로 중단합니다. 준비·상태·출력 확정은 명시적인 app TransactionTemplate을 사용하고 파이썬 실행 중에는 DB 트랜잭션을 유지하지 않습니다. 데이터셋 특정 버전은 기존 DatasetVersionService와 ArtifactService로 고정 아티팩트에 복사합니다. Python에는 저장소 경로나 DB 자격증명 대신 작업 디렉터리의 복사본을 제공합니다. 출력은 ArtifactStorage를 사용하는 기존 ArtifactService에 등록·검증·확정합니다.
+
+현재 요청 스레드가 기존 SecurityContext를 사용하므로 비동기 업무 실행기로 인증 정보를 위임하지 않습니다. 로그를 읽는 두 IO 스레드는 인증·DB·업무 서비스를 사용하지 않습니다. 각 시도의 전체 출력·성공과 스테이지 전체 최종 출력을 별도 원자적 확정으로 구분합니다. [ADR-059](../decisions/ADR-059-stage-execution-engine.md), [API](../api/api.md#스테이지-실행--2026-12-01)를 따릅니다. 상위 파이프라인 실행·일반 프로비넌스 모듈·취소·재시작 복구는 후속입니다.
+
+## 스테이지 내부 병렬 실행 — 2026-12-02
+
+스테이지 전체는 할당된 서버 한 대가 실행합니다. StageExecutionService가 StageExecutionCoordinator에 고정 DAG와 프로세서 작업 함수를 넘기고, 조정자가 직접 선행 완료·후속 제출을 관리합니다. 서버 전체 공유 고정 풀과 실행별 완료 큐를 사용하며 조정자 스레드만 의존 카운터·결과 맵을 변경합니다. 각 작업은 출력 확정 트랜잭션이 끝난 후 완료됩니다.
+
+요청 스레드에서 풀 스레드로 DelegatingSecurityContextCallable을 사용해 인증만 명시적으로 전달합니다. DB 트랜잭션은 각 스레드에서 독립적으로 시작합니다. 로그 IO 스레드는 기존처럼 인증·업무 서비스를 사용하지 않습니다. 첫 실패 이후 미제출 작업은 건너뛰고 이미 제출된 형제의 종료를 기다린 뒤 실행을 최종 실패로 확정합니다. 별도 조정 서버·리더 선출·분산 할당은 없습니다. [ADR-060](../decisions/ADR-060-local-stage-parallel-coordinator.md)을 따릅니다.

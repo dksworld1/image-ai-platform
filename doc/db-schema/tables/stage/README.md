@@ -20,3 +20,17 @@
 | [stage_output](stage-output.md) | 내부 프로세서 출력을 외부에 노출하는 이름 |
 
 constraints_json은 후속 포트 제약 계약을 위한 선택 컬럼이며 현재 편집 API는 이를 수정하거나 실제 파일 형식을 검사하지 않습니다. processor 카탈로그는 공개 버전 읽기만 제공하며 등록 UI·실행기는 후속 범위입니다. local 예시 카탈로그는 local 전용 seed에만 있습니다.
+
+## 실행 테이블 — V35
+
+실행 API·내부 엔진을 구현하고 테스트·local DB에 적용했습니다. 운영 미적용입니다. 정의와 실제 실행은 별도 엔티티이며 [실행 계약](../../../plans/backend/python-plugin-stage-design.md#실행-엔진-구현--2026-12-01)을 따릅니다.
+
+| 테이블 | 목적 |
+|---|---|
+| [stage_run](stage-run.md) | 고정 스테이지 버전의 실행 요청·상태·오류·요청자 |
+| [processor_run](processor-run.md) | 배치 노드별 실행 상태와 실제 합성 매개변수 |
+| [processor_attempt](processor-attempt.md) | 파이썬 실행 시도·종료 코드·제한된 로그 |
+| [stage_run_input](stage-run-input.md) | 실제 외부 입력 아티팩트와 원본 데이터셋 버전 |
+| [processor_attempt_input](processor-attempt-input.md) | 실행 시도에 사용한 포트별 아티팩트 |
+| [processor_attempt_output](processor-attempt-output.md) | 성공 시도에서 함께 확정한 포트별 출력 아티팩트 |
+| [stage_run_output](stage-run-output.md) | 스테이지 전체 성공 시 노출하는 최종 출력 |

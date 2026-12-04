@@ -26,3 +26,5 @@
 - `CONSTRAINT fk_processor_output_processor_version_id FOREIGN KEY (processor_version_id) REFERENCES processor_version(processor_version_id) ON DELETE NO ACTION ON UPDATE NO ACTION`
 
 공통 감사 필드는 [공통 규칙](../../schema-rules.md)을 따릅니다. 생성 정보는 저장·복사 정책에 맞게 보존하며 사용자 작업자는 서버가 확인한 user_key입니다.
+
+실행 엔진은 constraints_json의 dataType·schemaName·schemaVersion을 결과 아티팩트 메타데이터로 사용합니다. dataType 미지정 시 files이며 schemaName·schemaVersion은 함께 지정해야 합니다. 실제 파일 내용·상세 스키마 검증은 프로세서 책임입니다.

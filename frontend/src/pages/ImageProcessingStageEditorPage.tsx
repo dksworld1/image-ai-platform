@@ -24,7 +24,7 @@ const point = (p: { x: number; y: number }) => ({ x: Number(p.x.toFixed(4)), y: 
 const nodeId = (kind: string, key: string) => `${kind}:${key}`
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
 
-export default function StageEditorPage({ accessToken }: { accessToken: string }) {
+export default function ImageProcessingStageEditorPage({ accessToken }: { accessToken: string }) {
   return <ReactFlowProvider><StageEditor accessToken={accessToken} /></ReactFlowProvider>
 }
 function StageEditor({ accessToken }: { accessToken: string }) {
@@ -90,7 +90,7 @@ function StageEditor({ accessToken }: { accessToken: string }) {
     es.push(...def.outputs.map((o, i) => ({ id: `output-${i}`, source: nodeId('processor', o.sourceProcessorNodeKey), sourceHandle: o.sourcePort, target: nodeId('output', o.name), targetHandle: 'value' })))
     setDetail(d); setNodes(ns); setEdges(es); setDirty(false); setPropertiesDirty(false); setSelected(null)
     void flow.setViewport(def.viewport)
-    window.history.replaceState(null, '', `/stages?stageId=${encodeURIComponent(d.stage.stageId)}&versionId=${encodeURIComponent(d.version.stageVersionId)}`)
+    window.history.replaceState(null, '', `/stages/image-processing?stageId=${encodeURIComponent(d.stage.stageId)}&versionId=${encodeURIComponent(d.version.stageVersionId)}`)
   }
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError(''); setMessage('')
@@ -183,9 +183,9 @@ function StageEditor({ accessToken }: { accessToken: string }) {
   }
   const versionPath = detail ? `/${detail.stage.stageId}/versions/${detail.version.stageVersionId}` : ''
   return <section className="stage-editor-page">
-    <header className="stage-page-heading"><div><h1>스테이지 편집</h1><p>프로세서를 배치하고 포트를 연결해 처리 흐름을 구성합니다.</p></div><span>{detail ? `v${detail.version.versionNo} · ${detail.version.status === 'DRAFT' ? '작성본' : '공개'}${pending ? ' · 저장하지 않은 변경' : ''}` : '스테이지를 생성하거나 선택해 주세요.'}</span></header>
+    <header className="stage-page-heading"><div><h1>이미지 처리 스테이지 편집</h1><p>이미지 처리 프로세서를 배치하고 포트를 연결해 처리 흐름을 구성합니다.</p></div><span>{detail ? `v${detail.version.versionNo} · ${detail.version.status === 'DRAFT' ? '작성본' : '공개'}${pending ? ' · 저장하지 않은 변경' : ''}` : '스테이지를 생성하거나 선택해 주세요.'}</span></header>
     <div className="stage-toolbar">
-      <label>워크스페이스 <select aria-label="워크스페이스" disabled={busy} value={workspaceId} onChange={e => { if (canLeave()) { setWorkspaceId(e.target.value); window.history.replaceState(null, '', '/stages') } }}>{workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId}>{w.name}</option>)}</select></label>
+      <label>워크스페이스 <select aria-label="워크스페이스" disabled={busy} value={workspaceId} onChange={e => { if (canLeave()) { setWorkspaceId(e.target.value); window.history.replaceState(null, '', '/stages/image-processing') } }}>{workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId}>{w.name}</option>)}</select></label>
       <label>스테이지 <select aria-label="스테이지" value={detail?.stage.stageId ?? ''} disabled={busy} onChange={e => { if (e.target.value) void open(e.target.value) }}><option value="">선택</option>{stages.map(s => <option key={s.stageId} value={s.stageId}>{s.name}</option>)}</select></label>
       {detail && <><label>버전 <select aria-label="버전" disabled={busy} value={detail.version.stageVersionId} onChange={e => void open(detail.stage.stageId, e.target.value)}>{detail.versions.map(v => <option key={v.stageVersionId} value={v.stageVersionId}>v{v.versionNo} · {v.status === 'DRAFT' ? '작성본' : '공개'}</option>)}</select></label>
         <button disabled={busy} onClick={() => void open(detail.stage.stageId, detail.version.stageVersionId)}>다시 불러오기</button>

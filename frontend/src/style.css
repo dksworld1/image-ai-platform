@@ -268,3 +268,5 @@ a:focus-visible { outline: 2px solid #91a6ff; outline-offset: 4px; }
 .stage-editor-page .react-flow__controls button { background:white; color:#172033; padding:5px; border:0; }
 .stage-page-heading p, .stage-palette p, .stage-properties p { color:#aab2c2; }
 .stage-error { color:#ffb4b4; }
+
+.stage-properties a { color:#b9c5ff; }

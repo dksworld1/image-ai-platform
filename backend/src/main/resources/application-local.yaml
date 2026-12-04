@@ -7,6 +7,13 @@ spring:
       path: /h2-console
 
 app:
+  stage-execution:
+    deployments:
+      - code-ref: local-file-copy-v1
+        directory: ./plugins/local/file-copy-v1
+    runtimes:
+      - runtime-ref: local-python
+        executable: python3
   migration:
     enabled: true
     app-locations:

@@ -7,7 +7,7 @@
 - 명칭·계층 확정: 프로세서(개별 처리) → 스테이지(프로세서 흐름) → 파이프라인(스테이지 흐름). 상세 저장 모델은 사용자 검토 대기이며 DB 변경 없음
 - 승인 범위: 데이터 모델링 문서 작성 및 아티팩트·파일 백엔드 구현
 - 논의 반영: 저장된 프로세서·스테이지의 버전 재사용, 포트의 확정 아티팩트 참조, 상세 제약의 선택 적용
-- 구현 상태: 아티팩트·파일과 프로세서 카탈로그 조회·스테이지 편집/저장 구현. 상위 파이프라인·실행·프로비넌스는 미구현
+- 구현 상태: 아티팩트·파일, 프로세서 카탈로그·스테이지·파이프라인 정의 및 동기 스테이지 실행 구현. 상위 파이프라인 실행·일반 프로비넌스는 미구현
 - 관련 문서: [현재 아키텍처](../architecture/architecture.md), [현재 API](../api/api.md), [공통 스키마 규칙](../db-schema/schema-rules.md), [기존 데이터셋 구조](../db-schema/tables/dataset/README.md)
 
 ## 문제와 목표
@@ -376,3 +376,7 @@ NAS 연결이 끊겼을 때 같은 이름의 로컬 경로에 저장되는 상�
 [아티팩트셋 폐기 이력](../archive/artifact-set/README.md)
 
 2026-11-30 스테이지 생성·프로세서 배치·React Flow 편집 및 관계형 저장을 구현했습니다. 현재 상세와 선별 검증은 [정의 저장 구현 결과](backend/pipeline-flow-persistence-design.md#구현-결과--2026-11-30), 결정은 [ADR-057](../decisions/ADR-057-stage-flow-persistence.md)을 따릅니다. 실행 모델 후보는 여전히 후속 설계입니다.
+
+2026-11-30 상위 파이프라인 정의 7개 테이블(V34), 공개 스테이지 배치·외부 포트 연결·React Flow 저장/공개를 구현했습니다. [정의 저장 결과](backend/pipeline-flow-persistence-design.md#파이프라인-구현-결과--2026-11-30), [ADR-058](../decisions/ADR-058-pipeline-definition-persistence.md)을 따릅니다.
+
+2026-12-01 V35와 동기 스테이지 실행 엔진을 구현했습니다. 실제 입출력 아티팩트·시도·합성 매개변수·제한된 로그를 보관하고 Python 계약 1을 실행합니다. [구현·검증 결과](backend/python-plugin-stage-design.md#실행-엔진-구현--2026-12-01), [ADR-059](../decisions/ADR-059-stage-execution-engine.md)를 따릅니다. 앞선 분산 할당·재시도·취소·복구·일반 프로비넌스 모델은 여전히 후속 제안입니다.

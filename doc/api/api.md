@@ -437,3 +437,57 @@ PUT 본문의 `changeNote`는 선택이며 최대 2,000자입니다. 두 API의 
 Detail은 `stage`, `version`, `versions`, `canManage`, `definition`입니다. version에 stageVersionId·versionNo·status·revision이 있고 definition.expectedRevision은 현재 revision입니다. create 직후 revision=0, 저장·공개 시 1 증가합니다. 공개 버전 수정과 revision 불일치, 기존 DRAFT가 있는 상태에서 새 작성본 생성은 409입니다. 인증 없음 401, 권한·공간·관리 범위 실패 403, 대상 없음 404, 그래프·문자열·좌표·필수 입력 오류 400입니다. 400/404/409 본문의 message는 사용자 안내입니다.
 
 작성본은 빈 그래프·미연결 필수 입력·최종 출력 생략이 가능합니다. 출력 행을 지정했다면 실제 프로세서 출력을 참조해야 합니다. 공개에는 하나 이상의 노드·최종 출력과 모든 필수 연결이 필요합니다. 입력당 공급원 하나, 동일 공간·포트 소속, DAG 규칙은 서버에서 검증합니다. JSON 파라미터는 객체여야 하며 플러그인별 매개변수 스키마·실파일 내용 검사는 후속입니다. 실행 결과 아티팩트 ID는 정의 저장 응답에 없습니다.
+
+## 파이프라인 정의 편집 — 2026-11-30
+
+| 메서드·경로 | 요청 | 응답·권한 |
+|---|---|---|
+| GET /api/pipelines?workspaceId={id} | 공간 ID | PipelineRow 배열, read |
+| GET /api/pipelines/stages?workspaceId={id} | 공간 ID | 같은 공간의 공개 스테이지 버전·외부 포트 배열, read |
+| POST /api/pipelines | workspaceId, name(필수 200자), description(선택 2000자) | 201, 빈 DRAFT v1 Detail, create |
+| GET /api/pipelines/{pipelineId} | 없음 | 최신 버전 Detail, read |
+| GET /api/pipelines/{pipelineId}/versions/{versionId} | 없음 | 지정 버전 Detail, read |
+| PUT /api/pipelines/{pipelineId}/versions/{versionId}/definition | schemaVersion=1, expectedRevision, viewport, inputs, stageNodes, stageEdges, inputBindings, outputs | 전체 정의 저장 후 Detail, update |
+| POST /api/pipelines/{pipelineId}/versions/{versionId}/publish | expectedRevision | 공개·고정 후 Detail, publish |
+| POST /api/pipelines/{pipelineId}/versions | baseVersionId | 201, 공개 버전을 복사한 다음 DRAFT Detail, update |
+
+전체 권한명은 `pipeline:definition:{read|create|update|publish}`입니다. 모든 경로는 활성 공간 멤버십이 필요하며 수정·공개·새 작성본은 생성자 또는 공간 소유자/ADMIN으로 제한합니다. 하위 스테이지 편집에는 별도 stage 권한이 필요합니다.
+
+Detail은 pipeline, version, versions, canManage, definition입니다. version은 pipelineVersionId·versionNo·status·revision을 포함합니다. stage 카탈로그 항목은 stageId·stageVersionId·name·versionNo·inputs·outputs이며 각 포트는 portId·portName·required입니다. required는 스테이지 외부 입력에 연결된 필수 프로세서 입력이 하나 이상 존재하는지로 계산합니다.
+
+정의 JSON은 스테이지 계약의 processorNodes/processorVersionId/processorEdges를 stageNodes/stageVersionId/stageEdges로 바꾸며 연결 키는 sourceStageNodeKey·targetStageNodeKey입니다. 노드에는 key·stageVersionId·label·position만 있고 내부 매개변수 덮어쓰기는 없습니다. 외부 입력과 출력은 기존 이름 있는 포트 구조를 사용합니다. 출력은 어느 스테이지 출력이든 참조할 수 있으며 실파일을 생성하지 않습니다.
+
+저장은 빈 그래프·미연결 필수 입력·출력 생략을 허용합니다. 지정한 출력에는 올바른 공급원이 필요합니다. 공개에는 노드·출력 하나 이상과 모든 필수 입력, 사용되는 외부 입력이 필요합니다. 순환·자기 연결·공급원 중복·다른 공간/작성 중 스테이지·포트 소속 오류는 400입니다. 401/403/404와 공개 수정·revision 충돌·이미 열린 작성본에 대한 409는 스테이지 계약과 같습니다. 400/404/409 응답에는 안내 message가 있습니다. 실제 실행 접수 API는 이번에 추가하지 않았습니다.
+
+## 스테이지 실행 — 2026-12-01
+
+| 메서드·경로 | 요청 | 결과·권한 |
+|---|---|---|
+| POST /api/stages/{stageId}/versions/{versionId}/runs | 아래 inputs 바인딩 | 동기 실행 완료 후 201 Detail, stage:execution:run |
+| GET /api/stages/{stageId}/runs | 없음 | RunRow 배열, stage:execution:read |
+| GET /api/stages/runs/{runId} | 없음 | Detail과 제한된 로그, stage:execution:read |
+
+```json
+{
+  "inputs": {
+    "images": {"datasetId": "dataset-id", "versionId": "fixed-version-id"},
+    "model": {"artifactId": "available-artifact-id"}
+  }
+}
+```
+
+이름은 공개 스테이지의 외부 입력 이름입니다. 각 값은 artifactId 또는 datasetId/versionId 하나만 지정합니다. 필수 외부 입력을 생략하거나 알 수 없는 이름을 주면 400입니다. 스테이지는 PUBLISHED여야 하며 작성본은 409입니다. 서버에 등록된 PYTHON_SCRIPT·계약 1·배포물·런타임만 허용하고 임의 스크립트 경로와 실행 명령은 받지 않습니다.
+
+실행은 stage:definition:read와 pipeline:artifact:read/create/update도 필요합니다. 데이터셋 입력은 dataset:version:read를 추가로 검사합니다. 같은 공간의 활성 멤버십과 AVAILABLE 아티팩트를 요구합니다. 실행 권한이 있으면 공간 내 다른 생성자의 공개 스테이지도 실행할 수 있습니다. 조회는 stage:execution:read와 공간 멤버십으로 제한합니다.
+
+Detail은 run, inputs, processors, attempts, attemptInputs, attemptOutputs, outputs입니다. 정의·노드·포트·실제 아티팩트 ID와 합성 parametersJson, 종료 코드·오류·stdoutText/stderrText를 포함합니다. 출력을 복제해 응답에 넣지 않고 확정 아티팩트 ID로 반환합니다. 아티팩트 접근은 기존 내부 ArtifactService 경계를 유지합니다.
+
+접수 전 인증·권한·공간 실패는 401/403, 대상 없음은 404, 입력·배포물 계약 오류는 400입니다. 접수 후 파이썬 실패·시간 초과·출력 수집 실패는 실행 기록을 남기고 201의 run.status=FAILED로 반환합니다. HTTP 성공 코드만으로 계산 성공을 판정하지 말고 run.status를 확인합니다. 시간 초과 시 attempts[].status=TIMED_OUT입니다. 전체 성공 시에만 stage_run_output을 노출하며 이전 성공 프로세서의 중간 출력은 별도 attemptOutputs에 남습니다.
+
+동기 API이므로 종료까지 HTTP 연결을 유지합니다. 통신이 끊겨 결과가 불명확하면 실행 목록을 확인하며 자동 재전송하지 않습니다. 최초 구현에는 자동 재시도·취소 API·백그라운드 작업 접수·실행 UI가 없습니다. 프로세스 강제 종료 후 RUNNING 복구는 보장하지 않습니다. [파이썬 파일 계약·운영 한계](../plans/backend/python-plugin-stage-design.md#실행-엔진-구현--2026-12-01)를 따릅니다.
+
+### 스테이지 병렬 실행 변경 — 2026-12-02
+
+실행 API의 요청·응답은 유지하며 내부 프로세서 실행을 동일 서버의 조정자가 병렬 처리합니다. 직접 선행 노드의 출력 확정이 모두 끝나면 후속 노드를 제출합니다. 동시 실행 한도는 서버/JVM 전체 기본 2개이고 max-parallel-processors=1이면 순차 동작입니다. 완료까지 HTTP 요청을 유지합니다.
+
+실패가 확인되면 새 노드 제출을 멈추고 이미 제출한 형제 작업의 완료·시간 초과를 기다린 후 FAILED를 반환합니다. 프로세서의 WAITING에는 실행기 큐 대기도 포함됩니다. 최종 출력은 전체 성공 때만 공개합니다. 실제 계약·검증은 [조정자 구현](../plans/backend/python-plugin-stage-design.md#서버-내-병렬-조정자--2026-12-02)을 따릅니다.

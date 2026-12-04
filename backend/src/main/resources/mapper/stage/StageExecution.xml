@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="stageExecution">
+<resultMap id="RunRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$RunRow"><constructor>
+<arg column="run_id" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="error" javaType="java.lang.String"/>
+<arg column="started_at" javaType="java.time.OffsetDateTime"/>
+<arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertRunRow">INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by) VALUES(#{runId},#{stageVersionId},#{workspaceId},#{status},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="ProcessorRunRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$ProcessorRunRow"><constructor>
+<arg column="processor_run_id" javaType="java.lang.String"/>
+<arg column="run_id" javaType="java.lang.String"/>
+<arg column="processor_node_id" javaType="java.lang.String"/>
+<arg column="processor_version_id" javaType="java.lang.String"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="parameters_json" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertProcessorRunRow">INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,created_at,updated_at,created_by,updated_by) VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{status},#{parametersJson,jdbcType=CLOB},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="AttemptRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$AttemptRow"><constructor>
+<arg column="attempt_id" javaType="java.lang.String"/>
+<arg column="processor_run_id" javaType="java.lang.String"/>
+<arg column="attempt_number" javaType="java.lang.Integer"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="exit_code" javaType="java.lang.Integer"/>
+<arg column="stdout_text" javaType="java.lang.String"/>
+<arg column="stderr_text" javaType="java.lang.String"/>
+<arg column="error" javaType="java.lang.String"/>
+<arg column="started_at" javaType="java.time.OffsetDateTime"/>
+<arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertAttemptRow">INSERT INTO processor_attempt(attempt_id,processor_run_id,attempt_number,status,exit_code,stdout_text,stderr_text,error,started_at,finished_at,created_at,updated_at,created_by,updated_by) VALUES(#{attemptId},#{processorRunId},#{attemptNumber},#{status},#{exitCode,jdbcType=INTEGER},#{stdoutText,jdbcType=CLOB},#{stderrText,jdbcType=CLOB},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="InputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$InputRow"><constructor>
+<arg column="run_input_id" javaType="java.lang.String"/>
+<arg column="run_id" javaType="java.lang.String"/>
+<arg column="stage_input_id" javaType="java.lang.String"/>
+<arg column="artifact_id" javaType="java.lang.String"/>
+<arg column="dataset_id" javaType="java.lang.String"/>
+<arg column="dataset_version_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertInputRow">INSERT INTO stage_run_input(run_input_id,run_id,stage_input_id,artifact_id,dataset_id,dataset_version_id,created_at,updated_at,created_by,updated_by) VALUES(#{runInputId},#{runId},#{stageInputId},#{artifactId},#{datasetId,jdbcType=VARCHAR},#{datasetVersionId,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="AttemptInputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$AttemptInputRow"><constructor>
+<arg column="attempt_input_id" javaType="java.lang.String"/>
+<arg column="attempt_id" javaType="java.lang.String"/>
+<arg column="processor_input_id" javaType="java.lang.String"/>
+<arg column="artifact_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertAttemptInputRow">INSERT INTO processor_attempt_input(attempt_input_id,attempt_id,processor_input_id,artifact_id,created_at,updated_at,created_by,updated_by) VALUES(#{attemptInputId},#{attemptId},#{processorInputId},#{artifactId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="AttemptOutputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$AttemptOutputRow"><constructor>
+<arg column="attempt_output_id" javaType="java.lang.String"/>
+<arg column="attempt_id" javaType="java.lang.String"/>
+<arg column="processor_output_id" javaType="java.lang.String"/>
+<arg column="artifact_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertAttemptOutputRow">INSERT INTO processor_attempt_output(attempt_output_id,attempt_id,processor_output_id,artifact_id,created_at,updated_at,created_by,updated_by) VALUES(#{attemptOutputId},#{attemptId},#{processorOutputId},#{artifactId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="OutputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$OutputRow"><constructor>
+<arg column="run_output_id" javaType="java.lang.String"/>
+<arg column="run_id" javaType="java.lang.String"/>
+<arg column="stage_output_id" javaType="java.lang.String"/>
+<arg column="artifact_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertOutputRow">INSERT INTO stage_run_output(run_output_id,run_id,stage_output_id,artifact_id,created_at,updated_at,created_by,updated_by) VALUES(#{runOutputId},#{runId},#{stageOutputId},#{artifactId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="PluginRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$PluginRow"><constructor>
+<arg column="processor_version_id" javaType="java.lang.String"/>
+<arg column="execution_type" javaType="java.lang.String"/>
+<arg column="code_ref" javaType="java.lang.String"/>
+<arg column="entry_point" javaType="java.lang.String"/>
+<arg column="runtime_ref" javaType="java.lang.String"/>
+<arg column="contract_version" javaType="java.lang.String"/>
+<arg column="parameter_defaults_json" javaType="java.lang.String"/>
+</constructor></resultMap>
+<select id="plugin" resultMap="PluginRow">SELECT processor_version_id,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json FROM processor_version WHERE processor_version_id=#{value} AND status='PUBLISHED'</select>
+<select id="run" resultMap="RunRow" useCache="false" flushCache="true">SELECT * FROM stage_run WHERE run_id=#{value}</select>
+<select id="runs" resultMap="RunRow" useCache="false" flushCache="true">SELECT r.* FROM stage_run r JOIN stage_version v ON v.stage_version_id=r.stage_version_id WHERE v.stage_id=#{value} ORDER BY r.started_at DESC,r.run_id</select>
+<select id="processors" resultMap="ProcessorRunRow" useCache="false" flushCache="true">SELECT * FROM processor_run WHERE run_id=#{value} ORDER BY created_at,processor_run_id</select>
+<select id="attempts" resultMap="AttemptRow" useCache="false" flushCache="true">SELECT a.* FROM processor_attempt a JOIN processor_run p ON p.processor_run_id=a.processor_run_id WHERE p.run_id=#{value} ORDER BY a.started_at,a.attempt_id</select>
+<select id="inputs" resultMap="InputRow" useCache="false" flushCache="true">SELECT * FROM stage_run_input WHERE run_id=#{value} ORDER BY stage_input_id</select>
+<select id="outputs" resultMap="OutputRow" useCache="false" flushCache="true">SELECT * FROM stage_run_output WHERE run_id=#{value} ORDER BY stage_output_id</select>
+<select id="attemptInputs" resultMap="AttemptInputRow" useCache="false" flushCache="true">SELECT i.* FROM processor_attempt_input i JOIN processor_attempt a ON a.attempt_id=i.attempt_id JOIN processor_run p ON p.processor_run_id=a.processor_run_id WHERE p.run_id=#{value} ORDER BY i.attempt_input_id</select>
+<select id="attemptOutputs" resultMap="AttemptOutputRow" useCache="false" flushCache="true">SELECT o.* FROM processor_attempt_output o JOIN processor_attempt a ON a.attempt_id=o.attempt_id JOIN processor_run p ON p.processor_run_id=a.processor_run_id WHERE p.run_id=#{value} ORDER BY o.attempt_output_id</select>
+<update id="finishRun">UPDATE stage_run SET status=#{status},error=#{error,jdbcType=VARCHAR},finished_at=#{now},updated_at=#{now},updated_by=#{actor} WHERE run_id=#{id}</update>
+<update id="processorStatus">UPDATE processor_run SET status=#{status},updated_at=#{now},updated_by=#{actor} WHERE processor_run_id=#{id}</update>
+<update id="skipWaiting">UPDATE processor_run SET status='SKIPPED',updated_at=#{now},updated_by=#{actor} WHERE run_id=#{id} AND status='WAITING'</update>
+<update id="finishAttempt">UPDATE processor_attempt SET status=#{status},exit_code=#{exitCode,jdbcType=INTEGER},stdout_text=#{stdoutText,jdbcType=CLOB},stderr_text=#{stderrText,jdbcType=CLOB},error=#{error,jdbcType=VARCHAR},finished_at=#{now},updated_at=#{now},updated_by=#{actor} WHERE attempt_id=#{id}</update>
+<select id="outputConstraints" resultType="java.lang.String">SELECT constraints_json FROM processor_output WHERE processor_output_id=#{value}</select>
+</mapper>

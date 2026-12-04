@@ -12,6 +12,13 @@ server:
   port: 8080
 
 app:
+  stage-execution:
+    work-directory: ./data/stage-runs
+    timeout: PT5M
+    max-log-bytes: 65536
+    max-parallel-processors: 2
+    deployments: []
+    runtimes: []
   storage:
     artifacts:
       # 새 아티팩트 파일을 저장할 때 사용할 roots 항목의 키입니다.

@@ -6,7 +6,8 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import DatasetCreatePage from './pages/DatasetCreatePage'
 import DatasetListPage from './pages/DatasetListPage'
-const StageEditorPage = lazy(() => import('./pages/StageEditorPage'))
+const PipelineEditorPage = lazy(() => import('./pages/PipelineEditorPage'))
+const ImageProcessingStageEditorPage = lazy(() => import('./pages/ImageProcessingStageEditorPage'))
 import DatasetManagePage from './pages/DatasetManagePage'
 
 export default function App() {
@@ -31,6 +32,10 @@ export default function App() {
   if (token === null) return <LoginPage onLogin={handleLogin} />
 
   let path = window.location?.pathname ?? '/'
+  if (path === '/stages') {
+    path = '/stages/image-processing'
+    window.history.replaceState(null, '', path + (window.location.search ?? '') + (window.location.hash ?? ''))
+  }
   if (path === '/datasets/versions' || path === '/datasets/images') {
     const query = new URLSearchParams(window.location.search)
     query.delete('tab')
@@ -41,7 +46,8 @@ export default function App() {
   return (
     <AppLayout userId={token.userId} username={token.username} onLogout={logout} currentPath={path}>
       {path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />
-        : path === '/stages' ? <Suspense fallback={<p>스테이지 편집기를 불러오는 중입니다.</p>}><StageEditorPage accessToken={token.accessToken} /></Suspense>
+        : path === '/pipelines' ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}><PipelineEditorPage accessToken={token.accessToken} /></Suspense>
+        : path === '/stages/image-processing' ? <Suspense fallback={<p>이미지 처리 편집기를 불러오는 중입니다.</p>}><ImageProcessingStageEditorPage accessToken={token.accessToken} /></Suspense>
         : path === '/datasets/new' ? <DatasetCreatePage accessToken={token.accessToken} />
         : path === '/datasets/manage' || path === '/datasets/images' ? <DatasetManagePage accessToken={token.accessToken} /> : (
         <section>

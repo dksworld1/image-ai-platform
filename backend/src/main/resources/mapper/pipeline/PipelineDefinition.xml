@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="pipelineDefinition">
+<resultMap id="PipelineRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$PipelineRow"><constructor>
+<arg column="pipeline_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="description" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertPipelineRow">INSERT INTO pipeline(pipeline_id,workspace_id,name,description,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineId},#{workspaceId},#{name},#{description,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="VersionRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$VersionRow"><constructor>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
+<arg column="pipeline_id" javaType="java.lang.String"/>
+<arg column="version_no" javaType="java.lang.Integer"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="revision" javaType="java.lang.Long"/>
+<arg column="viewport_x" javaType="java.math.BigDecimal"/>
+<arg column="viewport_y" javaType="java.math.BigDecimal"/>
+<arg column="viewport_zoom" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertVersionRow">INSERT INTO pipeline_version(pipeline_version_id,pipeline_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineVersionId},#{pipelineId},#{versionNo},#{status},#{revision},#{viewportX},#{viewportY},#{viewportZoom},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="NodeRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$NodeRow"><constructor>
+<arg column="stage_node_id" javaType="java.lang.String"/>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
+<arg column="client_key" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="label" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertNodeRow">INSERT INTO pipeline_stage_node(stage_node_id,pipeline_version_id,client_key,stage_version_id,label,position_x,position_y,created_at,updated_at,created_by,updated_by) VALUES(#{stageNodeId},#{pipelineVersionId},#{clientKey},#{stageVersionId},#{label},#{positionX},#{positionY},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="InputRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$InputRow"><constructor>
+<arg column="pipeline_input_id" javaType="java.lang.String"/>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
+<arg column="input_name" javaType="java.lang.String"/>
+<arg column="description" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertInputRow">INSERT INTO pipeline_input(pipeline_input_id,pipeline_version_id,input_name,description,position_x,position_y,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineInputId},#{pipelineVersionId},#{inputName},#{description,jdbcType=VARCHAR},#{positionX},#{positionY},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="EdgeRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$EdgeRow"><constructor>
+<arg column="edge_id" javaType="java.lang.String"/>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
+<arg column="source_stage_node_id" javaType="java.lang.String"/>
+<arg column="source_stage_output_id" javaType="java.lang.String"/>
+<arg column="target_stage_node_id" javaType="java.lang.String"/>
+<arg column="target_stage_input_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertEdgeRow">INSERT INTO pipeline_stage_edge(edge_id,pipeline_version_id,source_stage_node_id,source_stage_output_id,target_stage_node_id,target_stage_input_id,created_at,updated_at,created_by,updated_by) VALUES(#{edgeId},#{pipelineVersionId},#{sourceStageNodeId},#{sourceStageOutputId},#{targetStageNodeId},#{targetStageInputId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="BindingRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$BindingRow"><constructor>
+<arg column="binding_id" javaType="java.lang.String"/>
+<arg column="pipeline_input_id" javaType="java.lang.String"/>
+<arg column="target_stage_node_id" javaType="java.lang.String"/>
+<arg column="target_stage_input_id" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertBindingRow">INSERT INTO pipeline_input_binding(binding_id,pipeline_input_id,target_stage_node_id,target_stage_input_id,created_at,updated_at,created_by,updated_by) VALUES(#{bindingId},#{pipelineInputId},#{targetStageNodeId},#{targetStageInputId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="OutputRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$OutputRow"><constructor>
+<arg column="pipeline_output_id" javaType="java.lang.String"/>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
+<arg column="output_name" javaType="java.lang.String"/>
+<arg column="source_stage_node_id" javaType="java.lang.String"/>
+<arg column="source_stage_output_id" javaType="java.lang.String"/>
+<arg column="position_x" javaType="java.math.BigDecimal"/>
+<arg column="position_y" javaType="java.math.BigDecimal"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<insert id="insertOutputRow">INSERT INTO pipeline_output(pipeline_output_id,pipeline_version_id,output_name,source_stage_node_id,source_stage_output_id,position_x,position_y,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineOutputId},#{pipelineVersionId},#{outputName},#{sourceStageNodeId},#{sourceStageOutputId},#{positionX},#{positionY},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<resultMap id="StageRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$StageRow"><constructor>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="stage_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="version_no" javaType="java.lang.Integer"/>
+</constructor></resultMap>
+<resultMap id="PortRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$PortRow"><constructor>
+<arg column="port_id" javaType="java.lang.String"/>
+<arg column="port_name" javaType="java.lang.String"/>
+<arg column="required" javaType="java.lang.Boolean"/>
+</constructor></resultMap>
+<select id="pipeline" resultMap="PipelineRow" useCache="false" flushCache="true">SELECT * FROM pipeline WHERE pipeline_id=#{value}</select>
+<select id="lockPipeline" resultMap="PipelineRow" useCache="false" flushCache="true">SELECT * FROM pipeline WHERE pipeline_id=#{value} FOR UPDATE</select>
+<select id="list" resultMap="PipelineRow" useCache="false" flushCache="true">SELECT * FROM pipeline WHERE workspace_id=#{value} ORDER BY updated_at DESC,pipeline_id</select>
+<select id="versions" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM pipeline_version WHERE pipeline_id=#{value} ORDER BY version_no DESC</select>
+<select id="version" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM pipeline_version WHERE pipeline_version_id=#{value}</select>
+<select id="lockVersion" resultMap="VersionRow" useCache="false" flushCache="true">SELECT * FROM pipeline_version WHERE pipeline_version_id=#{value} FOR UPDATE</select>
+<select id="nodes" resultMap="NodeRow" useCache="false" flushCache="true">SELECT * FROM pipeline_stage_node WHERE pipeline_version_id=#{value} ORDER BY client_key</select>
+<select id="inputs" resultMap="InputRow" useCache="false" flushCache="true">SELECT * FROM pipeline_input WHERE pipeline_version_id=#{value} ORDER BY input_name</select>
+<select id="edges" resultMap="EdgeRow" useCache="false" flushCache="true">SELECT * FROM pipeline_stage_edge WHERE pipeline_version_id=#{value} ORDER BY edge_id</select>
+<select id="outputs" resultMap="OutputRow" useCache="false" flushCache="true">SELECT * FROM pipeline_output WHERE pipeline_version_id=#{value} ORDER BY output_name</select>
+<select id="bindings" resultMap="BindingRow" useCache="false" flushCache="true">SELECT b.* FROM pipeline_input_binding b JOIN pipeline_input i ON i.pipeline_input_id=b.pipeline_input_id WHERE i.pipeline_version_id=#{value} ORDER BY binding_id</select>
+<select id="stages" resultMap="StageRow" useCache="false" flushCache="true">SELECT v.stage_version_id,v.stage_id,p.workspace_id,p.name,v.version_no FROM stage_version v JOIN stage p ON p.stage_id=v.stage_id WHERE p.workspace_id=#{value} AND v.status='PUBLISHED' ORDER BY p.name,v.version_no</select>
+<select id="stageInputs" resultMap="PortRow" useCache="false" flushCache="true">SELECT i.stage_input_id AS port_id,i.input_name AS port_name,
+EXISTS(SELECT 1 FROM stage_input_binding b JOIN processor_input p ON p.processor_input_id=b.target_processor_input_id WHERE b.stage_input_id=i.stage_input_id AND p.required=TRUE) AS required
+FROM stage_input i WHERE i.stage_version_id=#{value} ORDER BY i.input_name</select>
+<select id="stageOutputs" resultMap="PortRow" useCache="false" flushCache="true">SELECT stage_output_id AS port_id,output_name AS port_name,FALSE AS required FROM stage_output WHERE stage_version_id=#{value} ORDER BY output_name</select>
+<select id="isMember" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE'</select>
+<select id="isManager" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE' AND (w.owner_user_key=#{actor} OR m.role_code='ADMIN')</select>
+<update id="updateVersion">UPDATE pipeline_version SET status=#{status},revision=#{revision},viewport_x=#{viewportX},viewport_y=#{viewportY},viewport_zoom=#{viewportZoom},updated_at=#{updatedAt},updated_by=#{updatedBy} WHERE pipeline_version_id=#{pipelineVersionId}</update>
+<update id="touchPipeline">UPDATE pipeline SET updated_at=#{now},updated_by=#{actor} WHERE pipeline_id=#{pipelineId}</update>
+<delete id="deleteNodeRow">DELETE FROM pipeline_stage_node WHERE pipeline_version_id=#{value}</delete>
+<delete id="deleteInputRow">DELETE FROM pipeline_input WHERE pipeline_version_id=#{value}</delete>
+<delete id="deleteEdgeRow">DELETE FROM pipeline_stage_edge WHERE pipeline_version_id=#{value}</delete>
+<delete id="deleteBindingRow">DELETE FROM pipeline_input_binding WHERE pipeline_input_id IN (SELECT pipeline_input_id FROM pipeline_input WHERE pipeline_version_id=#{value})</delete>
+<delete id="deleteOutputRow">DELETE FROM pipeline_output WHERE pipeline_version_id=#{value}</delete>
+</mapper>
