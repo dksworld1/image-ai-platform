@@ -34,3 +34,7 @@ constraints_json은 후속 포트 제약 계약을 위한 선택 컬럼이며 �
 | [processor_attempt_input](processor-attempt-input.md) | 실행 시도에 사용한 포트별 아티팩트 |
 | [processor_attempt_output](processor-attempt-output.md) | 성공 시도에서 함께 확정한 포트별 출력 아티팩트 |
 | [stage_run_output](stage-run-output.md) | 스테이지 전체 성공 시 노출하는 최종 출력 |
+
+## 매니페스트 식별자 — V36
+
+processor.family_id와 processor_version.module_id/module_version을 추가했습니다. 기존 UUID·version_no·실행 환경은 유지합니다. 새 등록은 버전마다 새 모듈 ID를 요구하며 실제 DB 실행 선택은 runtime_ref를 따릅니다. [등록 계약](../../../plans/backend/python-plugin-stage-design.md#모듈-매니페스트-등록--2026-12-04)을 참조합니다.

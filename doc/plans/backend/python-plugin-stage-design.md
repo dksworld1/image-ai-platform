@@ -2,9 +2,9 @@
 
 - 종류: 설계 제안
 - 승인 상태: 2026-12-01 사용자 지시로 첫 실행 엔진 구현 승인
-- 구현 상태: 한 서버 내 제한 병렬 스테이지 실행과 파이썬 계약 1 구현. 분산·자동 재시도 등 후속
+- 구현 상태: 한 서버 내 제한 병렬 스테이지 실행과 파이썬 공통 실행 계약 2 구현. 분산·자동 재시도 등 후속
 - 작성일: 2026-11-22
-- 갱신일: 2026-12-02
+- 갱신일: 2026-12-04
 - 명칭 결정: 개별 플러그인 실행 단위는 프로세서이며, 프로세서 흐름은 스테이지, 스테이지 흐름은 파이프라인입니다. 명칭·계층을 확정했고 2026-12-01 첫 실행 엔진을 구현했습니다.
 - 스키마 연결: processor · processor_version · processor_input · processor_output. [3계층 정의 저장 모델](pipeline-flow-persistence-design.md)을 따릅니다.
 - 관련 문서: [실행 파이프라인 데이터 모델링](../execution-pipeline-data-modeling.md), [플러그인 처리 단계](stage-08-plugin-processing.md), [ADR-049](../../decisions/ADR-049-artifact-file-unification.md), [ADR-051](../../decisions/ADR-051-in-process-artifact-lifecycle.md)
@@ -35,13 +35,13 @@
 
 현재 데이터셋 입력은 실행 접수 때 지정 버전의 고정 파일 목록을 새 아티팩트에 복사합니다. 실행 중에는 이 아티팩트 ID를 유지합니다. 불변 데이터셋 저장 시 매니페스트 생성·부모 상속 해석과 재시도 입력 재사용 자동화는 후속 설계입니다.
 
-기존 파이프라인 설계대로 이름 있는 포트 하나에 아티팩트 하나를 연결합니다. 서로 독립적인 여러 결과는 출력 포트를 여럿 선언해 전달합니다. 예를 들어 학습 프로세서의 `trained_model` 포트는 모델 아티팩트를, `metrics` 포트는 평가 지표 아티팩트를 제공합니다. 모델 아티팩트 하나에는 여러 파일을 포함할 수 있습니다. 1차에는 선언한 출력 포트마다 결과 한 건을 요구합니다. 선택 입력은 생략할 수 있으며 필수 입력, 포트별 데이터 종류, 선언된 스키마를 실행 전에 확인합니다.
+기존 파이프라인 설계대로 이름 있는 포트 하나에 아티팩트 하나를 연결합니다. 서로 독립적인 여러 결과는 출력 포트를 여럿 선언해 전달합니다. 예를 들어 학습 프로세서의 `trained_model` 포트는 모델 아티팩트를, `metrics` 포트는 평가 지표 아티팩트를 제공합니다. 모델 아티팩트 하나에는 여러 파일을 포함할 수 있습니다. 모든 출력 포트 키를 요구하며 required=true 출력에는 파일을 하나 이상 요구합니다. 선택 출력은 빈 목록을 허용합니다. 선택 입력은 생략할 수 있으며 필수 입력, 포트별 데이터 종류, 선언된 스키마를 실행 전에 확인합니다.
 
 ### 파이썬 실행 계약
 
 1. 백엔드는 시도별 작업 디렉터리를 만들고, 확정 입력 파일을 읽기 전용으로 제공하고 출력 디렉터리를 준비합니다.
-2. 백엔드는 고정된 파이썬 실행 파일로 진입점을 자식 프로세스에서 실행합니다. 인자로 `--request <경로>`와 `--result <경로>`를 전달합니다. 요청 파일은 UTF-8 JSON이며 `contractVersion`, `parameters`, 포트 이름별 `inputs`와 `outputs`를 담습니다. 각 입력에는 아티팩트 ID, 데이터 종류, 작업 디렉터리 기준 상대 파일 경로를 담고, 각 출력에는 상대 출력 디렉터리를 담습니다. 값이 없는 선택 입력은 생략합니다.
-3. 스크립트는 포트별 출력 디렉터리에 파일을 작성하고, UTF-8 JSON 결과 파일의 `outputs`에 포트 이름별 상대 파일 경로 목록을 씁니다. 정상 완료 시 종료 코드 `0`을 반환합니다. 표준 출력과 표준 오류는 시도별 로그로 수집합니다.
+2. 백엔드는 DB 실행환경의 파이썬으로 공통 실행기를 자식 프로세스에서 실행합니다. 인자로 `--entry <플러그인 경로>`, `--request <경로>`, `--result <경로>`를 전달합니다. 요청 파일은 UTF-8 JSON이며 `contractVersion`, `parameters`, 포트 이름별 `inputs`와 `outputs`를 담습니다. 각 입력에는 아티팩트 ID, 데이터 종류, 작업 디렉터리 기준 상대 파일 경로를 담고, 각 출력에는 상대 출력 디렉터리를 담습니다. 값이 없는 선택 입력은 생략합니다.
+3. 공통 실행기는 요청 입력 바인딩을 포트별 파일 목록으로 매핑해 플러그인의 run(inputs, parameters=..., work_directory=...)을 호출합니다. 플러그인은 파일을 작성하고 출력 포트별 파일 정보 딕셔너리 목록을 반환합니다. 공통 실행기가 검증 후 UTF-8 결과 JSON을 저장합니다. 정상 완료 시 종료 코드 `0`을 반환합니다. 표준 출력과 표준 오류는 시도별 로그로 수집합니다.
 4. 백엔드는 종료 코드, 결과 JSON, 포트 일치 여부, 상대 경로 범위, 파일 존재 및 선언된 제약을 확인합니다. 데이터 종류는 포트 선언을 기준으로 등록하고 실제 형식과 스키마는 처리 계약에 따라 검증합니다. 백엔드 프로세스의 `ArtifactService`가 파일을 등록하고 확정합니다.
 5. 모든 출력이 확정된 뒤 출력 바인딩과 채택 시도를 함께 기록해 후속 노드에서 조회할 수 있게 합니다. 스크립트 실패, 시간 초과, 취소, 계약 위반 또는 일부 등록 실패 시 해당 시도의 출력을 전달하지 않고 오류 원인을 기록합니다. 시도의 미채택 산출물은 아티팩트 생명주기에 따라 정리합니다. 재시도는 같은 입력과 프로세서 버전을 사용하고 작업 경로를 새로 만듭니다.
 
@@ -79,43 +79,65 @@
 - 실행 진입은 stage:execution:run 및 stage:definition:read가 필요합니다. 기존 ArtifactService를 호출하므로 pipeline:artifact:read/create/update도 필요합니다. 데이터셋 입력이면 dataset:version:read도 검사합니다. 모든 대상은 활성 공간 멤버십을 요구합니다. 실행은 생성자 전용이 아니며 권한 있는 같은 공간의 활성 멤버가 할 수 있습니다.
 - stage:execution:read와 활성 공간 멤버십으로 실행 목록·상세·제한된 로그를 조회합니다. 실행 시작 응답은 요청자가 만든 실행의 전체 결과입니다.
 
-### 파이썬 계약 1
+### 파이썬 공통 실행 계약 2
+
+DB `processor_version.contract_version`은 문자열 `"2"`입니다. 계약 1의 직접 실행 방식은 지원하지 않습니다. Java는 JAR의 `/python/plugin_runner.py` 리소스를 시도 작업 디렉터리에 복사하고 다음처럼 실행합니다. 플러그인 코드는 등록된 배포 폴더에서 import하며 작업 디렉터리에 복사하지 않습니다.
+
+```text
+<DB runtime_ref에 연결된 python> plugin_runner.py --entry <배포 폴더의 진입점> --request request.json --result result.json
+```
+
+요청 파일 예시입니다. `ports`는 등록된 DB 입력 포트·출력 constraints_json에서 구성합니다. 실행 시 매니페스트를 다시 읽지 않습니다.
 
 ```json
 {
-  "contractVersion": "1",
-  "parameters": {"width": 224},
+  "contractVersion": "2",
+  "parameters": {"angle": 90},
+  "ports": {
+    "inputs": [{"name": "images", "required": true}],
+    "outputs": [{"name": "rotated", "required": true}]
+  },
   "inputs": {
     "images": {
-      "artifactId": "fixed-id", "dataType": "dataset",
-      "files": [{"path": "inputs/0/file-id", "internalName": "images/a.png", "mediaType": "image/png", "sizeBytes": 100, "checksum": "sha256"}]
+      "artifactId": "fixed-id", "dataType": "images",
+      "files": [{"path": "inputs/0/file-id", "internalName": "a.png", "mediaType": "image/png", "sizeBytes": 100, "checksum": "sha256"}]
     }
   },
-  "outputs": {"images": "outputs/0"}
+  "outputs": {"rotated": "outputs/rotated"}
 }
 ```
 
-프로세스 작업 디렉터리는 시도별 고유 폴더이며 `python 실행파일 진입점 --request request.json --result result.json`으로 실행합니다. 입력은 ArtifactStorage 인터페이스를 거쳐 복사하고 크기·SHA-256을 검사한 뒤 읽기 전용으로 표시합니다. 파일 경로는 작업 디렉터리 기준이며 플랫폼 DB 접속 정보·JWT는 전달하지 않습니다. 같은 OS 사용자로 실행되는 프로세스에 대한 샌드박스는 아닙니다.
+공통 실행기는 첫 번째 위치 인자로 입력 포트 이름→파일 정보 목록 딕셔너리를 전달합니다. 선택 포트가 연결되지 않으면 `[]`입니다. 매개변수와 작업 디렉터리는 키워드 인자입니다. 플러그인은 JSON을 읽거나 쓰지 않습니다.
 
-결과 형식:
-
-```json
-{"outputs": {"images": ["outputs/0/a.png", "outputs/0/b.png"]}}
+```python
+def run(inputs: dict, parameters: dict, work_directory: str) -> dict:
+    images = inputs["images"]
+    # 입력 item의 path는 work_directory 기준 상대 경로입니다.
+    # 출력 파일은 outputs/<출력 포트 이름>/ 아래에 생성합니다.
+    return {"rotated": [{"path": "outputs/rotated/0-rotated.png"}]}
 ```
 
-- 결과 포트 집합은 선언된 출력 포트와 정확히 같아야 하며 포트마다 파일이 하나 이상 필요합니다. 결과 JSON은 1MiB 이하입니다.
-- 경로는 해당 출력 폴더 내부여야 하고 파일이 존재해야 합니다. 절대 경로·범위 이탈·외부를 가리키는 심볼릭 링크·중복 파일은 거부합니다. 입력 파일을 출력으로 직접 지정할 수 없습니다.
-- 출력 포트 constraints_json의 dataType·schemaName·schemaVersion을 아티팩트 메타데이터로 반영합니다. 미지정 시 일반 파일(dataType=files)이며 mediaType은 application/octet-stream으로 등록합니다. 실제 이미지 형식·모델 스키마 등 프로세서별 상세 제약 검사는 파이썬 코드 책임이며 선택 constraints_json 전체 해석은 후속입니다.
-- 정상 종료 코드 0과 전체 출력 검증 후 ArtifactService의 생성·파일 등록·확정과 processor_attempt_output·시도 성공을 하나의 트랜잭션으로 커밋합니다. 하나라도 실패하면 해당 시도의 새 아티팩트와 등록 파일을 롤백합니다.
-- 출력물은 복사해 플랫폼 저장소에 등록합니다. 작업 디렉터리는 원본 아티팩트 저장 위치가 아니며 다음 프로세서는 확정 아티팩트를 다시 준비해 읽습니다.
-- 시간 초과 시 현재 프로세스와 확인 가능한 자식 프로세스를 강제 종료하고 TIMED_OUT을 기록합니다. 스크립트는 백그라운드 작업을 남기지 않고 모든 자식 작업을 기다린 뒤 종료해야 합니다.
-- stdout·stderr는 별도 읽기 스레드에서 계속 비우되 각각 설정된 바이트 수만 보존합니다. 이 스레드는 DB·아티팩트·인증 주체를 사용하지 않습니다.
+결과 파일은 공통 실행기가 아래 형태로 저장합니다.
+
+```json
+{"outputs": {"rotated": [{"path": "outputs/rotated/0-rotated.png"}]}}
+```
+
+- 반환값은 딕셔너리이며 선언된 출력 포트와 키가 정확히 같아야 합니다. 선택 출력도 키가 필요합니다. 각 값은 리스트이며 null은 거부합니다.
+- 출력 required=true는 최소 파일 1개, false는 빈 리스트 허용입니다. 값은 매니페스트에서 등록 시 constraints_json.required에 보존합니다. 기존 DB 포트에 해당 값이 없으면 true로 취급합니다.
+- 각 파일은 path 문자열을 가진 딕셔너리입니다. 해당 출력 폴더 내부 실제 파일만 허용하며 절대 경로·범위 이탈·심볼릭 링크·중복 파일을 거부합니다. Java도 결과를 다시 검증합니다. 결과 JSON은 1MiB 이하입니다.
+- 필수 입력 누락, 플러그인 예외, 반환 계약 위반은 비정상 종료로 처리하고 포트명·이유를 stderr와 시도 오류에 기록합니다. 성공 결과를 게시하지 않습니다.
+- 빈 선택 출력은 아티팩트를 만들지 않으며 시도·스테이지 출력 행도 만들지 않습니다. 연결된 다음 입력에는 바인딩이 없는 것으로 전달합니다. 다음 입력이 필수이면 실패하고 선택이면 빈 목록입니다. 기존 아티팩트의 최소 파일 1개 규칙을 유지합니다.
+- 출력 constraints_json의 dataType·schemaName·schemaVersion을 아티팩트에 반영합니다. 파일 mediaType은 기존과 같이 application/octet-stream이며 개별 반환 파일의 추가 메타데이터는 DB에 반영하지 않습니다.
+- 전체 검증 후 아티팩트 생성·파일 등록·확정과 시도 성공을 하나의 트랜잭션으로 커밋합니다. 등록 실패 시 해당 시도의 출력을 롤백합니다.
+- 입력은 스토리지에서 복사하고 크기·SHA-256 검사 후 읽기 전용으로 표시합니다. DB 접속 정보·JWT는 전달하지 않습니다. 같은 OS 사용자로 실행하는 코드에 대한 샌드박스는 아닙니다.
+- 기존 시간 제한·자식 프로세스 종료·stdout/stderr 제한 수집·병렬 조정자를 유지합니다.
 
 ### 설정과 한계
 
 application.yaml의 app.stage-execution에 work-directory, timeout(기본 PT5M), max-log-bytes(기본 65536), deployments(code-ref·directory), runtimes(runtime-ref·executable)를 둡니다. 기본 배포·런타임 목록은 비어 있습니다. 운영자는 버전 고정 폴더를 준비하고 매핑을 설정해야 하며 사용 중인 공개 배포물을 덮어쓰지 않습니다. 기동 전수 검사기는 추가하지 않았고 실제 실행 요청에서 배포물을 해석합니다.
 
-local 프로필에만 stdlib 기반 파일 복사 예시 배포물과 local-python/python3 런타임을 설정했습니다. local seed가 두 공통 공간에 「파일 복사 (실행 예시)」 프로세서와 실행 권한을 추가합니다. 기존 목업 크기 변경·학습·평가에는 실행 배포물을 연결하지 않았습니다. Windows 등에서는 서버 외부 YAML에서 실제 파이썬 실행 파일을 지정합니다.
+local 프로필에는 이미지 회전 샘플 한 종류와 local-python/python3 런타임을 설정합니다. local seed가 두 공통 공간에 동일 샘플을 등록합니다. Pillow는 해당 Python 환경에 사전 설치해야 합니다. 기존 파일 복사 코드·매핑은 제거하고 기존 DB의 복사 예시는 참조 보존을 위해 DRAFT로 전환합니다. 기존 목업 크기 변경·학습·평가에는 실행 배포물을 연결하지 않았습니다. Windows 등에서는 서버 외부 YAML에서 실제 파이썬 실행 파일을 지정합니다.
 
 현재는 상위 파이프라인 실행, 작업 큐·분산 워커, 자동 재시도, 취소 API, 실행 UI, JVM 강제 종료 후 복구 점검, 작업 디렉터리 자동 정리를 구현하지 않습니다. 작업 폴더에는 입력 복사본이 남으므로 운영에서 보관·정리 정책을 별도로 정해야 합니다. 재시도하려면 새 스테이지 실행을 요청하며 서버 장애 후 이전 RUNNING 기록을 자동 복구하지 않습니다. 계정 활성·DB 권한은 보호된 서비스 호출에서 확인합니다. JWT 만료는 HTTP 진입 필터에서 판정하며 실행 중 토큰 만료로 작업을 즉시 취소하지는 않습니다. 강한 권한 회수 동시성은 기존 미완료 과제입니다.
 
@@ -138,3 +160,91 @@ local 프로필에만 stdlib 기반 파일 복사 예시 배포물과 local-pyth
 - DelegatingSecurityContextCallable이 작업별 인증 컨텍스트를 설정하고 finally에서 풀의 이전 컨텍스트를 복원합니다. 요청자 user_key와 권한 검사·감사 기록이 유지됩니다. 스레드 사이에 DB 트랜잭션을 공유하지 않습니다.
 - HTTP 완료 응답, 스테이지 한 서버 실행, API·DB 스키마·파이썬 계약은 유지합니다. 분산 워커·임대·선출·메시지 큐·재시작 복구는 도입하지 않았습니다.
 - 검증: StageExecutionCoordinatorTest 3개 + StageExecutionTest 9개, 총 12개 통과. 깊이가 있는 분기·합류, 동시 실행 수 1/2, 실패 후 형제 대기·합류 차단, 인증 분리, 실제 Python의 B/C 동시 시작 장벽과 D가 E/F 커밋 뒤 시작하는 것을 확인했습니다. 기존 실행·시간 초과·출력 롤백·데이터셋 입력 검증도 통과했습니다.
+
+## 개발 예정 항목
+
+### 데이터셋 구성별 입력 포트 공급 — 2026-12-04
+
+- [ ] 데이터셋의 고정 버전에서 이미지 또는 데이터 파일을 선택하여 서로 다른 입력 포트에 공급하는 기능.
+- 등록 근거: 사용자 요청. 상태: 개발 예정·미구현. 이번 작업은 예정 항목 기록만 수행합니다.
+- 현재는 버전의 이미지·데이터 파일 전체를 아티팩트 하나로 묶어 포트 하나에 공급합니다. 예정 기능은 입력 바인딩에서 공급할 구성 범위를 선택하고, 선택한 파일들로 입력 아티팩트를 각각 준비합니다.
+- 사용 예: 같은 데이터셋 v5의 이미지 목록은 `images` 포트에, 데이터 파일 목록은 `labels` 포트에 공급합니다. `labels`는 예시 포트 이름이며 데이터 파일 내용을 자동으로 라벨이라고 판정하는 의미는 아닙니다.
+- 포트 하나에 아티팩트 하나를 전달하는 원칙과 고정 버전 참조를 유지합니다. 기존 전체 구성 입력 방식도 유지합니다.
+- 구현 시 입력 바인딩 API·화면, 구성별 아티팩트 준비, 실행 기록에서 선택 범위 추적을 함께 반영합니다. 상세 필드·스키마는 구현 설계에서 정합니다.
+- 완료 기준: 같은 고정 버전의 이미지·데이터 파일을 서로 다른 포트에 공급할 수 있고, 각 입력 아티팩트에는 선택한 구성만 포함되며 실행 기록으로 원본 버전과 공급 범위를 확인할 수 있습니다.
+
+## 모듈 매니페스트 등록 — 2026-12-04
+
+사용자 지시로 다음 형식을 최종 적용했습니다. [ADR-061](../../decisions/ADR-061-processor-module-manifest.md), [등록 API](../../api/api.md#프로세서-매니페스트-등록--2026-12-04)를 따릅니다.
+
+```text
+image-rotate-v1/
+  manifest.yaml
+  processor.py
+  requirements.txt
+```
+
+```yaml
+id: image.rotate.v1
+familyId: image.rotate
+name: 이미지 회전
+version: "1.0.0"
+description: 입력 이미지를 지정한 각도만큼 반시계 방향으로 회전합니다.
+executionType: PYTHON_SCRIPT
+entryPoint: processor.py
+contractVersion: "2"
+inputs:
+  - name: images
+    description: 회전할 이미지 파일 목록
+    required: true
+outputs:
+  - name: rotated
+    description: 회전된 PNG 이미지 파일 목록
+    required: true
+    dataType: images
+parameters:
+  defaults:
+    angle: 90
+```
+
+실제 샘플은 `backend/plugins/local/image-rotate-v1/` 한 종류입니다. Pillow로 반시계 회전하고 크기를 확장해 PNG로 저장합니다. angle 기본값은 90입니다.
+
+| 필드 | 의미·규칙 |
+|---|---|
+| id | 특정 배포 버전의 모듈 ID, 필수 200자 이하. 다른 버전은 새 ID |
+| familyId | 같은 기능 계열, 필수 150자 이하 |
+| name | 계열 표시 이름, 필수 200자 이하 |
+| version | 배포 버전 문자열, 필수 100자 이하. YAML에서 문자열로 작성. SemVer 표기는 예시이며 형식 전체를 강제하지 않음 |
+| description | 선택 설명, 2000자 이하 |
+| executionType | 현재 PYTHON_SCRIPT |
+| entryPoint | 배포 폴더 내부의 실제 상대 파일, 500자 이하 |
+| contractVersion | 현재 문자열 "2" |
+| runtimeRef | 선택적 참고값. DB에 저장할 실행 환경 선택에 사용하지 않음 |
+| inputs | 이름·required(Boolean)·선택 설명/constraints. 입력이 없으면 빈 목록 |
+| outputs | 하나 이상의 출력 이름·required(Boolean)·설명·dataType/schemaName/schemaVersion·constraints. 이름은 영문자 시작, 영숫자·밑줄·하이픈 |
+| parameters.defaults | 선택 JSON 객체. 생략하면 빈 객체 |
+
+id·familyId는 소문자 영문으로 시작하고 소문자 영문·숫자·점·하이픈을 사용합니다. 포트 이름은 방향별로 고유해야 합니다. 출력 스키마 이름·버전은 함께 지정합니다. 파일은 UTF-8 YAML, 최상위 manifest.yaml이며 64KiB 이하입니다. 중복 YAML 키와 잘못된 필드 형식은 등록 요청에서 거부합니다.
+
+### 등록과 실행 환경 우선순위
+
+1. 운영자가 배포 폴더를 준비하고 기존 app.stage-execution.deployments의 code-ref와 경로를 연결합니다.
+2. 활성 공간 운영자가 등록 API에 workspaceId·codeRef·runtimeRef를 보냅니다.
+3. 매니페스트의 계열·버전·포트·기본값을 DB에 원자적으로 등록합니다. 같은 공간의 familyId는 같은 processor_id를 사용하고 버전별 processor_version_id는 새 UUID입니다.
+4. version 문자열은 processor_version.module_version, id는 module_id에 보관합니다. 내부 version_no는 별도 증가 정수입니다. 동일 모듈을 다른 공간에도 등록할 수 있습니다.
+5. runtimeRef는 반드시 등록 요청에서 선택해 DB runtime_ref에 저장합니다. 매니페스트에 같은 이름의 값이 있어도 사용하지 않습니다. 잘못된 DB 환경 선택을 매니페스트로 대체하지 않습니다.
+6. 실행 시 매니페스트를 다시 읽거나 DB를 갱신하지 않습니다. DB의 execution_type·entry_point·runtime_ref·contract_version·포트·매개변수를 사용하며 실제 실행 파일 경로는 서버 YAML에서 해석합니다.
+
+공개 버전 덮어쓰기·기동 자동 등록·자동 스캔은 없습니다. 등록 UI는 추가하지 않았으며 명시적 API를 제공합니다. Java 내장 프로세서와 전처리 라이브러리 탑재는 이번 구현 범위에 포함하지 않았습니다.
+
+### 구현·검증
+
+- ProcessorManifestReader → ProcessorManifestService → ProcessorManifestDao/MyBatis가 기존 SnakeYAML 의존성을 사용해 등록합니다. 추가 패키지 의존성은 없습니다.
+- V36은 family_id·module_id·module_version을 추가합니다. 기존 UUID와 실행 참조는 보존하며 식별자가 없는 기존 데이터는 NULL로 유지합니다. local 복사 예시 두 버전에만 식별자를 연결하고 기존 실행 환경은 변경하지 않습니다.
+- ProcessorManifestTest 4개 + StageExecutionTest 9개, 총 13개 통과. 잘못된 매니페스트 환경 힌트보다 DB 환경으로 실제 Python이 실행되는 것, 등록 후 파일 변경에도 DB 정의 유지, 중복 ID/버전 거부와 계열 내 새 UUID·번호 발급, 형식·진입 경로·권한 검증을 확인했습니다.
+
+## 공통 실행기 및 회전 샘플 적용 — 2026-12-04
+
+상태: 구현. [ADR-062](../../decisions/ADR-062-common-python-plugin-runner.md)를 따릅니다. 등록된 포트 정의를 요청에 포함하고 공통 실행기가 JSON 처리·포트 매핑·동적 import·반환 검증을 수행합니다. runType이나 사용자 정의 입력 클래스, 기동 전수 탐색은 추가하지 않았습니다. 기존 샘플 코드를 삭제하고 이미지 회전 하나로 교체했으며 새로운 코드 식별자와 DB UUID를 사용합니다.
+
+검증: ProcessorManifestTest 4개, StageExecutionTest 10개, StageExecutionCoordinatorTest 3개 총 17개와 Python 공통 실행기 unittest 4개(형식 오류 9개 세부 사례 포함)가 통과했습니다. 실제 샘플 등록→스테이지 저장·공개→이미지 회전→출력 아티팩트 조회에서 크기와 픽셀 위치를 검증했습니다. 선택 출력 빈 결과의 다음 노드 매핑과 기존 병렬 합류·실패·시간 초과·출력 롤백도 확인했습니다.

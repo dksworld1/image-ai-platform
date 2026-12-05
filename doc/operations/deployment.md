@@ -471,9 +471,9 @@ app:
         executable: /srv/image-ai/python/image-v1/bin/python
 ```
 
-processor_version의 code_ref·runtime_ref와 설정값을 일치시키며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 계약 1만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 매핑과 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
+processor_version의 code_ref·runtime_ref와 설정값을 일치시키며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 현재는 공통 실행 계약 2만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 매핑과 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
 
-local은 backend/plugins/local/file-copy-v1/main.py와 python3를 연결하고 두 공통 공간에 「파일 복사 (실행 예시)」 프로세서를 추가합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
+local은 backend/plugins/local/image-rotate-v1/processor.py와 python3를 연결하고 두 공통 공간에 「이미지 회전」 프로세서를 추가합니다. 해당 Python에 Pillow가 필요합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
 
 작업 폴더에는 시도별 request.json·result.json·입력 복사본과 원시 출력이 남습니다. 확정 아티팩트 파일은 별도 ArtifactStorage에 등록되므로 두 저장 위치를 혼동하지 않습니다. 자동 정리는 미구현이며 운영에서 보관 정책을 정해야 합니다. stdout/stderr DB 보관은 각각 max-log-bytes로 제한합니다. 스크립트는 자식 작업을 기다린 뒤 종료하고 백그라운드 작업을 남기지 않아야 합니다.
 
@@ -488,3 +488,35 @@ app.stage-execution.max-parallel-processors를 application.yaml에 추가했으�
 추가 DB migration·권한·프런트 의존성은 없습니다. Python timeout은 각 작업이 시작한 뒤 프로세스에 적용되며 공유 풀의 큐 대기는 포함하지 않습니다. 첫 실패가 발생해도 이미 제출된 작업이 끝날 때까지 동기 요청이 유지될 수 있습니다. 트랜잭션은 작업 스레드별로 열고 요청자 인증은 명시적으로 전달합니다. 분산 워커나 자동 복구 설정은 추가하지 않았습니다.
 
 병렬 조정자 검증은 StageExecutionCoordinatorTest 3개와 StageExecutionTest 9개 총 12개가 통과했습니다. 실제 Python 분기 시작 장벽과 깊은 합류의 커밋 순서를 확인했습니다. Linux의 /tmp JDK21·Maven을 사용해 기존 bin/start-local-backend.sh로 local 서버를 기동했으며 /api/health UP을 확인했습니다. 기존 앱 리스너는 없었고 DB 스키마 변경·운영 적용은 없습니다.
+
+## 모듈 manifest.yaml 등록 — 2026-12-04
+
+V36은 processor.family_id와 processor_version.module_id/module_version을 추가하고 공간별 계열·계열 내 모듈/배포 버전 유일 제약을 만듭니다. 기존 자료는 NULL을 허용하며 UUID·실행 환경·스테이지 참조는 변경하지 않습니다. 운영 적용은 기존 백업·마이그레이션 절차를 따릅니다.
+
+배포 폴더 최상위 manifest.yaml과 코드·리소스를 준비한 뒤 기존 app.stage-execution.deployments의 code-ref/directory로 연결합니다. 새로운 배포물·버전은 새 폴더와 code-ref로 준비하고 사용 중인 공개 배포물을 덮어쓰지 않습니다. 활성 공간 운영자가 processor:catalog:register 권한으로 POST /api/processors/register에 workspaceId·codeRef·runtimeRef를 지정합니다. 등록 UI와 기동 자동 탐색은 제공하지 않습니다.
+
+실행 환경은 등록 요청에서 명시해 DB runtime_ref에 저장합니다. 서버의 app.stage-execution.runtimes에 대응하는 executable이 있어야 합니다. manifest.yaml의 runtimeRef는 생략 가능하며, 있어도 참고값으로만 읽고 선택에 사용하지 않습니다. 등록한 DB 환경이 잘못됐을 때 매니페스트로 자동 대체하지 않습니다. 새 환경을 적용하려면 새 프로세서 버전으로 등록합니다.
+
+common R__12는 processor:catalog:register 권한만 추가하며 local 전용 seed가 admin에 부여합니다. local에는 최상위 manifest.yaml이 있는 이미지 회전 샘플을 새 UUID로 등록합니다. 기존 복사 예시가 있는 DB는 해당 버전을 DRAFT로 전환해 참조를 보존하며 실행 대상에서 제외합니다. 이미 local 예시가 등록된 공간에 같은 모듈을 등록하면 409가 정상입니다.
+
+ProcessorManifestTest 4개와 StageExecutionTest 9개 총 13개를 Java 21에서 통과했습니다. DB 환경 우선으로 실제 Python 실행, 등록 이후 파일 변경에도 DB 정의 유지, 버전별 새 UUID, 중복·잘못된 YAML·진입점 이탈·권한을 확인했습니다. 운영 DB에는 적용하지 않았습니다.
+
+Linux에서 기존 bin/start-local-backend.sh로 local 서버를 기동하고 V36과 관련 seed 적용, GET /api/health의 UP 응답을 확인했습니다. 기동 전 기존 앱 리스너는 없었습니다.
+
+## 공통 Python 실행기와 이미지 회전 — 2026-12-04
+
+JAR에는 /python/plugin_runner.py가 포함되며 Java가 시도 폴더로 복사해 실행합니다. 운영 배포 시 공통 실행기 경로를 별도 설정할 필요가 없습니다. 플러그인은 배포 폴더에서 import합니다. 계약 1 직접 실행은 지원하지 않으므로 해당 플러그인은 run(inputs, parameters, work_directory) 규약과 contractVersion "2"로 새 버전을 등록해야 합니다. 기존 공개 버전의 코드·DB 정의를 수정하지 않습니다.
+
+이미지 회전 샘플의 배포 매핑은 local-image-rotate-v1 → ./plugins/local/image-rotate-v1입니다. DB runtime_ref는 local-python이며 executable은 기본 python3입니다. 가상환경을 사용한다면 서버 외부 YAML에 해당 Python 실행파일의 절대 경로를 지정합니다. 동일 실행파일에 의존성을 사전 설치합니다. 서버가 패키지를 자동 설치하지 않습니다.
+
+```sh
+# 저장소 루트 기준. python3는 실제 runtime_ref에 매핑된 실행파일로 바꿉니다.
+python3 -m pip install -r backend/plugins/local/image-rotate-v1/requirements.txt
+python3 -m unittest discover -s backend/src/test/python -v
+```
+
+새 DDL은 없으며 local repeatable seed로 회전 샘플과 포트의 설명·필수 여부를 반영합니다. 샘플 종류는 하나이고 각 local 공간에서 사용할 수 있도록 공간별 UUID가 있습니다. 오래된 복사 샘플을 참조하는 정의·실행 이력은 삭제하지 않습니다. DB 실행환경 우선 정책과 등록 시점 스냅샷을 유지합니다.
+
+샘플과 공통 실행기는 Python 3.10 이상을 기준으로 합니다. 이 환경의 Python 3.12/Pillow 12.3에서 실제 이미지 회전과 공통 실행기를 확인했습니다. Java 21 관련 테스트 17개와 Python unittest 4개가 통과했습니다. 이 Cloud 환경에서 Mockito 자동 연결이 불가해 Maven 실행에 `-DargLine=-javaagent:/workspace/.m2/repository/org/mockito/mockito-core/5.23.0/mockito-core-5.23.0.jar`를 지정했으며 프로젝트 빌드 설정은 변경하지 않았습니다.
+
+기존 local 앱 프로세스를 종료하고 bin/start-local-backend.sh로 8080 서버를 다시 기동했습니다. GET /api/health의 UP 응답과 관리자 카탈로그의 images → rotated 회전 샘플, 기존 복사 샘플의 제외를 실제 API로 확인했습니다. 운영 DB에는 적용하지 않았습니다.

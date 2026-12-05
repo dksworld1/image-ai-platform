@@ -1,0 +1,20 @@
+id: image.rotate.v1
+familyId: image.rotate
+name: 이미지 회전
+version: "1.0.0"
+description: 입력 이미지를 지정한 각도만큼 반시계 방향으로 회전합니다.
+executionType: PYTHON_SCRIPT
+entryPoint: processor.py
+contractVersion: "2"
+inputs:
+  - name: images
+    description: 회전할 이미지 파일 목록
+    required: true
+outputs:
+  - name: rotated
+    description: 회전된 PNG 이미지 파일 목록
+    required: true
+    dataType: images
+parameters:
+  defaults:
+    angle: 90

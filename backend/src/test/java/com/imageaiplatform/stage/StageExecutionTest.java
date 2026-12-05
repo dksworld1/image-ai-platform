@@ -42,41 +42,39 @@ class StageExecutionTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(PLUGINS);
         Files.writeString(PLUGINS.resolve("copy.py"),"""
-            import json, argparse, shutil
+            import shutil
             from pathlib import Path
-            p=argparse.ArgumentParser();p.add_argument('--request');p.add_argument('--result');a=p.parse_args()
-            q=json.loads(Path(a.request).read_text());result={}
-            for port,directory in q['outputs'].items():
-                path=Path(directory)/'copied.txt';shutil.copyfile(q['inputs']['in']['files'][0]['path'],path);result[port]=[path.as_posix()]
-            Path(a.result).write_text(json.dumps({'outputs':result}))
-            print(q['parameters']['prefix']);print('x'*10000)
+            def run(inputs, parameters, work_directory):
+                result={}
+                for port in parameters.get('ports',['out']):
+                    path=Path('outputs')/port/'copied.txt'
+                    shutil.copyfile(inputs['in'][0]['path'],path);result[port]=[{'path':path.as_posix()}]
+                print(parameters['prefix']);print('x'*10000)
+                return result
             """);
         Files.writeString(PLUGINS.resolve("fork.py"),"""
-            import json,argparse,time,shutil
+            import time,shutil
             from pathlib import Path
-            p=argparse.ArgumentParser();p.add_argument('--request');p.add_argument('--result');a=p.parse_args()
-            q=json.loads(Path(a.request).read_text());name=q['parameters']['node'];barrier=Path(q['parameters']['barrier'])
-            if name in ('B','C'):
-                (barrier/(name+'.started')).write_text('ready')
-                other='C' if name=='B' else 'B';deadline=time.monotonic()+2
-                while not (barrier/(other+'.started')).exists():
-                    if time.monotonic()>deadline: raise RuntimeError('independent branches did not overlap')
-                    time.sleep(0.005)
-            result={}
-            for port,directory in q['outputs'].items():
-                path=Path(directory)/'copied.txt';shutil.copyfile(q['inputs']['in']['files'][0]['path'],path);result[port]=[path.as_posix()]
-            Path(a.result).write_text(json.dumps({'outputs':result}))
+            def run(inputs, parameters, work_directory):
+                name=parameters['node'];barrier=Path(parameters['barrier'])
+                if name in ('B','C'):
+                    (barrier/(name+'.started')).write_text('ready')
+                    other='C' if name=='B' else 'B';deadline=time.monotonic()+2
+                    while not (barrier/(other+'.started')).exists():
+                        if time.monotonic()>deadline: raise RuntimeError('independent branches did not overlap')
+                        time.sleep(0.005)
+                path=Path('outputs/out/copied.txt');shutil.copyfile(inputs['in'][0]['path'],path)
+                return {'out':[{'path':path.as_posix()}]}
             """);
-        Files.writeString(PLUGINS.resolve("fail.py"),"import sys\nprint('script failure',file=sys.stderr)\nsys.exit(7)\n");
-        Files.writeString(PLUGINS.resolve("timeout.py"),"import time\ntime.sleep(30)\n");
+        Files.writeString(PLUGINS.resolve("fail.py"),"import sys\ndef run(inputs, parameters, work_directory):\n    print('script failure',file=sys.stderr)\n    sys.exit(7)\n");
+        Files.writeString(PLUGINS.resolve("timeout.py"),"import time\ndef run(inputs, parameters, work_directory):\n    time.sleep(30)\n");
         Files.writeString(PLUGINS.resolve("escape.py"),"""
-            import json,argparse
             from pathlib import Path
-            p=argparse.ArgumentParser();p.add_argument('--request');p.add_argument('--result');a=p.parse_args();q=json.loads(Path(a.request).read_text())
-            path=Path(q['outputs']['out'])/'link.txt';path.symlink_to(Path(q['inputs']['in']['files'][0]['path']).resolve())
-            Path(a.result).write_text(json.dumps({'outputs':{'out':[path.as_posix()]}}))
+            def run(inputs, parameters, work_directory):
+                path=Path('outputs/out/link.txt');path.symlink_to(Path(inputs['in'][0]['path']).resolve())
+                return {'out':[{'path':path.as_posix()}]}
             """);
-        Files.writeString(PLUGINS.resolve("bad-result.py"),"print('no result')\n");
+        Files.writeString(PLUGINS.resolve("bad-result.py"),"def run(inputs, parameters, work_directory):\n    return {}\n");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
         r.add("app.stage-execution.deployments[0].code-ref",()->"test-plugin");r.add("app.stage-execution.deployments[0].directory",()->PLUGINS.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
@@ -99,7 +97,7 @@ class StageExecutionTest {
         for(var u:new String[]{"owner","unprivileged"})jdbc.update("INSERT INTO workspace_member(workspace_id,user_key,role_code,status,joined_at) VALUES('a',?,'ADMIN','ACTIVE',CURRENT_TIMESTAMP)",u);
         jdbc.update("INSERT INTO workspace_member(workspace_id,user_key,role_code,status,joined_at) VALUES('b','outsider','ADMIN','ACTIVE',CURRENT_TIMESTAMP)");
         jdbc.update("INSERT INTO processor(processor_id,workspace_id,name) VALUES('p','a','Copy')");
-        jdbc.update("INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json) VALUES('pv','p',1,'PUBLISHED','PYTHON_SCRIPT','test-plugin','copy.py','test-python','1','{\"prefix\":\"base\"}')");
+        jdbc.update("INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json) VALUES('pv','p',1,'PUBLISHED','PYTHON_SCRIPT','test-plugin','copy.py','test-python','2','{\"prefix\":\"base\"}')");
         jdbc.update("INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,required) VALUES('pi','pv','in',TRUE)");
         jdbc.update("INSERT INTO processor_output(processor_output_id,processor_version_id,port_name) VALUES('po','pv','out')");
         jdbc.update("INSERT INTO stage(stage_id,workspace_id,name,created_by) VALUES('s','a','Stage','owner')");
@@ -145,9 +143,25 @@ class StageExecutionTest {
     }
     @Test void rollsBackAllOutputArtifactsWhenRegistrationFails()throws Exception{
         jdbc.update("INSERT INTO processor_output(processor_output_id,processor_version_id,port_name) VALUES('extra','pv','extra')");
+        jdbc.update("UPDATE stage_processor_node SET parameters_json='{\"prefix\":\"override\",\"ports\":[\"out\",\"extra\"]}'");
         int before=jdbc.queryForObject("SELECT COUNT(*) FROM artifact",Integer.class);var count=new AtomicInteger();
         doAnswer(invocation->{if(count.incrementAndGet()==2)throw new IllegalStateException("injected write failure");return invocation.callRealMethod();}).when(runDao).insertAttemptOutputRow(any());
         var result=execute(request());assertThat(result.at("/run/status").asText()).isEqualTo("FAILED");assertThat(result.get("attemptOutputs")).isEmpty();assertThat(result.get("outputs")).isEmpty();assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact",Integer.class)).isEqualTo(before);
+    }
+    @Test void acceptsEmptyOptionalOutputsAndMapsUnboundInputsToEmptyLists()throws Exception{
+        Files.writeString(PLUGINS.resolve("optional.py"),"""
+            def run(inputs, parameters, work_directory):
+                assert inputs['optional'] == []
+                return {'out': []}
+            """);
+        entry("optional.py");
+        jdbc.update("UPDATE processor_output SET constraints_json='{\"required\":false}'");
+        jdbc.update("UPDATE processor_input SET required=FALSE");
+        jdbc.update("INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,required) VALUES('optional','pv','optional',FALSE)");
+        var result=execute(request());
+        assertThat(result.at("/run/status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(result.get("attempts").size()).isEqualTo(2);
+        assertThat(result.get("attemptOutputs")).isEmpty();assertThat(result.get("outputs")).isEmpty();
     }
     @Test void finalPublicationFailureDoesNotExposePartialStageOutput()throws Exception{
         doThrow(new IllegalStateException("injected finalization failure")).when(runDao).insertOutputRow(any());

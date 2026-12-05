@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="processorManifest">
+  <select id="lockWorkspace" resultType="java.lang.String" useCache="false" flushCache="true">SELECT workspace_id FROM workspace WHERE workspace_id=#{value} AND status='ACTIVE' FOR UPDATE</select>
+  <select id="family" resultType="java.lang.String" useCache="false" flushCache="true">SELECT processor_id FROM processor WHERE workspace_id=#{workspaceId} AND family_id=#{familyId}</select>
+  <select id="moduleExists" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM processor_version v JOIN processor p ON p.processor_id=v.processor_id WHERE p.workspace_id=#{workspaceId} AND v.module_id=#{moduleId}</select>
+  <select id="versionExists" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM processor_version WHERE processor_id=#{processorId} AND module_version=#{moduleVersion}</select>
+  <select id="nextVersion" resultType="java.lang.Integer">SELECT COALESCE(MAX(version_no),0)+1 FROM processor_version WHERE processor_id=#{value}</select>
+  <insert id="insertProcessor">
+    INSERT INTO processor(processor_id,workspace_id,family_id,name,description,created_at,updated_at,created_by,updated_by)
+    VALUES(#{processorId},#{workspaceId},#{manifest.familyId},#{manifest.name},#{manifest.description,jdbcType=VARCHAR},#{now},#{now},#{actor},#{actor})
+  </insert>
+  <update id="updateProcessor">UPDATE processor SET name=#{manifest.name},description=#{manifest.description,jdbcType=VARCHAR},updated_at=#{now},updated_by=#{actor} WHERE processor_id=#{processorId}</update>
+  <insert id="insertVersion">
+    INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,module_id,module_version,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json,created_at,updated_at,created_by,updated_by)
+    VALUES(#{registration.processorVersionId},#{registration.processorId},#{registration.versionNo},'PUBLISHED',#{registration.manifest.id},#{registration.manifest.version},#{registration.manifest.executionType},#{registration.codeRef},#{registration.manifest.entryPoint},#{registration.runtimeRef},#{registration.manifest.contractVersion},#{defaultsJson,jdbcType=CLOB},#{registration.now},#{registration.now},#{registration.actor},#{registration.actor})
+  </insert>
+  <insert id="insertInput">
+    INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,description,required,constraints_json,created_at,updated_at,created_by,updated_by)
+    VALUES(#{portId},#{registration.processorVersionId},#{name},#{description,jdbcType=VARCHAR},#{required},#{constraintsJson,jdbcType=CLOB},#{registration.now},#{registration.now},#{registration.actor},#{registration.actor})
+  </insert>
+  <insert id="insertOutput">
+    INSERT INTO processor_output(processor_output_id,processor_version_id,port_name,description,constraints_json,created_at,updated_at,created_by,updated_by)
+    VALUES(#{portId},#{registration.processorVersionId},#{name},#{description,jdbcType=VARCHAR},#{constraintsJson,jdbcType=CLOB},#{registration.now},#{registration.now},#{registration.actor},#{registration.actor})
+  </insert>
+</mapper>

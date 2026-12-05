@@ -89,7 +89,8 @@ public class StageExecutionService {
             for(var binding:d.inputBindings())if(binding.targetProcessorNodeKey().equals(key)&&prepared.containsKey(binding.inputKey()))
                 inputs.put(binding.targetPort(),prepared.get(binding.inputKey()).artifactId());
             for(var edge:d.processorEdges())if(edge.targetProcessorNodeKey().equals(key))
-                inputs.put(edge.targetPort(),committed.get(List.of(edge.sourceProcessorNodeKey(),edge.sourcePort())));
+                { var artifact=committed.get(List.of(edge.sourceProcessorNodeKey(),edge.sourcePort()));
+                    if(artifact!=null)inputs.put(edge.targetPort(),artifact); }
             return executeProcessor(run,plans.get(key),Map.copyOf(inputs));
         });
         if(scheduled.error()!=null) {
@@ -102,7 +103,8 @@ public class StageExecutionService {
             var at=now();for(var o:definitions.outputs(versionId)){
                 var node=definitions.nodes(versionId).stream().filter(n->n.processorNodeId().equals(o.sourceProcessorNodeId())).findFirst().orElseThrow();
                 var port=definitions.processorOutputs(node.processorVersionId()).stream().filter(p->p.portId().equals(o.sourceProcessorOutputId())).findFirst().orElseThrow();
-                dao.insertOutputRow(new OutputRow(id(),runId,o.stageOutputId(),results.get(List.of(node.clientKey(),port.portName())),at,at,actor,actor));
+                var artifact=results.get(List.of(node.clientKey(),port.portName()));
+                if(artifact!=null)dao.insertOutputRow(new OutputRow(id(),runId,o.stageOutputId(),artifact,at,at,actor,actor));
             }
             dao.finishRun(values(runId,"SUCCEEDED",null));return null;
         });
@@ -123,16 +125,26 @@ public class StageExecutionService {
             });
             var requestedDirectory=settings.workDirectory().toAbsolutePath().normalize().resolve(runId).resolve(attemptId);Files.createDirectories(requestedDirectory);var directory=requestedDirectory.toRealPath();
             var inputManifest=materialize(directory,inputs);
-            var outputDirs=new LinkedHashMap<String,String>();int number=0;
-            for(var p:definitions.processorOutputs(plan.plugin().processorVersionId())){var relative="outputs/"+(number++);Files.createDirectories(directory.resolve(relative));outputDirs.put(p.portName(),relative);}
+            var outputDirs=new LinkedHashMap<String,String>();
+            var outputPorts=new ArrayList<Map<String,Object>>();
+            for(var p:definitions.processorOutputs(plan.plugin().processorVersionId())){
+                var constraints=dao.outputConstraints(p.portId());var metadata=constraints==null?Map.<String,Object>of():object(constraints);
+                outputPorts.add(Map.of("name",p.portName(),"required",!Boolean.FALSE.equals(metadata.get("required"))));
+            }
+            for(var p:definitions.processorOutputs(plan.plugin().processorVersionId())){
+                require(p.portName().matches("[a-zA-Z][a-zA-Z0-9_-]*"),"출력 포트 이름 형식을 확인해 주세요.");
+                var relative="outputs/"+p.portName();Files.createDirectories(directory.resolve(relative));outputDirs.put(p.portName(),relative);
+            }
             var executionRequest=new LinkedHashMap<String,Object>();executionRequest.put("contractVersion",plan.plugin().contractVersion());executionRequest.put("parameters",plan.parameters());executionRequest.put("inputs",inputManifest);executionRequest.put("outputs",outputDirs);
+            executionRequest.put("ports",Map.of("inputs",ports.stream().map(p->Map.of("name",p.portName(),"required",Boolean.TRUE.equals(p.required()))).toList(),"outputs",outputPorts));
             result=runner.run(plan.launch(),directory,executionRequest);
             if(!result.status().equals("SUCCEEDED")){fail(plan.processorRunId(),attemptId,result,result.error());return new NodeResult(Map.of(),result.error());}
-            var files=validateOutputs(directory,outputDirs,result.outputs());
+            var files=validateOutputs(directory,outputDirs,result.outputs(),outputPorts);
             var completed=result;
             var outputs=tx(()->{
                 var registered=new LinkedHashMap<String,String>();var at=now();
                 for(var port:definitions.processorOutputs(plan.plugin().processorVersionId())){
+                    if(files.get(port.portName()).isEmpty())continue;
                     var constraints=dao.outputConstraints(port.portId());
                     var metadata=constraints==null?Map.<String,Object>of():object(constraints);
                     var artifact=artifacts.createArtifact(run.workspaceId(),(String)metadata.getOrDefault("dataType","files"),(String)metadata.get("schemaName"),(String)metadata.get("schemaVersion"),"스테이지 실행 출력",null,false);
@@ -186,10 +198,12 @@ public class StageExecutionService {
             result.put(input.getKey(),Map.of("artifactId",artifact.artifactId(),"dataType",artifact.dataType(),"files",fileList));
         }return result;
     }
-    private Map<String,List<Path>> validateOutputs(Path directory,Map<String,String> directories,Map<String,List<String>> outputs)throws IOException{
+    private Map<String,List<Path>> validateOutputs(Path directory,Map<String,String> directories,Map<String,List<String>> outputs,List<Map<String,Object>> ports)throws IOException{
         require(outputs.keySet().equals(directories.keySet()),"선언한 출력 포트와 결과 포트가 일치하지 않습니다.");var result=new LinkedHashMap<String,List<Path>>();
         for(var port:directories.entrySet()){
-            var names=outputs.get(port.getKey());require(names!=null&&!names.isEmpty(),"출력 포트마다 파일이 하나 이상 필요합니다.");var paths=new ArrayList<Path>();var unique=new HashSet<Path>();var root=directory.resolve(port.getValue());
+            var names=outputs.get(port.getKey());require(names!=null,"출력 포트 값은 목록이어야 합니다.");
+            boolean required=ports.stream().anyMatch(p->p.get("name").equals(port.getKey())&&Boolean.TRUE.equals(p.get("required")));
+            require(!required||!names.isEmpty(),"필수 출력 포트가 비었습니다: "+port.getKey());var paths=new ArrayList<Path>();var unique=new HashSet<Path>();var root=directory.resolve(port.getValue());
             for(var name:names){require(name!=null&&!name.contains("\\"),"출력 경로 형식이 올바르지 않습니다.");var relative=Path.of(name);var path=directory.resolve(relative).normalize();
                 require(!relative.isAbsolute()&&path.startsWith(root)&&Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)&&path.toRealPath().startsWith(root)&&unique.add(path.toRealPath()),"출력 경로 범위·파일 존재·중복을 확인해 주세요.");paths.add(path);
             }result.put(port.getKey(),paths);

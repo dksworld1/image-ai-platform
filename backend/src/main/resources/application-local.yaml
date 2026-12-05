@@ -9,8 +9,8 @@ spring:
 app:
   stage-execution:
     deployments:
-      - code-ref: local-file-copy-v1
-        directory: ./plugins/local/file-copy-v1
+      - code-ref: local-image-rotate-v1
+        directory: ./plugins/local/image-rotate-v1
     runtimes:
       - runtime-ref: local-python
         executable: python3

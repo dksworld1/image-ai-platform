@@ -18,13 +18,14 @@ public class PythonScriptRunner {
     public record Launch(String executable, Path entryPoint, String contractVersion) {}
     public record Result(String status, Integer exitCode, String stdout, String stderr,
                          String error, Map<String,List<String>> outputs) {}
-    public record ResultFile(Map<String,List<String>> outputs) {}
+    public record OutputFile(String path) {}
+    public record ResultFile(Map<String,List<OutputFile>> outputs) {}
     private final StageExecutionProperties settings;
     private final JsonMapper json=JsonMapper.builder().build();
     public PythonScriptRunner(StageExecutionProperties settings){this.settings=settings;}
 
     public Launch resolve(PluginRow plugin) {
-        if(plugin==null||!"PYTHON_SCRIPT".equals(plugin.executionType())||!"1".equals(plugin.contractVersion()))
+        if(plugin==null||!"PYTHON_SCRIPT".equals(plugin.executionType())||!"2".equals(plugin.contractVersion()))
             throw new IllegalArgumentException("지원하지 않는 프로세서 실행 계약입니다.");
         var deployment=settings.deployments().stream().filter(d->d.codeRef().equals(plugin.codeRef())).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("서버에 등록되지 않은 파이썬 배포물입니다."));
@@ -45,7 +46,12 @@ public class PythonScriptRunner {
         var stdout=new ByteArrayOutputStream();var stderr=new ByteArrayOutputStream();
         try {
             json.writeValue(directory.resolve("request.json").toFile(),request);
-            process=new ProcessBuilder(launch.executable(),launch.entryPoint().toString(),"--request","request.json","--result","result.json")
+            var bootstrap=directory.resolve("plugin_runner.py");
+            try(var resource=PythonScriptRunner.class.getResourceAsStream("/python/plugin_runner.py")) {
+                if(resource==null)throw new IOException("공통 실행기 리소스가 없습니다.");
+                Files.copy(resource,bootstrap,StandardCopyOption.REPLACE_EXISTING);
+            }
+            process=new ProcessBuilder(launch.executable(),bootstrap.toString(),"--entry",launch.entryPoint().toString(),"--request","request.json","--result","result.json")
                     .directory(directory.toFile()).start();
             process.getOutputStream().close();
             Process running=process;
@@ -59,13 +65,15 @@ public class PythonScriptRunner {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             join(stdoutThread);join(stderrThread);
             int exit=process.exitValue();
-            if(exit!=0)return failure("FAILED",exit,stdout,stderr,"파이썬 스크립트가 실패했습니다. 종료 코드: "+exit);
+            if(exit!=0)return failure("FAILED",exit,stdout,stderr,"파이썬 실행 실패 ("+exit+"): "+stderr.toString(StandardCharsets.UTF_8).lines().findFirst().orElse("오류 내용 없음"));
             var file=directory.resolve("result.json");
             if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||!file.toRealPath().startsWith(directory)||Files.size(file)>1024*1024)
                 return failure("FAILED",exit,stdout,stderr,"결과 JSON 파일을 확인할 수 없습니다.");
             var result=json.readValue(file.toFile(),ResultFile.class);
             if(result.outputs()==null)return failure("FAILED",exit,stdout,stderr,"결과에 outputs가 없습니다.");
-            return new Result("SUCCEEDED",exit,stdout.toString(StandardCharsets.UTF_8),stderr.toString(StandardCharsets.UTF_8),null,result.outputs());
+            var outputs=new java.util.LinkedHashMap<String,List<String>>();
+            result.outputs().forEach((port,files)->outputs.put(port,files.stream().map(OutputFile::path).toList()));
+            return new Result("SUCCEEDED",exit,stdout.toString(StandardCharsets.UTF_8),stderr.toString(StandardCharsets.UTF_8),null,outputs);
         } catch(InterruptedException e){
             if(process!=null)terminate(process);Thread.currentThread().interrupt();
             return failure("FAILED",null,stdout,stderr,"실행이 중단됐습니다.");

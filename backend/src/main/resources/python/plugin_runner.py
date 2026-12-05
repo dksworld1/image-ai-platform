@@ -1,0 +1,78 @@
+"""공통 호출 계약 2: JSON 입출력과 포트 매핑은 실행기가 담당합니다."""
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+
+def execute(entry, request, work_directory):
+    if request.get("contractVersion") != "2":
+        raise ValueError("지원하지 않는 실행 계약입니다.")
+    ports = request["ports"]
+    bindings = request["inputs"]
+    declared = {port["name"] for port in ports["inputs"]}
+    if set(bindings) - declared:
+        raise ValueError("선언되지 않은 입력 포트입니다.")
+    inputs = {}
+    for port in ports["inputs"]:
+        name = port["name"]
+        files = bindings.get(name, {}).get("files", [])
+        if not isinstance(files, list) or (port["required"] and not files):
+            raise ValueError(f"입력 포트 {name}: 필수 파일 누락 또는 목록 형식 오류")
+        inputs[name] = files
+
+    # 플러그인과 같은 폴더의 보조 모듈도 import할 수 있습니다.
+    sys.path.insert(0, str(entry.parent))
+    spec = importlib.util.spec_from_file_location("processor_plugin", entry)
+    plugin = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = plugin
+    spec.loader.exec_module(plugin)
+    result = plugin.run(inputs, parameters=request["parameters"], work_directory=str(work_directory))
+
+    if not isinstance(result, dict):
+        raise ValueError("run 반환값은 출력 포트 딕셔너리여야 합니다.")
+    expected = {port["name"] for port in ports["outputs"]}
+    missing, extra = expected - result.keys(), result.keys() - expected
+    if missing or extra:
+        raise ValueError(f"출력 포트 불일치: 누락={sorted(missing)}, 미선언={sorted(extra)}")
+    for port in ports["outputs"]:
+        name = port["name"]
+        files = result[name]
+        if not isinstance(files, list):
+            raise ValueError(f"출력 포트 {name}: 값은 리스트여야 합니다.")
+        if port["required"] and not files:
+            raise ValueError(f"출력 포트 {name}: 필수 결과가 비었습니다.")
+        root = (work_directory / request["outputs"][name]).resolve()
+        unique = set()
+        for file in files:
+            if not isinstance(file, dict) or not isinstance(file.get("path"), str) or not file["path"]:
+                raise ValueError(f"출력 포트 {name}: 파일 path 문자열이 필요합니다.")
+            relative = Path(file["path"])
+            path = work_directory / relative
+            resolved = path.resolve()
+            if relative.is_absolute() or "\\" in file["path"] or not resolved.is_relative_to(root) or path.is_symlink() or not path.is_file() or resolved in unique:
+                raise ValueError(f"출력 포트 {name}: 파일 경로·존재·중복을 확인하세요.")
+            unique.add(resolved)
+    return {"outputs": result}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--entry", required=True)
+    parser.add_argument("--request", required=True)
+    parser.add_argument("--result", required=True)
+    args = parser.parse_args()
+    result_file = Path(args.result)
+    result_file.unlink(missing_ok=True)
+    request = json.loads(Path(args.request).read_text(encoding="utf-8"))
+    result = execute(Path(args.entry).resolve(), request, Path.cwd())
+    result_file.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"{type(error).__name__}: {error}", file=sys.stderr)
+        sys.exit(1)

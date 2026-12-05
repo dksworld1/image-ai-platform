@@ -196,3 +196,15 @@ StageExecutionController → StageExecutionService가 공개 스테이지를 동
 스테이지 전체는 할당된 서버 한 대가 실행합니다. StageExecutionService가 StageExecutionCoordinator에 고정 DAG와 프로세서 작업 함수를 넘기고, 조정자가 직접 선행 완료·후속 제출을 관리합니다. 서버 전체 공유 고정 풀과 실행별 완료 큐를 사용하며 조정자 스레드만 의존 카운터·결과 맵을 변경합니다. 각 작업은 출력 확정 트랜잭션이 끝난 후 완료됩니다.
 
 요청 스레드에서 풀 스레드로 DelegatingSecurityContextCallable을 사용해 인증만 명시적으로 전달합니다. DB 트랜잭션은 각 스레드에서 독립적으로 시작합니다. 로그 IO 스레드는 기존처럼 인증·업무 서비스를 사용하지 않습니다. 첫 실패 이후 미제출 작업은 건너뛰고 이미 제출된 형제의 종료를 기다린 뒤 실행을 최종 실패로 확정합니다. 별도 조정 서버·리더 선출·분산 할당은 없습니다. [ADR-060](../decisions/ADR-060-local-stage-parallel-coordinator.md)을 따릅니다.
+
+## 프로세서 모듈 매니페스트 — 2026-12-04
+
+ProcessorManifestController → ProcessorManifestService → ProcessorManifestReader/ProcessorManifestDao가 서버 배포 폴더의 최상위 manifest.yaml을 명시적으로 등록합니다. 기존 SnakeYAML SafeConstructor를 사용하며 자동 스캔·업로드·실행 시 동기화는 추가하지 않습니다. 공간 행 잠금 아래 계열과 버전·입출력·기본값을 한 app 트랜잭션으로 저장합니다.
+
+V36의 processor.family_id는 패키지 계열, processor_version.module_id/module_version은 버전별 모듈 ID와 배포 버전입니다. 기존 UUID와 version_no는 유지합니다. 실제 실행은 DB의 runtime_ref를 기준으로 서버 YAML의 executable을 선택하며 매니페스트 힌트로 대체하지 않습니다. 등록 이후 파일 변경이 기존 DB 실행 정의를 덮어쓰지 않습니다. 상세는 [ADR-061](../decisions/ADR-061-processor-module-manifest.md), [API](../api/api.md#프로세서-매니페스트-등록--2026-12-04)를 따릅니다.
+
+## Python 공통 실행기 — 2026-12-04
+
+현재 실행 계약은 2입니다. PythonScriptRunner는 JAR 리소스의 plugin_runner.py를 시도 작업 폴더에 배치하고 DB runtime_ref에 매핑된 Python으로 실행합니다. 공통 실행기는 DB 포트 정의가 포함된 요청 JSON을 읽고 포트별 파일 리스트를 run의 첫 인자로 넘깁니다. 플러그인은 JSON 처리 없이 기본 타입만 사용하며 입출력은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다. 출력 키·리스트·필수 파일·경로를 검사하고 결과 JSON을 저장합니다. Java도 저장 전에 검증하며 기존 트랜잭션·조정자·시간 제한을 유지합니다.
+
+manifest.yaml의 출력 required는 기존 constraints_json.required에 저장하므로 추가 DB migration은 없습니다. 빈 선택 출력은 아티팩트 생성과 출력 행 기록을 생략하며 다음 선택 입력은 빈 목록으로 받습니다. 단일 local 샘플은 Pillow 이미지 회전이며 기존 복사 샘플 소스와 배포 매핑은 제거했습니다. [ADR-062](../decisions/ADR-062-common-python-plugin-runner.md).

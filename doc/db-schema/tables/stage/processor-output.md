@@ -28,3 +28,7 @@
 공통 감사 필드는 [공통 규칙](../../schema-rules.md)을 따릅니다. 생성 정보는 저장·복사 정책에 맞게 보존하며 사용자 작업자는 서버가 확인한 user_key입니다.
 
 실행 엔진은 constraints_json의 dataType·schemaName·schemaVersion을 결과 아티팩트 메타데이터로 사용합니다. dataType 미지정 시 files이며 schemaName·schemaVersion은 함께 지정해야 합니다. 실제 파일 내용·상세 스키마 검증은 프로세서 책임입니다.
+
+## 공통 실행 계약 2
+
+매니페스트의 출력 required(Boolean)를 constraints_json.required에 저장합니다. true는 최소 파일 1개, false는 빈 목록을 허용합니다. 기존 행에 값이 없으면 true로 취급합니다. 모든 출력 포트 키는 필수이며, 빈 선택 출력은 아티팩트·시도 출력·스테이지 출력 행을 만들지 않습니다. description은 매니페스트의 포트 설명입니다. 추가 컬럼은 없습니다.

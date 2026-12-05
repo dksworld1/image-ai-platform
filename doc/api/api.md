@@ -476,7 +476,7 @@ Detail은 pipeline, version, versions, canManage, definition입니다. version�
 }
 ```
 
-이름은 공개 스테이지의 외부 입력 이름입니다. 각 값은 artifactId 또는 datasetId/versionId 하나만 지정합니다. 필수 외부 입력을 생략하거나 알 수 없는 이름을 주면 400입니다. 스테이지는 PUBLISHED여야 하며 작성본은 409입니다. 서버에 등록된 PYTHON_SCRIPT·계약 1·배포물·런타임만 허용하고 임의 스크립트 경로와 실행 명령은 받지 않습니다.
+이름은 공개 스테이지의 외부 입력 이름입니다. 각 값은 artifactId 또는 datasetId/versionId 하나만 지정합니다. 필수 외부 입력을 생략하거나 알 수 없는 이름을 주면 400입니다. 스테이지는 PUBLISHED여야 하며 작성본은 409입니다. 서버에 등록된 PYTHON_SCRIPT·계약 2·배포물·런타임만 허용하고 임의 스크립트 경로와 실행 명령은 받지 않습니다.
 
 실행은 stage:definition:read와 pipeline:artifact:read/create/update도 필요합니다. 데이터셋 입력은 dataset:version:read를 추가로 검사합니다. 같은 공간의 활성 멤버십과 AVAILABLE 아티팩트를 요구합니다. 실행 권한이 있으면 공간 내 다른 생성자의 공개 스테이지도 실행할 수 있습니다. 조회는 stage:execution:read와 공간 멤버십으로 제한합니다.
 
@@ -491,3 +491,27 @@ Detail은 run, inputs, processors, attempts, attemptInputs, attemptOutputs, outp
 실행 API의 요청·응답은 유지하며 내부 프로세서 실행을 동일 서버의 조정자가 병렬 처리합니다. 직접 선행 노드의 출력 확정이 모두 끝나면 후속 노드를 제출합니다. 동시 실행 한도는 서버/JVM 전체 기본 2개이고 max-parallel-processors=1이면 순차 동작입니다. 완료까지 HTTP 요청을 유지합니다.
 
 실패가 확인되면 새 노드 제출을 멈추고 이미 제출한 형제 작업의 완료·시간 초과를 기다린 후 FAILED를 반환합니다. 프로세서의 WAITING에는 실행기 큐 대기도 포함됩니다. 최종 출력은 전체 성공 때만 공개합니다. 실제 계약·검증은 [조정자 구현](../plans/backend/python-plugin-stage-design.md#서버-내-병렬-조정자--2026-12-02)을 따릅니다.
+
+## 프로세서 매니페스트 등록 — 2026-12-04
+
+```http
+POST /api/processors/register
+```
+
+```json
+{
+  "workspaceId": "workspace-id",
+  "codeRef": "image-rotate-v2",
+  "runtimeRef": "image-python-v1"
+}
+```
+
+processor:catalog:register 권한과 해당 공간의 활성 소유자/ADMIN이 필요합니다. codeRef는 서버에 배포된 폴더 매핑이며 서버 경로·YAML 본문을 받지 않습니다. 최상위 manifest.yaml의 필드는 [매니페스트 계약](../plans/backend/python-plugin-stage-design.md#모듈-매니페스트-등록--2026-12-04)을 따릅니다.
+
+runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다. 이 값을 DB processor_version.runtime_ref에 저장합니다. 매니페스트의 runtimeRef는 선택적인 힌트로 읽지만 저장·실행에 사용하지 않습니다. 누락되거나 잘못된 요청 값을 파일 값으로 대체하지 않습니다.
+
+성공은 201이며 processorId·processorVersionId(UUID), moduleId·familyId·name·moduleVersion·versionNo·runtimeRef를 반환합니다. 공개된 프로세서 버전과 포트·기본 매개변수를 한 트랜잭션으로 등록합니다. 기존 계열의 표시 이름·설명은 갱신할 수 있으나 기존 버전의 실행 정보는 덮어쓰지 않습니다.
+
+같은 공간에서 이미 등록한 moduleId 또는 같은 계열의 moduleVersion은 409입니다. 형식·코드 배포·진입점·환경 오류는 400, 미인증은 401, 기능 권한·공간 운영 범위 실패는 403입니다. 실행·조회용 UUID와 패키지 모듈 ID는 별개이며, 같은 패키지를 여러 공간에 등록할 수 있습니다. 기존 스테이지 포트 조회 API 계약은 유지합니다.
+
+등록 매니페스트는 현재 contractVersion: "2"를 사용합니다. 입출력 포트의 name·description과 required를 선언하고 출력 required는 constraints_json에 저장합니다. required=true 출력은 파일 하나 이상, false는 빈 목록을 허용하되 모든 출력 키가 필요합니다. 실행 응답에서 빈 선택 출력은 artifactId나 출력 행을 생성하지 않습니다. 상세 내부 호출 규약은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다.

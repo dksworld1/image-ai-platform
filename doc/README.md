@@ -48,6 +48,8 @@
 - [폴더 업로드](decisions/ADR-046-folder-upload-original-paths.md): 이미지·데이터 파일의 선택 폴더부터 원본 상대 경로 보존
 - [배포 및 서버 설정 운영](operations/deployment.md): 호스트 서버의 비밀정보 YAML 관리, 외부 설정 추가 및 JAR 실행·배포 절차
 - [agent의 제안](agent-suggestions.md): 승인 전 추가 기능·개선안을 분류별 목록으로 기록
+- [공통 Python 실행기](decisions/ADR-062-common-python-plugin-runner.md): 단일 run 호출·포트 딕셔너리·필수 출력 검증·이미지 회전 샘플
+- [프로세서 모듈 매니페스트](decisions/ADR-061-processor-module-manifest.md): 버전별 ID·계열·명시적 등록·DB 실행 환경 우선
 - [스테이지 병렬 조정자](decisions/ADR-060-local-stage-parallel-coordinator.md): 동일 서버의 제한 병렬·분기 합류·인증 전달
 - [스테이지 실행 엔진](decisions/ADR-059-stage-execution-engine.md): 공개 스테이지 동기·순차 실행, 파이썬 계약과 원자적 결과 확정
 - [파이프라인 정의 저장](decisions/ADR-058-pipeline-definition-persistence.md): 공개 스테이지 배치·연결·버전 고정
