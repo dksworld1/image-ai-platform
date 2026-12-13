@@ -18,11 +18,9 @@ try {
 
     Push-Location $frontendPath
     try {
-        if (-not (Test-Path (Join-Path $frontendPath 'node_modules'))) {
-            Write-Host '프런트엔드 의존성을 설치합니다...'
-            & npm install
-            if ($LASTEXITCODE -ne 0) { throw "npm install 실패 (종료 코드: $LASTEXITCODE)." }
-        }
+        Write-Host '프런트엔드 의존성을 동기화합니다...'
+        & npm install --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw "npm install 실패 (종료 코드: $LASTEXITCODE)." }
 
         if (-not $SkipFrontendBuild) {
             Write-Host '프런트엔드를 빌드합니다...'

@@ -28,7 +28,7 @@ Linux 및 macOS에서는 Java 21 이상과 Maven 3.6.3 이상을 준비한 뒤 �
 
 실행 창은 `-NoExit` 옵션으로 유지되므로 시작 오류와 로그를 확인할 수 있습니다. `start-local.ps1` 실행 창도 서버 창을 띄운 뒤 Enter 입력을 기다립니다. 이 창에서 Enter를 눌러도 서버 창은 계속 열려 있습니다. 서버가 종료된 뒤에는 각 서버 창이 Enter 입력을 기다립니다. 서버 창을 닫으면 해당 서버가 종료됩니다. 포트나 빌드 설정은 [bin/local.settings.ps1](bin/local.settings.ps1)에서 수정할 수 있습니다.
 
-프런트엔드 스크립트는 최초 실행 시 의존성을 설치하고 정적 파일을 빌드한 뒤 `http://localhost:4173`에서 제공합니다. 백엔드는 `http://localhost:8080`에서 실행됩니다. 정적 서버는 `/api` 요청을 백엔드로 프록시하므로 로컬 상태 표시도 동작합니다. 서버를 각각 실행하려면 `./bin/start-local-frontend.ps1`, `./bin/start-local-backend.ps1`을 사용합니다. 개별 실행 시에도 스크립트가 끝나면 Enter 입력을 기다려 창이 바로 닫히지 않습니다.
+프런트엔드 스크립트는 실행할 때마다 의존성을 동기화하고 정적 파일을 빌드한 뒤 `http://localhost:4173`에서 제공합니다. 백엔드는 `http://localhost:8080`에서 실행됩니다. 정적 서버는 `/api` 요청을 백엔드로 프록시하므로 로컬 상태 표시도 동작합니다. 서버를 각각 실행하려면 `./bin/start-local-frontend.ps1`, `./bin/start-local-backend.ps1`을 사용합니다. 개별 실행 시에도 스크립트가 끝나면 Enter 입력을 기다려 창이 바로 닫히지 않습니다.
 
 Windows 백엔드 스크립트는 `bin/local.settings.ps1`의 `BackendJavaHome`에 지정한 JDK로 Maven과 애플리케이션을 실행합니다. 기본값은 `C:\Program Files\Java\jdk-21`이며 설치 위치가 다르면 수정하세요. PATH에서 찾은 표준 Maven 배포판의 `boot/plexus-classworlds-*.jar`와 `bin/m2.conf`를 사용하며, 실행 스크립트는 `JAVA_HOME`·`PATH`를 읽거나 변경하지 않습니다.
 

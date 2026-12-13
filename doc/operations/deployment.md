@@ -297,7 +297,7 @@ if ($response.status -ne 'UP') { throw '백엔드 헬스체크 실패' }
 
 ### 로컬 프런트 실행과 검증
 
-`bin/start-local.ps1`은 `bin/start-local-frontend.ps1`을 Windows PowerShell에서 실행합니다. 프런트 스크립트는 `SkipFrontendBuild`가 false이면 빌드 성공 후 `npm run preview`를 실행합니다. 미리보기 포트는 Vite가 `bin/local.settings.ps1`의 `FrontendPort`를 직접 읽으며 명령행으로 전달하지 않습니다. API 프록시 포트는 같은 파일의 `BackendPort`를 사용합니다.
+`bin/start-local.ps1`은 `bin/start-local-frontend.ps1`을 Windows PowerShell에서 실행합니다. 프런트 스크립트는 실행할 때마다 `npm install --no-audit --no-fund`로 의존성을 동기화합니다. `SkipFrontendBuild`가 false이면 빌드 성공 후 `npm run preview`를 실행합니다. 미리보기 포트는 Vite가 `bin/local.settings.ps1`의 `FrontendPort`를 직접 읽으며 명령행으로 전달하지 않습니다. API 프록시 포트는 같은 파일의 `BackendPort`를 사용합니다.
 
 Windows PowerShell에서 `npm run preview -- --port $Port`를 호출했을 때 실제 npm 스크립트가 `vite preview 4173`으로 실행되는 문제를 재현했습니다. 이때 Vite는 포트 숫자를 프로젝트 경로로 해석하므로 빌드가 성공했어도 해당 하위 경로의 `dist`가 없다는 오류가 발생했습니다. 포트를 설정 파일에서 읽도록 변경해 인자 전달을 제거했습니다.
 
