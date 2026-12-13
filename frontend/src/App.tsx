@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { AuthToken } from './api/auth'
+import { fetchDeveloperRole } from './api/auth'
 import { clearAuthSession, loadAuthSession, saveAuthSession } from './authSession'
 import AppLayout from './layout/AppLayout'
 import HomePage from './pages/HomePage'
@@ -9,9 +10,23 @@ import DatasetListPage from './pages/DatasetListPage'
 const PipelineEditorPage = lazy(() => import('./pages/PipelineEditorPage'))
 const ImageProcessingStageEditorPage = lazy(() => import('./pages/ImageProcessingStageEditorPage'))
 import DatasetManagePage from './pages/DatasetManagePage'
+import DatasetLabelPage from './pages/DatasetLabelPage'
+import DeveloperPage from './pages/DeveloperPage'
 
 export default function App() {
   const [token, setToken] = useState(loadAuthSession)
+  const [developerAccess, setDeveloperAccess] = useState<{ token: string; allowed: boolean } | null>(null)
+
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    fetchDeveloperRole(token.accessToken, controller.signal).then(allowed => {
+      if (!controller.signal.aborted) setDeveloperAccess({ token: token.accessToken, allowed })
+    }).catch(() => {
+      if (!controller.signal.aborted) setDeveloperAccess({ token: token.accessToken, allowed: false })
+    })
+    return () => controller.abort()
+  }, [token])
 
   const logout = useCallback(() => {
     clearAuthSession()
@@ -32,6 +47,10 @@ export default function App() {
   if (token === null) return <LoginPage onLogin={handleLogin} />
 
   let path = window.location?.pathname ?? '/'
+  const sampleRequested = new URLSearchParams(window.location.search).get('sample') === '1'
+  const access = developerAccess?.token === token.accessToken ? developerAccess : null
+  const developer = access?.allowed === true
+  const sample = developer && sampleRequested
   if (path === '/stages') {
     path = '/stages/image-processing'
     window.history.replaceState(null, '', path + (window.location.search ?? '') + (window.location.hash ?? ''))
@@ -44,11 +63,14 @@ export default function App() {
   }
 
   return (
-    <AppLayout userId={token.userId} username={token.username} onLogout={logout} currentPath={path}>
-      {path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />
-        : path === '/pipelines' ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}><PipelineEditorPage accessToken={token.accessToken} /></Suspense>
-        : path === '/stages/image-processing' ? <Suspense fallback={<p>이미지 처리 편집기를 불러오는 중입니다.</p>}><ImageProcessingStageEditorPage accessToken={token.accessToken} /></Suspense>
-        : path === '/datasets/new' ? <DatasetCreatePage accessToken={token.accessToken} />
+    <AppLayout userId={token.userId} username={token.username} onLogout={logout} currentPath={path} developer={developer}>
+      {(path === '/developer' || sampleRequested) && access === null ? <p role="status">개발자 역할을 확인하고 있습니다.</p>
+        : path === '/developer' ? developer ? <DeveloperPage /> : <p role="alert">개발자 역할이 필요한 화면입니다.</p>
+        : path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />
+        : path === '/pipelines' ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}><PipelineEditorPage accessToken={token.accessToken} sample={sample} /></Suspense>
+        : path === '/stages/image-processing' ? <Suspense fallback={<p>이미지 처리 편집기를 불러오는 중입니다.</p>}><ImageProcessingStageEditorPage accessToken={token.accessToken} sample={sample} /></Suspense>
+        : path === '/datasets/new' ? <DatasetCreatePage accessToken={token.accessToken} sample={sample} />
+        : path === '/datasets/labels' ? <DatasetLabelPage accessToken={token.accessToken} sample={sample} />
         : path === '/datasets/manage' || path === '/datasets/images' ? <DatasetManagePage accessToken={token.accessToken} /> : (
         <section>
           <h1>페이지를 찾을 수 없습니다</h1>

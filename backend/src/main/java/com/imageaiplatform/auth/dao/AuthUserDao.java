@@ -6,4 +6,6 @@ public interface AuthUserDao {
     AuthUser findByUserId(String userId);
 
     AuthUser findByUserKey(String userKey);
+
+    Boolean isDeveloper(String userKey);
 }

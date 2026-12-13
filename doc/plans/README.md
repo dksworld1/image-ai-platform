@@ -119,7 +119,7 @@ local/test에서 app·audit 데이터소스별 Flyway를 실행합니다. 다중
 | 3 | [데이터셋과 메타데이터](backend/stage-03-datasets.md) | 1, 2 | 계획 | 데이터 모델 설계 범위 기록 | 필수 메타데이터와 공유 단위 결정 |
 | 4 | [이미지 수집과 업로드](backend/stage-04-ingestion-upload.md) | 1, 2, 3 | 계획 | 수집·업로드 단계 범위 기록 | 저장소·전송 방식과 중복 판별 기준 결정 |
 | 5 | [이미지 전처리](backend/stage-05-preprocessing.md) | 1, 3, 4 | 계획 | 변환 작업과 결과 추적 범위 기록 | 기본 변환 연산과 작업 실행 방식 결정 |
-| 6 | [레이블링](backend/stage-06-labeling.md) | 1, 3, 4 | 계획 | 레이블 작성·검토 범위 기록 | 첫 릴리스의 레이블 유형과 검토 절차 결정 |
+| 6 | [레이블링](backend/stage-06-labeling.md) | 1, 3, 4 | 일부 구현 | 데이터셋 버전별 다중 라벨 스냅샷 및 관리 화면 | 객체 영역 표시·검수·내보내기 |
 | 7 | [클러스터링](backend/stage-07-clustering.md) | 1, 3, 4, 필요 시 5 | 계획 | 군집화와 결과 활용 범위 기록 | 대상 데이터와 특징 추출 방식 결정 |
 | 8 | [사용자 플러그인 이미지 처리](backend/stage-08-plugin-processing.md) | 1, 3, 4, 5 | 계획 | 플러그인 실행 범위 기록 | 실행 모델과 격리 방식 결정 |
 

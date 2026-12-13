@@ -28,6 +28,8 @@ API 프로세스가 요청을 처리할 수 있는지 확인합니다.
 
 ## 인증
 
+`GET /api/auth/developer`는 활성 계정의 현재 `developer` 역할 여부를 `{"developer":true}` 또는 `{"developer":false}`로 반환합니다. Bearer 인증이 필요하며 유효한 활성 계정을 확인할 수 없으면 401입니다.
+
 ### `POST /api/auth/token`
 
 아이디와 비밀번호를 검증하고 서명된 JWT access token을 발급합니다. 비밀번호는 서버에 저장된 BCrypt 해시와 비교합니다.
@@ -379,6 +381,33 @@ POST는 file과 선택 description(최대 2,000자)을 받습니다. 정상 201�
 영구 버전 삭제 후 목록·상세·다운로드에서 제외됩니다. 기존 편집본의 구성과 기준 버전 번호(`baseVersionNumber`)는 유지되며 영구 버전으로 확정할 수 있습니다. 원본 바이트와 버전 구성은 보존합니다. 버전 행이 있는 데이터셋의 삭제 보호는 유지합니다. [ADR-056](../decisions/ADR-056-dataset-version-deletion.md)
 
 버전 생성은 자동 재시도하지 않습니다. 통신 장애·새로고침 중단으로 결과를 확인하지 못한 경우 목록을 먼저 조회합니다. 별도 멱등 요청 키는 도입하지 않았으므로 사용자가 다시 생성하면 새 번호의 독립 버전이 생길 수 있습니다.
+
+## 데이터셋 라벨 버전
+
+기본 경로는 `/api/datasets/{datasetId}/versions/{versionId}/label-versions`입니다. 조회에는 `dataset:version:read`와 활성 워크스페이스 멤버십이 필요합니다. 생성에는 조회 조건에 더해 `dataset:version:create`와 데이터셋 관리 권한이 필요합니다.
+
+| 메서드 | 경로 | 성공 응답 |
+|---|---|---|
+| GET | 기본 경로 | 200, `{labelVersionId, versionNumber, name, createdAt}` 목록 (최신 순) |
+| GET | 기본 경로 + `/{labelVersionId}` | 200, `{version, labels, images}` |
+| POST | 기본 경로 | 201, 새 버전 헤더 |
+| PUT | 기본 경로 + `/{labelVersionId}` | 200, 덮어쓴 버전의 기존 헤더 |
+
+생성 요청은 `{name, labels, images}`입니다. `labels`는 라벨 이름 배열이며, `images`는 `{imageId, attributesJson, labels}` 배열입니다. 이미지 안의 `labels`는 `{name, attributesJson}` 배열입니다. 버전 및 라벨 이름은 앞뒤 공백 없이 1~200자이며, 라벨 정의와 이미지별 부여 라벨에는 중복을 허용하지 않습니다. 두 수준의 `attributesJson`에는 JSON 객체를 담은 문자열 또는 null을 사용합니다. 요청에 생략된 기준 버전 이미지는 속성 null과 빈 라벨 배열로 보존됩니다.
+
+PUT은 `{labels, images}`로 같은 버전의 전체 편집 결과를 덮어쓰며 생성과 같은 권한이 필요합니다. ID, 번호, 이름과 생성 시각을 유지합니다. 잘못된 이름·속성·매핑이나 기준 버전 외 이미지는 400, 권한 부족은 403, 접근 가능한 데이터셋의 버전이 없거나 삭제된 경우와 라벨 버전이 없으면 404입니다. [ADR-066](../decisions/ADR-066-overwrite-label-version.md)
+
+## 데이터셋 라벨셋
+
+기본 경로는 `/api/datasets/{datasetId}/label-sets`입니다. 조회에는 `dataset:version:read`와 활성 워크스페이스 멤버십이 필요합니다. 생성·수정에는 조회 조건에 더해 `dataset:version:create`와 데이터셋 관리 권한이 필요합니다.
+
+| 메서드 | 경로 | 성공 응답 |
+|---|---|---|
+| GET | 기본 경로 | 200, `{labelSetId, name, labels}` 목록 |
+| POST | 기본 경로 | 201, 생성한 라벨셋 |
+| PUT | 기본 경로 + `/{labelSetId}` | 200, 수정한 라벨셋 |
+
+생성·수정 요청은 `{name, labels}`를 받습니다. 각 이름은 앞뒤 공백 없이 1~200자이며 라벨 목록은 중복 없는 하나 이상의 이름을 담습니다. 잘못된 요청은 400, 권한 부족은 403, 해당 데이터셋의 수정 대상이 없으면 404, 데이터셋 내 라벨셋 이름 중복은 409입니다.
 
 ## 과거 버전으로 편집 시작 — 2026-11-23
 

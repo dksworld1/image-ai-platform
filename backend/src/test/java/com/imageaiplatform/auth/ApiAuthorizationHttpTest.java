@@ -66,6 +66,21 @@ class ApiAuthorizationHttpTest {
     }
 
     @Test
+    void developerAccessRequiresActiveAccountAndCurrentRole() throws Exception {
+        var path = "/api/auth/developer";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.developer").value(false));
+        jdbc.update("INSERT INTO auth_role (role_code, display_name) VALUES ('developer', 'Developer')");
+        jdbc.update("INSERT INTO auth_user_role (user_key, role_code) VALUES ('api-user', 'developer')");
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.developer").value(true));
+        jdbc.update("DELETE FROM auth_user_role WHERE user_key = 'api-user' AND role_code = 'developer'");
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.developer").value(false));
+    }
+
+    @Test
     void removedUiEndpointsAreNotAvailable() throws Exception {
         for (String path : new String[] {"/api/ui/navigation", "/api/ui/screens", "/api/ui/screens/home", "/api/ui/menus"}) {
             mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isNotFound());

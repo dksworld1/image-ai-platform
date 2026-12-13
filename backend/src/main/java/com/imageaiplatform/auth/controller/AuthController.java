@@ -4,6 +4,7 @@ import com.imageaiplatform.auth.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,6 +18,13 @@ public class AuthController {
 
     public AuthController(AuthService authService) {
         this.authService = authService;
+    }
+
+    public record DeveloperResponse(Boolean developer) {}
+
+    @GetMapping("/developer")
+    public DeveloperResponse developer() {
+        return new DeveloperResponse(authService.isDeveloper());
     }
 
     @PostMapping("/token")

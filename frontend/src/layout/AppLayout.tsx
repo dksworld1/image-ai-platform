@@ -1,18 +1,19 @@
 import type { ReactNode } from 'react'
 
-export default function AppLayout({ children, userId, username, onLogout, currentPath }: {
+export default function AppLayout({ children, userId, username, onLogout, currentPath, developer }: {
   children: ReactNode
   userId: string
   username: string | null
   onLogout: () => void
   currentPath: string
+  developer: boolean
 }) {
   function datasetLink(path: string) {
     const id = typeof window === 'undefined' ? null : new URLSearchParams(window.location?.search ?? '').get('datasetId')
     return path + (id ? '?datasetId=' + encodeURIComponent(id) : '')
   }
   return (
-    <div className={`app-layout${['/pipelines', '/stages/image-processing', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
+    <div className={`app-layout${['/pipelines', '/stages/image-processing', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions', '/datasets/labels'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
       <header className="app-header">
         <a className="brand" href="/">Image AI Platform</a>
         <div className="header-account">
@@ -37,7 +38,9 @@ export default function AppLayout({ children, userId, username, onLogout, curren
             </li>
             <li><a className="navigation-link" href={datasetLink('/datasets/manage')} onClick={event => { event.currentTarget.href = datasetLink('/datasets/manage') }}
               aria-current={['/datasets/manage', '/datasets/images'].includes(currentPath) ? 'page' : undefined}>데이터셋 관리</a></li>
-
+            <li><a className="navigation-link" href={datasetLink('/datasets/labels')}
+              onClick={event => { event.currentTarget.href = datasetLink('/datasets/labels') }}
+              aria-current={currentPath === '/datasets/labels' ? 'page' : undefined}>라벨 관리</a></li>
           </ul>
         </details>
         <details className="navigation-group" open={currentPath.startsWith('/stages/')}>
@@ -48,6 +51,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
           </ul>
         </details>
         <a className="navigation-link" href="/pipelines" aria-current={currentPath === '/pipelines' ? 'page' : undefined}>파이프라인 편집</a>
+        {developer && <a className="navigation-link" href="/developer" aria-current={currentPath === '/developer' ? 'page' : undefined}>개발자 도구</a>}
       </nav>
       <main className="app-main">{children}</main>
     </div>

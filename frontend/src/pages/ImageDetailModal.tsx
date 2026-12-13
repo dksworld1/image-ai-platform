@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchImageContent, type DatasetImage } from '../api/images'
+import { fetchVersionContent, type DatasetVersionEntry } from '../api/datasetVersions'
 
-export default function ImageDetailModal({ image, accessToken, onClose }: {
-  image: DatasetImage; accessToken: string; onClose: () => void
-}) {
+type Props = { accessToken: string; onClose: () => void } & (
+  { image: DatasetImage; version?: never } |
+  { image: DatasetVersionEntry; version: { datasetId: string; versionId: string } }
+)
+
+export default function ImageDetailModal({ image, version, accessToken, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -16,15 +20,18 @@ export default function ImageDetailModal({ image, accessToken, onClose }: {
     let objectUrl: string | undefined
     setUrl(null)
     setError(null)
-    fetchImageContent(image.datasetId, image.imageId, accessToken, controller.signal).then(blob => {
+    const content = version
+      ? fetchVersionContent(version.datasetId, version.versionId, image, accessToken, controller.signal)
+      : fetchImageContent(image.datasetId, image.imageId, accessToken, controller.signal)
+    content.then(blob => {
       if (controller.signal.aborted) return
-      objectUrl = URL.createObjectURL(blob)
+      objectUrl = URL.createObjectURL(version ? blob.slice(0, blob.size, image.mediaType) : blob)
       setUrl(objectUrl)
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '원본 이미지를 불러오지 못했습니다. 연결을 확인해 주세요.')
     })
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [image.datasetId, image.imageId, accessToken, attempt])
+  }, [image, version, accessToken, attempt])
   return <dialog ref={dialog} className="dataset-detail-modal image-detail-modal" aria-labelledby="image-detail-title" onClose={onClose}
     onClick={event => {
       if (event.target !== event.currentTarget) return

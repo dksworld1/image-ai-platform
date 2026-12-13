@@ -63,7 +63,7 @@ class DatasetVersionTest {
     String bearer(String user){return "Bearer "+tokens.issue(user).value();}
     @BeforeEach void setup() throws Exception {
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(String table:new String[]{"dataset_version_draft","dataset_version_image","dataset_version_file","dataset_version","dataset_image_history","dataset_image","dataset_file_history","dataset_file","dataset","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(String table:new String[]{"dataset_image_label","dataset_label_image","dataset_label_definition","dataset_label_version","dataset_version_draft","dataset_version_image","dataset_version_file","dataset_version","dataset_image_history","dataset_image","dataset_file_history","dataset_file","dataset","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('manager','Manager'),('file-reader','File reader')");
         for(String code:new String[]{"dataset:version:create","dataset:version:read","dataset:version:restore","dataset:image:upload","dataset:image:update","dataset:image:delete","dataset:image:read","dataset:file:upload","dataset:file:update","dataset:file:delete","dataset:file:read","dataset:item:delete"})jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) VALUES('manager',?)",code);
         jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) VALUES('file-reader','dataset:file:read')");
@@ -86,6 +86,111 @@ class DatasetVersionTest {
         return parse(mvc.perform(post("/api/datasets/{id}/versions",dataset).header("Authorization",bearer("creator")).contentType("application/json").content("{\"changeNote\":\"첫 스냅샷\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
     }
+    @Test void labelSetsCanBeCreatedAndEditedWithinTheirDataset() throws Exception {
+        var path = "/api/datasets/d/label-sets";
+        var creator = bearer("creator");
+        var member = bearer("member");
+        var body = "{\"name\":\"외관 검사\",\"labels\":[\"스크래치\",\"찍힘\"]}";
+        mvc.perform(post(path).header("Authorization", member).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        var created = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(body)).andExpect(status().isCreated()).andExpect(jsonPath("$.labels[0]").value("스크래치"))
+                .andReturn().getResponse().getContentAsString());
+        var id = created.get("labelSetId").asText();
+        mvc.perform(post(path).header("Authorization", creator).contentType("application/json").content(body))
+                .andExpect(status().isConflict());
+        var revised = "{\"name\":\"정밀 검사\",\"labels\":[\"오염\"]}";
+        mvc.perform(put("/api/datasets/empty/label-sets/{id}", id).header("Authorization", creator)
+                .contentType("application/json").content(revised)).andExpect(status().isNotFound());
+        mvc.perform(put(path + "/{id}", id).header("Authorization", creator).contentType("application/json")
+                .content(revised)).andExpect(status().isOk()).andExpect(jsonPath("$.labelSetId").value(id));
+        mvc.perform(get(path).header("Authorization", member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("정밀 검사")).andExpect(jsonPath("$[0].labels[0]").value("오염"));
+        mvc.perform(get(path).header("Authorization", bearer("outsider"))).andExpect(status().isForbidden());
+    }
+
+    @Test void overwritesOnlyTheSelectedLabelVersion() throws Exception {
+        var imageId = upload("images", "overwrite.png", png, false, "").get("imageId").asText();
+        var path = "/api/datasets/d/versions/" + version("d").get("versionId").asText() + "/label-versions";
+        var creator = bearer("creator");
+        var initial = """
+                {"name":"초기 검사","labels":["기존","유지"],"images":[{"imageId":"%s","labels":[{"name":"기존"},{"name":"유지"}]}]}
+                """.formatted(imageId);
+        var created = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(initial)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var other = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(initial)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var currentPath = path + "/" + created.get("labelVersionId").asText();
+        var edited = """
+                {"labels":["신규","유지"],"images":[{"imageId":"%s","labels":[{"name":"신규"},
+                {"name":"유지","attributesJson":%s}]}]}
+                """.formatted(imageId, json.writeValueAsString("{\"level\":2}"));
+        mvc.perform(put(currentPath).header("Authorization", bearer("member")).contentType("application/json")
+                .content(edited)).andExpect(status().isForbidden());
+        mvc.perform(put(currentPath).header("Authorization", creator).contentType("application/json")
+                .content(edited)).andExpect(status().isOk()).andExpect(jsonPath("$.versionNumber").value(1))
+                .andExpect(jsonPath("$.createdAt").value(created.get("createdAt").asText()));
+        mvc.perform(get(currentPath).header("Authorization", creator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.labels[0]").value("신규"))
+                .andExpect(jsonPath("$.images[0].labels[1].attributesJson").value("{\"level\":2}"));
+        mvc.perform(get(path + "/" + other.get("labelVersionId").asText()).header("Authorization", creator))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.labels[0]").value("기존"));
+        mvc.perform(get(path).header("Authorization", creator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test void labelVersionsPreserveAllImagesAndIndependentAssignments() throws Exception {
+        String labeled = upload("images", "a.png", png, false, "").get("imageId").asText();
+        String unlabeled = upload("images", "b.png", png, false, "").get("imageId").asText();
+        String path = "/api/datasets/d/versions/" + version("d").get("versionId").asText() + "/label-versions";
+        var request = json.createObjectNode();
+        request.put("name", "1차 검사");
+        request.putArray("labels").add("스크래치").add("찍힘");
+        var image = request.putArray("images").addObject();
+        image.put("imageId", labeled).put("attributesJson", "{\"각도\":\"측면\"}");
+        var assigned = image.putArray("labels");
+        assigned.addObject().put("name", "스크래치").put("attributesJson", "{\"심각도\":\"높음\"}");
+        assigned.addObject().put("name", "찍힘");
+        var creator = bearer("creator");
+        mvc.perform(post(path).header("Authorization", bearer("member")).contentType("application/json")
+                .content(request.toString())).andExpect(status().isForbidden());
+        var first = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request.toString())).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.versionNumber").value(1)).andReturn().getResponse().getContentAsString());
+
+        assigned.addObject().put("name", "찍힘");
+        mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request.toString())).andExpect(status().isBadRequest());
+        assigned.removeAll();
+        image.put("imageId", "outside");
+        mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request.toString())).andExpect(status().isBadRequest());
+        image.put("imageId", labeled);
+        mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request.toString())).andExpect(status().isCreated()).andExpect(jsonPath("$.versionNumber").value(2));
+
+        mvc.perform(get(path).header("Authorization", bearer("outsider"))).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", bearer("no-permission"))).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", bearer("member")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        var snapshot = parse(mvc.perform(get(path + "/" + first.get("labelVersionId").asText())
+                .header("Authorization", bearer("member"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(snapshot.get("images")).hasSize(2);
+        for (var item : snapshot.get("images")) {
+            if (item.get("imageId").asText().equals(labeled)) {
+                assertThat(item.get("attributesJson").asText()).isEqualTo("{\"각도\":\"측면\"}");
+                assertThat(item.get("labels")).hasSize(2);
+                var scratch = item.get("labels").get(0);
+                assertThat(scratch.get("name").asText()).isEqualTo("스크래치");
+                assertThat(scratch.get("attributesJson").asText()).isEqualTo("{\"심각도\":\"높음\"}");
+            } else {
+                assertThat(item.get("imageId").asText()).isEqualTo(unlabeled);
+                assertThat(item.get("labels")).isEmpty();
+            }
+        }
+    }
+
     @Test void keepsNamedDraftsIndependentAndPublishesOnlyTheSelectedDraft() throws Exception {
         var token = bearer("creator");
         var parent = upload("files", "a.csv", new byte[]{1}, false, "base").get("fileId").asText();

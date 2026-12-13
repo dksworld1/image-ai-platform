@@ -290,6 +290,7 @@ java -jar backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod "--spring.con
 - app/common/R__01_ui_permissions.sql: app 공통 관리 권한 정의.
 - app/common/R__02_ui_navigation.sql: app 공통 시작·관리 화면, 대표 권한 연결 및 메뉴 계층.
 - app/local/R__local_app_seed.sql: 로컬 admin 계정·admin 역할·계정 역할 연결·전체 기존 권한 연결.
+- app/local/R__local_developer_role.sql: 로컬 계정 seed 뒤에 `developer` 역할을 만들고 기존 `admin` 계정에 연결합니다.
 - 기본 위치는 common만 지정하고 local은 두 범위를 명시합니다. 상위 app 경로는 재귀 탐색으로 local 데이터까지 포함할 수 있으므로 위치로 지정하지 않습니다.
 - SQL 파일명은 기존 두 파일을 유지하므로 단순 경로 이동은 이력에 새로운 스크립트를 만들지 않습니다. 이번에 화면·메뉴 SQL을 분리해 local seed 체크섬이 바뀌며, 신규 공통 seed 후 local seed가 실행됩니다. 기존 V3 체크섬 정리 필요성은 이전 변경과 같습니다.
 - [ADR-024](../decisions/ADR-024-seed-database-scope.md)를 따릅니다. 테스트 fixture의 audit-seed는 격리된 검증 데이터이며 제품 seed 폴더 분류 대상이 아닙니다.

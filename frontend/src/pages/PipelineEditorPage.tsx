@@ -24,10 +24,10 @@ const point = (p: { x: number; y: number }) => ({ x: Number(p.x.toFixed(4)), y: 
 const nodeId = (kind: string, key: string) => `${kind}:${key}`
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
 
-export default function PipelineEditorPage({ accessToken }: { accessToken: string }) {
-  return <ReactFlowProvider><PipelineEditor accessToken={accessToken} /></ReactFlowProvider>
+export default function PipelineEditorPage({ accessToken, sample = false }: { accessToken: string; sample?: boolean }) {
+  return <ReactFlowProvider><PipelineEditor accessToken={accessToken} sample={sample} /></ReactFlowProvider>
 }
-function PipelineEditor({ accessToken }: { accessToken: string }) {
+function PipelineEditor({ accessToken, sample }: { accessToken: string; sample: boolean }) {
   const flow = useReactFlow<CanvasNode>()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspaceId, setWorkspaceId] = useState('')
@@ -36,8 +36,8 @@ function PipelineEditor({ accessToken }: { accessToken: string }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [nodes, setNodes] = useState<CanvasNode[]>([])
   const [edges, setEdges] = useState<Edge[]>([])
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
+  const [name, setName] = useState(sample ? '샘플 외관 검사 파이프라인' : '')
+  const [description, setDescription] = useState(sample ? '이미지 검사 스테이지를 연결하는 개발용 파이프라인입니다.' : '')
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [message, setMessage] = useState('')

@@ -24,4 +24,9 @@ public class MyBatisAuthUserDao implements AuthUserDao {
     public AuthUser findByUserKey(String userKey) {
         return sqlSession.selectOne(NAMESPACE + ".findByUserKey", userKey);
     }
+
+    @Override
+    public Boolean isDeveloper(String userKey) {
+        return sqlSession.selectOne(NAMESPACE + ".isDeveloper", userKey);
+    }
 }

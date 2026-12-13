@@ -26,4 +26,8 @@
     FROM auth_user
     WHERE user_key = #{userKey}
   </select>
+  <select id="isDeveloper" parameterType="string" resultType="java.lang.Boolean" flushCache="true" useCache="false">
+    SELECT TRUE FROM auth_user_role
+    WHERE user_key = #{userKey} AND role_code = 'developer'
+  </select>
 </mapper>

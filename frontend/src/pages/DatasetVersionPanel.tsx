@@ -6,7 +6,7 @@ import DatasetFileGridScroll from './DatasetFileGridScroll'
 const dateTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 const detailTabs = { images: '이미지', files: '데이터 파일' } as const
 
-function VersionThumbnail({ datasetId, versionId, entry, accessToken }: {
+export function VersionThumbnail({ datasetId, versionId, entry, accessToken }: {
   datasetId: string; versionId: string; entry: DatasetVersionEntry; accessToken: string
 }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -29,8 +29,7 @@ function VersionThumbnail({ datasetId, versionId, entry, accessToken }: {
     : <span className="thumbnail-state">불러오는 중…</span>
 }
 
-// Two tables in this panel share only their local column-resize rendering.
-function VersionTable({ labels, children, caption, className = '', selectionHeader }: { labels: string[]; children: ReactNode; caption: string; className?: string; selectionHeader?: ReactNode }) {
+export function VersionTable({ labels, children, caption, className = '', selectionHeader }: { labels: string[]; children: ReactNode; caption: string; className?: string; selectionHeader?: ReactNode }) {
   const [widths, setWidths] = useState(() => labels.map((_, index) => selectionHeader ? index === 0 ? 7 : 93 / (labels.length - 1) : 100 / labels.length))
   const drag = useRef<{ index: number; x: number; widths: number[] } | null>(null)
   function resize(index: number, delta: number, current: number[]) {
@@ -312,6 +311,7 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
         navigate('', '', true); setMessage(null); setAttempt(value => value + 1)
       }}>버전 목록으로</button>
       <button className="primary-action version-back" type="button" disabled={busy || downloading} onClick={() => { void restore() }}>{restoring ? '편집본 준비 중…' : '이 버전으로 편집'}</button>
+      <a className="secondary-action version-back" href={`/datasets/labels?${new URLSearchParams({ datasetId, versionId: selected.versionId })}`}>라벨 관리</a>
       <div className="dataset-version-summary"><h2>버전 {selected.versionNumber} 상세</h2><p>데이터셋 이름: {selected.name}</p><p className="version-description">설명: {selected.description ?? '-'}</p><p className="field-description">버전 ID: {selected.versionId}</p></div>
       <div className="management-tabs" role="tablist" aria-label="버전 파일 유형">
         {(['images', 'files'] as const).map(kind => <button key={kind} id={`version-detail-tab-${kind}`} role="tab" type="button"

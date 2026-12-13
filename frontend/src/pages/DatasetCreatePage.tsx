@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { createDataset, type Dataset } from '../api/datasets'
 import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 
-export default function DatasetCreatePage({ accessToken }: { accessToken: string }) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
+export default function DatasetCreatePage({ accessToken, sample = false }: { accessToken: string; sample?: boolean }) {
+  const [name, setName] = useState(sample ? '샘플 외관 검사' : '')
+  const [description, setDescription] = useState(sample ? '제품 이미지의 외관 불량을 분류하는 개발용 데이터셋입니다.' : '')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<Dataset[] | null>(null)
   const submitting = useRef(false)
+  const selectSampleWorkspace = useRef(sample)
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null)
   const [workspaceIds, setWorkspaceIds] = useState<string[]>([])
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
@@ -21,7 +22,9 @@ export default function DatasetCreatePage({ accessToken }: { accessToken: string
     fetchWorkspaces(accessToken, controller.signal).then(result => {
       if (controller.signal.aborted) return
       setWorkspaces(result)
-      setWorkspaceIds(current => current.filter(id => result.some(space => space.workspaceId === id)))
+      const sampleWorkspace = selectSampleWorkspace.current ? result[0]?.workspaceId : undefined
+      if (sampleWorkspace) selectSampleWorkspace.current = false
+      setWorkspaceIds(current => sampleWorkspace ? [sampleWorkspace] : current.filter(id => result.some(space => space.workspaceId === id)))
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setWorkspaceError(reason instanceof Error ? reason.message : '워크스페이스 조회 실패')
     })

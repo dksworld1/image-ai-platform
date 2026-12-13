@@ -24,10 +24,10 @@ const point = (p: { x: number; y: number }) => ({ x: Number(p.x.toFixed(4)), y: 
 const nodeId = (kind: string, key: string) => `${kind}:${key}`
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
 
-export default function ImageProcessingStageEditorPage({ accessToken }: { accessToken: string }) {
-  return <ReactFlowProvider><StageEditor accessToken={accessToken} /></ReactFlowProvider>
+export default function ImageProcessingStageEditorPage({ accessToken, sample = false }: { accessToken: string; sample?: boolean }) {
+  return <ReactFlowProvider><StageEditor accessToken={accessToken} sample={sample} /></ReactFlowProvider>
 }
-function StageEditor({ accessToken }: { accessToken: string }) {
+function StageEditor({ accessToken, sample }: { accessToken: string; sample: boolean }) {
   const flow = useReactFlow<CanvasNode>()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspaceId, setWorkspaceId] = useState('')
@@ -36,8 +36,8 @@ function StageEditor({ accessToken }: { accessToken: string }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [nodes, setNodes] = useState<CanvasNode[]>([])
   const [edges, setEdges] = useState<Edge[]>([])
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
+  const [name, setName] = useState(sample ? '샘플 이미지 전처리' : '')
+  const [description, setDescription] = useState(sample ? '제품 이미지의 전처리를 구성하는 개발용 스테이지입니다.' : '')
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [message, setMessage] = useState('')

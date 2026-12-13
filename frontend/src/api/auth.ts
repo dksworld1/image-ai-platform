@@ -7,6 +7,13 @@ export type AuthToken = {
   username: string | null
 }
 
+export async function fetchDeveloperRole(accessToken: string, signal: AbortSignal): Promise<boolean> {
+  const response = await fetch('/api/auth/developer', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+  if (!response.ok) throw new Error('개발자 역할을 확인하지 못했습니다.')
+  const result: { developer: boolean } = await response.json()
+  return result.developer === true
+}
+
 export async function login(userId: string, password: string): Promise<AuthToken> {
   let response: Response
   try {

@@ -1,11 +1,21 @@
 # 아키텍처
 
+개발자 도구는 활성 계정의 `developer` 역할을 서버에서 조회해 화면과 샘플 폼 입력을 활성화합니다. 샘플도 기존 업무 화면 및 API를 통해 저장합니다. 로컬 admin 초기 역할 부여는 local seed에서 수행합니다. [ADR-065](../decisions/ADR-065-developer-sample-shortcuts.md)
+
 ## 데이터셋 버전 스냅샷 — 2026-11-23
 
 DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블을 기존 dataset 모듈에 추가했습니다. 현재 활성 파일 구성과 당시 이름·설명을 dataset 행 잠금 안에서 일괄 캡처하며 파일 바이트는 재사용합니다. 기존 이미지·데이터 파일의 추가·교체·논리 삭제·설명 변경도 동일 행을 먼저 잠그므로 캡처와 직렬화됩니다. 실패 시 전체 롤백하며 같은 데이터셋의 버전 번호는 고유합니다.
 
 버전 read/create 기능 권한과 활성 공간 멤버십을 검사하고 생성에는 기존 관리 범위를 추가 적용합니다. 과거 파일 읽기는 현재 is_deleted 필터를 사용하지 않고 버전 구성에서 파일 위치를 확인합니다. DatasetService.delete는 확정 버전이 있으면 409로 거부하고 DB FK도 부모·참조 파일 삭제를 보호합니다. 확정 버전 변경·삭제·자동 정리는 제공하지 않습니다. 과거 버전으로 현재 편집본을 준비하는 restore는 별도 권한과 데이터셋 잠금 안에서 기존 파일 ID를 재활성화하며, 모든 확정 스냅샷은 그대로 보존합니다. [ADR-053](../decisions/ADR-053-edit-from-dataset-version.md)을 따릅니다. [ADR-052](../decisions/ADR-052-dataset-version-snapshots.md), [API](../api/api.md#데이터셋-전체-목록-버전--2026-11-23)를 따릅니다.
 
+
+## 데이터셋 라벨 스냅샷 — 2026-12-13
+
+`dataset` 모듈의 DatasetLabelService는 영구 데이터셋 버전에 속하는 라벨 스냅샷을 관리합니다. JdbcDatasetLabelDao는 app 데이터소스를 명시적으로 사용합니다. 기존 데이터셋 잠금으로 라벨 버전 번호 발급과 부모 버전의 삭제를 직렬화하고, 정의·전체 이미지·다중 라벨 매핑을 app 트랜잭션에서 확정합니다. 데이터셋 이미지 바이트는 기존 버전과 공유합니다. [ADR-063](../decisions/ADR-063-dataset-label-snapshots.md), [테이블 정의](../db-schema/tables/dataset/dataset-label-version.md)
+
+데이터셋의 재사용 라벨셋은 V38의 `dataset_label_set`에 저장합니다. 확정된 라벨 스냅샷은 정의를 자체 보존하므로 라벨셋 편집은 이후에 불러오는 목록에만 반영됩니다. [ADR-064](../decisions/ADR-064-dataset-label-sets.md)
+
+라벨 버전 덮어쓰기는 같은 데이터셋 행 잠금 아래서 버전 헤더의 수정 감사 정보와 정의·매핑·속성을 갱신합니다. 상세 조회는 반복 읽기 트랜잭션에서 스냅샷을 조립합니다. [ADR-066](../decisions/ADR-066-overwrite-label-version.md)
 
 ## 아티팩트와 파일 — 2026-11-21
 

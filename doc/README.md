@@ -28,6 +28,10 @@
 - [편집본과 영구 버전 삭제](decisions/ADR-056-dataset-version-deletion.md): 개별 삭제와 기준 버전 삭제 후 편집본 유지
 - [데이터셋 버전 스냅샷 결정](decisions/ADR-052-dataset-version-snapshots.md): 전체 구성 스냅샷·파일 재사용·참조 삭제 보호, 버전 관리 화면·백엔드 구현
 - [데이터셋 버전 테이블](db-schema/tables/dataset/dataset-version.md): V27의 버전·이미지/파일 스냅샷과 참조 보호
+- [데이터셋 라벨 스냅샷](decisions/ADR-063-dataset-label-snapshots.md): 영구 버전별 다중 라벨과 추가 속성 보존
+- [데이터셋 라벨셋](decisions/ADR-064-dataset-label-sets.md): 같은 데이터셋의 영구 버전 간 라벨 정의 목록 재사용
+- [개발자 도구와 샘플 입력](decisions/ADR-065-developer-sample-shortcuts.md): 로컬 개발자 역할과 업무 화면 바로가기
+- [현재 라벨 버전 덮어쓰기](decisions/ADR-066-overwrite-label-version.md): 같은 버전 번호로 라벨 정의·매핑·속성 정정
 - [데이터셋 업무 개발 작업계획서](plans/dataset-development-plan.md): 사용자 지시용 작업 ID·상태·선행 조건·완료 기준
 - [실행 파이프라인 설계 데이터 모델링](plans/execution-pipeline-data-modeling.md): 아티팩트·파일 백엔드 구현. 스테이지 입출력·파이프라인·분산 실행·프로비넌스는 설계 제안
 - [워크스페이스 설계 제안](plans/workspace-design-proposal.md): 가입 승인·멤버 역할·공간별 데이터셋 접근 범위 검토

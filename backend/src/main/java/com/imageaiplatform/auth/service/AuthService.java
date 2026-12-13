@@ -3,6 +3,8 @@ package com.imageaiplatform.auth.service;
 import com.imageaiplatform.auth.dao.AuthUserDao;
 import com.imageaiplatform.auth.domain.AuthUser;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -29,4 +31,10 @@ public class AuthService {
     public record IssuedToken(String value, Long expiresIn) {}
 
     public record LoginResult(IssuedToken token, String userKey, String userId, String username) {}
+
+    @PreAuthorize("@authorizationService.isActiveAccount()")
+    public Boolean isDeveloper() {
+        var userKey = SecurityContextHolder.getContext().getAuthentication().getName();
+        return Boolean.TRUE.equals(authUserDao.isDeveloper(userKey));
+    }
 }
