@@ -2,6 +2,10 @@
 
 개발자 도구는 활성 계정의 `developer` 역할을 서버에서 조회해 화면과 샘플 폼 입력을 활성화합니다. 샘플도 기존 업무 화면 및 API를 통해 저장합니다. 로컬 admin 초기 역할 부여는 local seed에서 수행합니다. [ADR-065](../decisions/ADR-065-developer-sample-shortcuts.md)
 
+## 최초 데이터셋 편집본 — 2026-12-15
+
+DatasetVersionService는 원본 데이터셋 행을 잠그고 공개 목록에 남은 버전과 편집본이 없을 때 기준 버전 없는 작업용 데이터셋을 생성합니다. 파일은 기존 편집 API로 관리하고 확정 시에만 스냅샷을 생성합니다. [ADR-071](../decisions/ADR-071-initial-dataset-draft.md)
+
 ## 데이터셋 버전 스냅샷 — 2026-11-23
 
 DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블을 기존 dataset 모듈에 추가했습니다. 현재 활성 파일 구성과 당시 이름·설명을 dataset 행 잠금 안에서 일괄 캡처하며 파일 바이트는 재사용합니다. 기존 이미지·데이터 파일의 추가·교체·논리 삭제·설명 변경도 동일 행을 먼저 잠그므로 캡처와 직렬화됩니다. 실패 시 전체 롤백하며 같은 데이터셋의 버전 번호는 고유합니다.
@@ -151,6 +155,8 @@ Spring 초기화 전 필요한 런타임 설정은 클래스패스 `config/runti
 - 현재는 Java 패키지 경계만 사용합니다. Maven 서브모듈이나 별도 배포 단위는 도입하지 않습니다.
 
 ## 인증
+
+[ADR-070](../decisions/ADR-070-fixed-refresh-session.md)에 따라 액세스 JWT 검증은 무상태로 유지하고 갱신 세션은 app DB에 둡니다. AuthService는 app 트랜잭션 안에서 JdbcRefreshTokenDao의 조건부 갱신과 활성 계정 확인을 처리합니다. 브라우저는 탭별 세션 ID와 액세스 토큰을 저장하고 리프레시 토큰은 HttpOnly 쿠키로 전송합니다.
 
 사용자 식별은 user_key(변경 불가 내부 키), user_id(로그인 아이디), username(실명)으로 분리합니다. 로그인은 userId 요청으로 계정을 찾고 JWT sub에는 user_key를 넣습니다. 서비스 권한 판정·역할 연결·생성자·수정자는 내부 키만 사용합니다. 헤더는 서버 응답의 로그인 아이디와 존재하는 실명을 표시하고 이전 username 전용 탭 세션은 제거합니다. [ADR-031](../decisions/ADR-031-user-identity-fields.md)을 따릅니다.
 

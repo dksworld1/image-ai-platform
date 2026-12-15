@@ -53,6 +53,8 @@ app:
   cors:
     allowed-origin: http://localhost:5173
   auth:
+    refresh-token-ttl: P7D
+    secure-cookie: true
     jwt:
       secret: ""
       access-token-ttl: PT15M

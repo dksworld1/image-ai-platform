@@ -313,6 +313,7 @@ test('네트워크 장애는 연결 실패 안내를 반환한다', async t => {
 
 test('저장한 토큰을 새 앱 진입에서 복원하고 로그아웃 버튼을 표시한다', t => {
   const entries = sessionStorageForTest(t)
+  globalThis.window.location = { pathname: '/', search: '' }
   t.mock.method(Date, 'now', () => 1000)
   const session = saveAuthSession({ accessToken: 'saved-token', userKey: 'admin-key', userId: 'admin', username: 'Test User', tokenType: 'Bearer', expiresIn: 900 })
   assert.equal(session.userId, 'admin')
@@ -325,7 +326,8 @@ test('저장한 토큰을 새 앱 진입에서 복원하고 로그아웃 버튼�
   assert.match(html, /로그인 계정/)
   assert.match(html, />admin</)
   assert.match(html, />Test User</)
-  assert.match(html, /<nav[^>]*aria-label="업무 메뉴"/)
+  assert.match(html, /<nav[^>]*aria-label="업무 메뉴"><label[^>]*>워크스페이스<select/)
+  assert.equal((html.match(/aria-label="워크스페이스"/g) ?? []).length, 1)
   assert.match(html, /href="\/datasets\/new"/)
   assert.match(html, /<button[^>]*>로그아웃<\/button>/)
   assert.doesNotMatch(html, /type="password"/)
@@ -340,6 +342,58 @@ test('로그아웃으로 저장 토큰을 제거하면 다시 로그인 화면�
   const html = renderToStaticMarkup(React.createElement(App))
   assert.match(html, /type="password"/)
   assert.doesNotMatch(html, /프로젝트 시작 화면/)
+})
+
+test('동시 401은 한 번만 갱신하고 새 토큰을 공유하며 로그아웃은 해당 세션을 폐기한다', async t => {
+  sessionStorageForTest(t)
+  const { authFetch, revokeSession } = require('../src/authSession.ts')
+  const token = { accessToken: 'old', userKey: 'key', userId: 'user', username: null, tokenType: 'Bearer',
+    expiresIn: 900, sessionId: 'session', refreshExpiresAt: Date.now() + 604800000 }
+  saveAuthSession(token)
+  let refreshes = 0
+  let logouts = 0
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/api/auth/refresh' || path === '/api/auth/logout') {
+      assert.equal(options.headers['X-Session-Id'], 'session')
+      assert.equal(options.method, 'POST')
+      if (path.endsWith('logout')) { logouts++; return new Response(null, { status: 204 }) }
+      refreshes++
+      return Response.json({ ...token, accessToken: 'new' })
+    }
+    return new Response(null, { status: options.headers.Authorization === 'Bearer new' ? 200 : 401 })
+  })
+  const request = () => authFetch('/api/datasets', { headers: { Authorization: 'Bearer old' } })
+  const results = await Promise.all([request(), request()])
+  assert.deepEqual(results.map(result => result.status), [200, 200])
+  assert.equal((await request()).status, 200)
+  assert.equal(refreshes, 1)
+  const logout = revokeSession()
+  clearAuthSession()
+  await logout
+  assert.equal(logouts, 1)
+  assert.equal(loadAuthSession(), null)
+})
+
+test('액세스 토큰이 만료된 탭은 고정 만료 전까지만 복원하고 요청 전에 갱신한다', async t => {
+  sessionStorageForTest(t)
+  const { authFetch } = require('../src/authSession.ts')
+  const clock = t.mock.method(Date, 'now', () => 1000)
+  const token = { accessToken: 'old', userKey: 'key', userId: 'user', username: null, tokenType: 'Bearer',
+    expiresIn: 1, sessionId: 'session', refreshExpiresAt: 10000 }
+  saveAuthSession(token)
+  clock.mock.mockImplementation(() => 3000)
+  assert.equal(loadAuthSession().sessionId, 'session')
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push(path)
+    if (path === '/api/auth/refresh') return Response.json({ ...token, accessToken: 'new', expiresIn: 7 })
+    assert.equal(options.headers.Authorization, 'Bearer new')
+    return new Response()
+  })
+  await authFetch('/api/datasets', { headers: { Authorization: 'Bearer old' } })
+  assert.deepEqual(calls, ['/api/auth/refresh', '/api/datasets'])
+  clock.mock.mockImplementation(() => 10000)
+  assert.equal(loadAuthSession(), null)
 })
 
 test('토큰 만료 시 저장값을 제거하고 로그인 화면을 표시한다', t => {
@@ -368,6 +422,7 @@ test('로그인 세션으로 생성 주소에 직접 접근하면 생성 페이�
   const html = renderToStaticMarkup(React.createElement(App))
   assert.match(html, /href="\/datasets\/new" aria-current="page"/)
   assert.match(html, /<h1[^>]*>데이터셋 생성<\/h1>/)
+  assert.doesNotMatch(html, /name="workspaceIds"/)
   assert.match(html, /<label for="dataset-name">이름 \(필수\)<\/label>/)
   assert.match(html, /<label for="dataset-description">설명<\/label>/)
   assert.match(html, /<textarea[^>]*name="description"/)
@@ -439,14 +494,14 @@ test('데이터셋 생성 실패는 상태별로 안내하고 내부 오류 본�
   await assert.rejects(createDataset({ name: 'name', description: null }, 'token'), /서버에 연결할 수 없습니다/)
 })
 
-test('데이터셋 버전 생성은 빈 설명도 POST로 한 번 전송하고 현재 인증·취소 신호를 사용한다', async t => {
-  const { createDatasetVersion } = require('../src/api/datasetVersions.ts')
-  const response = { versionId: 'v1', versionNumber: 1, imageCount: 1, fileCount: 2 }
+test('최초 편집본 생성은 빈 설명도 POST로 한 번 전송하고 현재 인증·취소 신호를 사용한다', async t => {
+  const { startInitialDatasetDraft } = require('../src/api/datasetVersions.ts')
+  const response = { draftId: 'draft', workingDatasetId: 'draft', baseVersionId: null, baseVersionNumber: null }
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json(response))
   const controller = new AbortController()
-  assert.deepEqual(await createDatasetVersion('data/set', '', 'current-token', controller.signal), response)
+  assert.deepEqual(await startInitialDatasetDraft('data/set', '', 'current-token', controller.signal), response)
   const [url, options] = request.mock.calls[0].arguments
-  assert.equal(url, '/api/datasets/data%2Fset/versions')
+  assert.equal(url, '/api/datasets/data%2Fset/versions/drafts')
   assert.equal(options.method, 'POST')
   assert.equal(options.headers.Authorization, 'Bearer current-token')
   assert.equal(options.signal, controller.signal)
@@ -462,10 +517,10 @@ test('과거 버전 다운로드는 현재 파일 API가 아닌 고정 버전과
   assert.equal(request.mock.calls[0].arguments[0], '/api/datasets/dataset/versions/version%2F1/files/old%2Ffile/content')
 })
 
-test('버전 생성 통신 실패는 자동 재시도하지 않고 목록 확인을 안내한다', async t => {
-  const { createDatasetVersion } = require('../src/api/datasetVersions.ts')
+test('최초 편집본 생성 통신 실패는 자동 재시도하지 않고 목록 확인을 안내한다', async t => {
+  const { startInitialDatasetDraft } = require('../src/api/datasetVersions.ts')
   const request = t.mock.method(globalThis, 'fetch', async () => { throw new Error('network failure') })
-  await assert.rejects(createDatasetVersion('d', 'note', 'token'), /목록을 새로고침/)
+  await assert.rejects(startInitialDatasetDraft('d', 'note', 'token'), /목록을 새로고침/)
   assert.equal(request.mock.callCount(), 1)
 })
 

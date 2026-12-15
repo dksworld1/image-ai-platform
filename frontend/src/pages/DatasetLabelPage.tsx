@@ -1,8 +1,8 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useState, type ReactNode } from 'react'
 import { fetchDatasetVersions, fetchVersionEntries, fetchVersionTargets, type DatasetVersion, type DatasetVersionEntry } from '../api/datasetVersions'
 import { createLabelSnapshot, fetchLabelSnapshot, fetchLabelVersions, overwriteLabelSnapshot, type LabelImage, type LabelSnapshot, type LabelVersion } from '../api/datasetLabels'
 import type { ImageDatasetTarget } from '../api/images'
-import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 import { VersionTable, VersionThumbnail } from './DatasetVersionPanel'
 import DatasetLabelSetDialog from './DatasetLabelSetDialog'
 import ImageDetailModal from './ImageDetailModal'
@@ -21,12 +21,12 @@ function parseAttributes(text: string): Record<string, unknown> | null {
 }
 
 export default function DatasetLabelPage({ accessToken, sample = false }: { accessToken: string; sample?: boolean }) {
+  const workspaceId = useWorkspaceId()
   const [target] = useState(() => {
     const query = new URLSearchParams(location.search)
     return { datasetId: query.get('datasetId') ?? '', versionId: query.get('versionId') ?? '' }
   })
-  const [choices, setChoices] = useState<{ datasets: ImageDatasetTarget[]; workspaces: Workspace[] } | null>(null)
-  const [workspaceId, setWorkspaceId] = useState('')
+  const [choices, setChoices] = useState<ImageDatasetTarget[] | null>(null)
   const [datasetId, setDatasetId] = useState('')
   const [preferredVersion, setPreferredVersion] = useState(target.versionId)
   const [versions, setVersions] = useState<DatasetVersion[] | null>(null)
@@ -43,18 +43,19 @@ export default function DatasetLabelPage({ accessToken, sample = false }: { acce
   const search = query.size ? `?${query}` : ''
 
   useEffect(() => {
+    if (!workspaceId) return
     const controller = new AbortController()
     const signal = controller.signal
-    Promise.all([fetchVersionTargets(accessToken, signal), fetchWorkspaces(accessToken, signal)])
-      .then(([datasets, workspaces]) => {
+    fetchVersionTargets(accessToken, signal)
+      .then(rows => {
         if (signal.aborted) return
+        const datasets = rows.filter(dataset => dataset.workspaceId === workspaceId)
         const initial = datasets.find(dataset => dataset.datasetId === target.datasetId) ?? (sample ? datasets[0] : undefined)
-        setWorkspaceId(initial?.workspaceId ?? (workspaces.length === 1 ? workspaces[0].workspaceId : ''))
         setDatasetId(initial?.datasetId ?? '')
-        setChoices({ datasets, workspaces })
+        setChoices(datasets)
       }).catch(reason => { if (!signal.aborted) setChoicesError(errorMessage(reason)) })
     return () => controller.abort()
-  }, [accessToken, attempt, sample, target])
+  }, [accessToken, attempt, sample, target, workspaceId])
 
   useEffect(() => {
     if (!datasetId) return
@@ -78,7 +79,7 @@ export default function DatasetLabelPage({ accessToken, sample = false }: { acce
     setDatasetId(id)
   }
 
-  const datasets = choices?.datasets.filter(dataset => dataset.workspaceId === workspaceId) ?? []
+  const datasets = choices ?? []
   return <section className="dataset-list" aria-labelledby="dataset-label-title">
     <p className="page-location">데이터셋 / 라벨 관리</p>
     <div className="dataset-list-heading">
@@ -87,17 +88,6 @@ export default function DatasetLabelPage({ accessToken, sample = false }: { acce
         onClick={event => { if (busy) event.preventDefault() }}>데이터셋 관리로</a>
     </div>
     <div className="image-list-filters">
-      <label>워크스페이스
-        <select value={workspaceId} disabled={!choices || busy} onChange={event => {
-          setWorkspaceId(event.target.value)
-          chooseDataset('')
-        }}>
-          <option value="">워크스페이스 선택</option>
-          {choices?.workspaces.map(space => <option key={space.workspaceId} value={space.workspaceId}>
-            {space.name} · {space.workspaceId.slice(-8)}
-          </option>)}
-        </select>
-      </label>
       <label>데이터셋
         <select value={datasetId} disabled={!workspaceId || !datasets.length || busy} onChange={event => chooseDataset(event.target.value)}>
           <option value="">데이터셋 선택</option>
@@ -120,7 +110,6 @@ export default function DatasetLabelPage({ accessToken, sample = false }: { acce
     </div> : versionError ? <div role="alert"><p>{versionError}</p>
       <button type="button" className="secondary-action" onClick={() => { setVersionError(''); setVersionAttempt(value => value + 1) }}>영구 버전 다시 불러오기</button>
     </div> : !choices ? <p role="status">선택 목록을 불러오고 있습니다.</p>
-      : !workspaceId ? <p>{choices.workspaces.length ? '워크스페이스를 선택해 주세요.' : '가입한 워크스페이스가 없습니다.'}</p>
       : !datasetId ? <p>{datasets.length ? '라벨을 관리할 데이터셋을 선택해 주세요.' : '이 워크스페이스에 선택할 수 있는 데이터셋이 없습니다.'}</p>
       : !versions ? <p role="status">영구 버전을 불러오고 있습니다.</p>
       : !versionId ? <p>이 데이터셋에 영구 버전이 없습니다.</p>

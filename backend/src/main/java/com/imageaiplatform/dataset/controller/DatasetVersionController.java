@@ -50,6 +50,11 @@ public class DatasetVersionController {
     }
     @GetMapping("/{datasetId}/versions/drafts")
     public List<DatasetVersionDraft> drafts(@PathVariable String datasetId) { return service.drafts(datasetId); }
+    @PostMapping("/{datasetId}/versions/drafts")
+    @ResponseStatus(HttpStatus.CREATED)
+    public DatasetVersionDraft startInitialDraft(@PathVariable String datasetId, @RequestBody CreateRequest request) {
+        return service.startInitialDraft(datasetId, request.changeNote());
+    }
     @PostMapping("/{datasetId}/versions/{versionId}/drafts")
     @ResponseStatus(HttpStatus.CREATED)
     public DatasetVersionDraft startDraft(@PathVariable String datasetId, @PathVariable String versionId, @RequestBody DraftRequest request) {

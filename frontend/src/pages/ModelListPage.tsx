@@ -1,5 +1,5 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 import { modelRequest, type ModelChoice, type ModelDetail } from '../api/models'
 import DatasetFileGridScroll from './DatasetFileGridScroll'
 import ClassificationMetrics from './ClassificationMetrics'
@@ -28,31 +28,25 @@ function ModelTable({ rows, onSelect }: { rows: ModelChoice[]; onSelect: (id: st
   </DatasetFileGridScroll>
 }
 export default function ModelListPage({ accessToken }: { accessToken: string }) {
-  const [spaces, setSpaces] = useState<Workspace[]>([])
-  const [workspace, setWorkspace] = useState('')
+  const workspaceId = useWorkspaceId()
   const [rows, setRows] = useState<ModelChoice[]>([])
   const [id, setId] = useState('')
   const [detail, setDetail] = useState<ModelDetail | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    const controller = new AbortController()
-    fetchWorkspaces(accessToken, controller.signal).then(value => { if (!controller.signal.aborted) { setSpaces(value); setWorkspace(value[0]?.workspaceId ?? '') } }).catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
-    return () => controller.abort()
-  }, [accessToken])
-  useEffect(() => {
-    if (!workspace) return
+    if (!workspaceId) return
     const controller = new AbortController(); setRows([]); setId(''); setDetail(null)
-    modelRequest<ModelChoice[]>(accessToken, '?workspaceId=' + encodeURIComponent(workspace), controller.signal).then(value => { if (!controller.signal.aborted) setRows(value) }).catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
+    modelRequest<ModelChoice[]>(accessToken, '?workspaceId=' + encodeURIComponent(workspaceId), controller.signal).then(value => { if (!controller.signal.aborted) setRows(value) }).catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
     return () => controller.abort()
-  }, [accessToken, workspace, attempt])
+  }, [accessToken, workspaceId, attempt])
   useEffect(() => {
     if (!id) return
     const controller = new AbortController(); setDetail(null)
     modelRequest<ModelDetail>(accessToken, '/' + encodeURIComponent(id), controller.signal).then(value => { if (!controller.signal.aborted) setDetail(value) }).catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
     return () => controller.abort()
   }, [accessToken, id])
-  return <section className="model-training-page model-list-page"><div className="model-training-heading"><div><p className="page-location">모델 / 모델 목록</p><h1>모델 목록</h1></div><label>워크스페이스 <select aria-label="워크스페이스" value={workspace} onChange={event => { setWorkspace(event.target.value); setError('') }}>{spaces.map(space => <option key={space.workspaceId} value={space.workspaceId}>{space.name}</option>)}</select></label></div>
+  return <section className="model-training-page model-list-page"><div className="model-training-heading"><div><p className="page-location">모델 / 모델 목록</p><h1>모델 목록</h1></div></div>
     <div className="model-training-toolbar"><p>완료된 학습의 모델을 확인하고 추론에 활용하세요.</p><a href="/model-inference?tab=new">새 추론</a><button type="button" onClick={() => { setError(''); setAttempt(value => value + 1) }}>새로고침</button></div>
     {error && <p role="alert">{error}</p>}<div className="model-training-history"><ModelTable rows={rows} onSelect={setId} /></div>
     {detail && <div className="model-catalog-detail"><h2>{detail.item.name}</h2><p>클래스: {detail.metadata.classes?.join(', ') || '모델 자체 규약'} · 전처리: {detail.metadata.preprocessing ? `${detail.metadata.preprocessing.width} × ${detail.metadata.preprocessing.height} ${detail.metadata.preprocessing.mode}` : '별도 규약'}</p><a href={`/model-training/runs/${encodeURIComponent(detail.item.trainingRunId)}`}>원본 학습 상세</a><p>모델 아티팩트: {detail.item.artifactId}</p>{detail.metadata.metrics && <ClassificationMetrics metrics={detail.metadata.metrics} />}</div>}

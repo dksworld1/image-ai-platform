@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
-import { createDatasetVersion, deleteDatasetVersion, fetchDatasetVersionDrafts, fetchDatasetVersions, fetchVersionEntries, fetchVersionContent, fetchVersionThumbnail, publishDatasetVersionDraft, saveDatasetVersionDraft, startDatasetVersionDraft, type DatasetVersion, type DatasetVersionDraft, type DatasetVersionEntry } from '../api/datasetVersions'
+import { startInitialDatasetDraft, deleteDatasetVersion, fetchDatasetVersionDrafts, fetchDatasetVersions, fetchVersionEntries, fetchVersionContent, fetchVersionThumbnail, publishDatasetVersionDraft, saveDatasetVersionDraft, startDatasetVersionDraft, type DatasetVersion, type DatasetVersionDraft, type DatasetVersionEntry } from '../api/datasetVersions'
 
 import DatasetFileGridScroll from './DatasetFileGridScroll'
 
@@ -153,12 +153,17 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
     submitting.current = true; setCreating(true); onBusyChange(true); setMessage(null)
     const controller = new AbortController(); createRequest.current = controller
     try {
-      const version = draft
-        ? await publishDatasetVersionDraft(datasetId, draft.draftId, changeNote, accessToken, controller.signal)
-        : await createDatasetVersion(datasetId, changeNote, accessToken, controller.signal)
+      if (!draft) {
+        const started = await startInitialDatasetDraft(datasetId, changeNote, accessToken, controller.signal)
+        if (controller.signal.aborted) return
+        setDrafts([started])
+        navigate('', started.draftId)
+        return
+      }
+      const version = await publishDatasetVersionDraft(datasetId, draft.draftId, changeNote, accessToken, controller.signal)
       if (controller.signal.aborted) return
       setVersions(current => [version, ...(current ?? []).filter(item => item.versionId !== version.versionId)])
-      if (draft) setDrafts(current => current.filter(item => item.draftId !== draft.draftId))
+      setDrafts(current => current.filter(item => item.draftId !== draft.draftId))
       navigate(version.versionId, '', editing); setChangeNote(''); setMessage({ text: `버전 ${version.versionNumber} 생성 완료 · 이미지 ${version.imageCount}개 · 데이터 파일 ${version.fileCount}개`, failed: false })
     } catch (reason: unknown) {
       if (!controller.signal.aborted) setMessage({ text: reason instanceof Error ? reason.message : '버전을 생성하지 못했습니다.', failed: true })
@@ -175,7 +180,7 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
       const started = await startDatasetVersionDraft(datasetId, selected.versionId, accessToken, controller.signal)
       if (controller.signal.aborted) return
       setDrafts(current => [started, ...current])
-      navigate(started.baseVersionId, started.draftId)
+      navigate(started.baseVersionId ?? '', started.draftId)
     } catch (reason: unknown) {
       if (!controller.signal.aborted) setMessage({ text: reason instanceof Error ? reason.message : '편집본을 준비하지 못했습니다.', failed: true })
     } finally {
@@ -203,7 +208,9 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
     if (submitting.current || busy) return
     const isDraft = 'draftId' in item
     const id = isDraft ? item.draftId : item.versionId
-    const title = isDraft ? `편집본 ${item.name} (기준 버전 ${item.baseVersionNumber})` : `영구 버전 ${item.versionNumber} · ${item.name}`
+    const title = isDraft
+      ? `편집본 ${item.name}` + (item.baseVersionNumber === null ? '' : ` (기준 버전 ${item.baseVersionNumber})`)
+      : `영구 버전 ${item.versionNumber} · ${item.name}`
     const creator = [item.creatorUserId ?? item.createdBy, item.creatorUsername].filter(Boolean).join(' · ')
     if (!window.confirm(`${title}\n이미지 ${item.imageCount}개 · 데이터 파일 ${item.fileCount}개\n생성자 ${creator}\n\n이 항목을 삭제하시겠습니까?`)) return
     const controller = new AbortController()
@@ -268,7 +275,7 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
       <label htmlFor="dataset-version-note">변경 설명 <small>선택 · 최대 2,000자</small></label>
       <input id="dataset-version-note" type="text" maxLength={2000} disabled={busy} value={changeNote} onChange={event => setChangeNote(event.target.value)} />
       {editing && draft && <button className="secondary-action" type="button" disabled={busy} onClick={() => { void saveDraft() }}>{savingDraft ? '저장 중…' : '편집본 저장'}</button>}
-      <button className="primary-action" type="submit" disabled={busy || editorDirty || versions === null || (editing && !draft)}>{creating ? '버전 확정 중…' : editing ? '영구 버전 확정' : '최초 버전 생성'}</button>
+      <button className="primary-action" type="submit" disabled={busy || editorDirty || versions === null || (editing && !draft)}>{editing ? (creating ? '버전 확정 중…' : '영구 버전 확정') : (creating ? '편집본 준비 중…' : '최초 버전 생성')}</button>
     </form>}
     {message && <p role={message.failed ? 'alert' : 'status'}>{message.text}</p>}
     {editing && <>
@@ -285,12 +292,12 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
     </>}
     {error ? <div role="alert"><p>{error}</p><button className="secondary-action" onClick={() => setAttempt(value => value + 1)}>버전 목록 다시 불러오기</button></div>
       : versions === null ? <p role="status">버전 목록을 불러오고 있습니다.</p>
-      : versions.length === 0 && drafts.length === 0 && !editing ? <p role="status">목록에 표시할 버전이 없습니다.</p>
+      : versions.length === 0 && drafts.length === 0 && !editing ? <p role="status">최초 버전을 생성하면 이미지와 데이터 파일을 업로드할 수 있는 편집본이 열립니다.</p>
       : !showDetail && !editing && <VersionTable labels={['버전', '상태', '변경 설명', '이미지', '데이터 파일', '생성자', '생성일시', '삭제']} caption={`버전 목록 · 영구 ${versions.length}개`} className="dataset-version-list">
         {drafts.map(item => <tr key={item.draftId}>
           <th scope="row"><button className="dataset-name-button" type="button" disabled={busy} onClick={() => {
-            navigate(item.baseVersionId, item.draftId); setMessage(null)
-          }}>{item.name}</button><br /><small>기준 버전 {item.baseVersionNumber}</small></th>
+            navigate(item.baseVersionId ?? '', item.draftId); setMessage(null)
+          }}>{item.name}</button>{item.baseVersionNumber !== null && <><br /><small>기준 버전 {item.baseVersionNumber}</small></>}</th>
           <td>편집 중</td><td className="version-description">{item.changeNote ?? '-'}</td>
           <td>{item.imageCount}</td><td>{item.fileCount}</td>
           <td>{item.creatorUserId ?? item.createdBy}<br />{item.creatorUsername ?? '-'}</td>

@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 export type LabelVersion = {
   labelVersionId: string
   versionNumber: number
@@ -14,7 +15,7 @@ export type LabelSet = { labelSetId: string; name: string; labels: string[] }
 type LabelSetFields = Omit<LabelSet, 'labelSetId'>
 
 async function request<T>(path: string, token: string, signal?: AbortSignal, body?: SnapshotFields | NewSnapshot | LabelSetFields, method = body ? 'POST' : 'GET'): Promise<T> {
-  const response = await fetch(path, {
+  const response = await authFetch(path, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     signal,

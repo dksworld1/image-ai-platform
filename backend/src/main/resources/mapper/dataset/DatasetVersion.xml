@@ -23,7 +23,7 @@
       (SELECT COUNT(*) FROM dataset_image image WHERE image.dataset_id=draft.working_dataset_id AND image.is_deleted=FALSE) AS image_count,
       (SELECT COUNT(*) FROM dataset_file file_entry WHERE file_entry.dataset_id=draft.working_dataset_id AND file_entry.is_deleted=FALSE) AS file_count
     FROM dataset_version_draft draft
-    JOIN dataset_version base ON base.version_id=draft.base_version_id
+    LEFT JOIN dataset_version base ON base.version_id=draft.base_version_id
     LEFT JOIN auth_user creator ON creator.user_key=draft.created_by
     WHERE draft.dataset_id=#{datasetId}
   </sql>
@@ -38,7 +38,7 @@
   </select>
   <insert id="insertDraft">
     INSERT INTO dataset_version_draft(draft_id, dataset_id, working_dataset_id, base_version_id, name, change_note, created_at, updated_at, created_by, updated_by)
-    VALUES(#{draftId}, #{datasetId}, #{workingDatasetId}, #{baseVersionId}, #{name}, #{changeNote,jdbcType=VARCHAR}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
+    VALUES(#{draftId}, #{datasetId}, #{workingDatasetId}, #{baseVersionId,jdbcType=VARCHAR}, #{name}, #{changeNote,jdbcType=VARCHAR}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
   </insert>
   <update id="updateDraft">
     UPDATE dataset_version_draft SET name=#{name}, change_note=#{changeNote,jdbcType=VARCHAR}, updated_at=#{updatedAt}, updated_by=#{updatedBy}
@@ -47,7 +47,11 @@
   <delete id="deleteDraft">DELETE FROM dataset_version_draft WHERE draft_id=#{value}</delete>
   <insert id="insertWorkingDataset">
     INSERT INTO dataset(dataset_id, name, description, created_at, updated_at, created_by, updated_by, workspace_id, version_working_copy)
-    SELECT #{draft.workingDatasetId}, #{base.name}, #{base.description,jdbcType=VARCHAR},
+    SELECT #{draft.workingDatasetId},
+      <choose>
+        <when test="draft.baseVersionId == null">name, description,</when>
+        <otherwise>#{base.name}, #{base.description,jdbcType=VARCHAR},</otherwise>
+      </choose>
       #{draft.createdAt}, #{draft.updatedAt}, created_by, #{draft.updatedBy}, workspace_id, TRUE
     FROM dataset WHERE dataset_id=#{draft.datasetId}
   </insert>

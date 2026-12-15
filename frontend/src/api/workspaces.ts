@@ -1,9 +1,10 @@
+import { authFetch } from '../authSession'
 export type Workspace = { workspaceId: string; name: string }
 
 export async function fetchWorkspaces(accessToken: string, signal?: AbortSignal): Promise<Workspace[]> {
   let response: Response
   try {
-    response = await fetch('/api/workspaces', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+    response = await authFetch('/api/workspaces', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
   } catch (reason) {
     if (signal?.aborted) throw reason
     throw new Error('워크스페이스를 불러올 수 없습니다. 연결을 확인하고 다시 시도해 주세요.')

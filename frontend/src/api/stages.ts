@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 export type Position = { x: number; y: number }
 export type Stage = { stageId: string; workspaceId: string; name: string; description: string | null }
 export type Version = { stageVersionId: string; versionNo: number; status: 'DRAFT' | 'PUBLISHED'; revision: number }
@@ -18,7 +19,7 @@ export type Detail = { stage: Stage; version: Version; versions: Version[]; canM
 export async function stageRequest<T>(token: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch('/api/stages' + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined, signal })
+    response = await authFetch('/api/stages' + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined, signal })
   } catch (reason) {
     if (signal?.aborted) throw reason
     throw new Error(method === 'GET' ? '서버에 연결할 수 없습니다.' : '저장 결과를 확인할 수 없습니다. 다시 저장하기 전에 서버 내용을 불러와 확인해 주세요.')

@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 import type { TrainingFile } from './modelTraining'
 export type InputRef = { artifactId?: string; datasetId?: string; versionId?: string; kind?: 'images' | 'files' | 'labels'; labelVersionId?: string }
 export type InferencePort = { name: string; description: string | null; required: boolean }
@@ -18,7 +19,7 @@ export function inferenceReady(stage: InferenceStage | undefined, inputs: Record
 export async function inferenceRequest<T>(token: string, path: string, signal?: AbortSignal, body?: InferenceRequest): Promise<T> {
   let response: Response
   try {
-    response = await fetch('/api/model-inference' + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal })
+    response = await authFetch('/api/model-inference' + path, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal })
   } catch (reason) {
     if (signal?.aborted) throw reason
     throw new Error(body ? '접수 결과를 확인할 수 없습니다. 추론 이력을 확인한 뒤 다시 시도해 주세요.' : '서버에 연결할 수 없습니다.')
@@ -32,7 +33,7 @@ export async function inferenceRequest<T>(token: string, path: string, signal?: 
   return response.json() as Promise<T>
 }
 export async function downloadInferenceFile(token: string, runId: string, file: TrainingFile): Promise<void> {
-  const response = await fetch(`/api/model-inference/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(file.artifactId)}/files/${encodeURIComponent(file.fileId)}`, { headers: { Authorization: `Bearer ${token}` } })
+  const response = await authFetch(`/api/model-inference/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(file.artifactId)}/files/${encodeURIComponent(file.fileId)}`, { headers: { Authorization: `Bearer ${token}` } })
   if (!response.ok) throw new Error('추론 산출물을 내려받지 못했습니다. 권한과 연결을 확인해 주세요.')
   const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement('a')
   anchor.href = url; anchor.download = file.name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -42,7 +43,7 @@ export type PredictionScore = { label: string; confidence: number }
 export type ImagePrediction = { imagePort: string; imageId: string | null; imagePath: string; status: string; predictedClass: string | null; confidence: number | null; scores: PredictionScore[]; error: string | null }
 export type InferenceResults = { classes: string[]; images: ImagePrediction[]; metrics: import('./models').ClassificationMetrics | null }
 export async function inferenceImage(token: string, runId: string, image: ImagePrediction, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(`/api/model-inference/runs/${encodeURIComponent(runId)}/images/${encodeURIComponent(image.imagePort)}/${encodeURIComponent(image.imageId ?? '')}`, { headers: { Authorization: `Bearer ${token}` }, signal })
+  const response = await authFetch(`/api/model-inference/runs/${encodeURIComponent(runId)}/images/${encodeURIComponent(image.imagePort)}/${encodeURIComponent(image.imageId ?? '')}`, { headers: { Authorization: `Bearer ${token}` }, signal })
   if (!response.ok) throw new Error('원본 이미지를 불러오지 못했습니다. 이미지 조회 권한과 입력 파일 상태를 확인하세요.')
   return response.blob()
 }

@@ -17,7 +17,8 @@ class AuthServiceTest {
         var service = new AuthService(
                 users,
                 new BCryptPasswordEncoder(),
-                new JwtTokenService("test-only-signing-key-not-for-real-use-32-bytes", Duration.ofMinutes(15)));
+                new JwtTokenService("test-only-signing-key-not-for-real-use-32-bytes", Duration.ofMinutes(15)),
+                org.mockito.Mockito.mock(com.imageaiplatform.auth.dao.RefreshTokenDao.class), Duration.ofDays(7));
 
         assertThatThrownBy(() -> service.login("member", "password"))
                 .isInstanceOf(BadCredentialsException.class)

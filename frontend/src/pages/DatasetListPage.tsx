@@ -1,3 +1,4 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { deleteDataset, fetchDatasets, type DatasetListItem } from '../api/datasets'
 import DatasetDetailModal from './DatasetDetailModal'
@@ -51,6 +52,7 @@ function DatasetContextMenu({ target, onClose, onDetail }: {
 }
 
 export default function DatasetListPage({ accessToken }: { accessToken: string }) {
+  const workspaceId = useWorkspaceId()
   const [datasets, setDatasets] = useState<DatasetListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -113,6 +115,7 @@ export default function DatasetListPage({ accessToken }: { accessToken: string }
   }, [selectedIds, datasets])
 
   useEffect(() => {
+    if (!workspaceId) return
     const controller = new AbortController()
     setDatasets(null)
     setError(null)
@@ -121,12 +124,12 @@ export default function DatasetListPage({ accessToken }: { accessToken: string }
     setDetailId(null)
     setContextTarget(null)
     fetchDatasets(accessToken, controller.signal).then(result => {
-      if (!controller.signal.aborted) setDatasets(result)
+      if (!controller.signal.aborted) setDatasets(result.filter(item => item.workspaceId === workspaceId))
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '목록을 불러오지 못했습니다.')
     })
     return () => controller.abort()
-  }, [accessToken, attempt])
+  }, [accessToken, workspaceId, attempt])
 
   async function handleDelete() {
     if (submitting.current || !datasets || selectedIds.length === 0) return
@@ -163,7 +166,7 @@ export default function DatasetListPage({ accessToken }: { accessToken: string }
       <h1 id="dataset-list-title">데이터셋 목록</h1>
       <a className="primary-action" href="/datasets/new">데이터셋 생성</a>
     </div>
-    <p className="intro">내가 가입 승인된 활성 워크스페이스의 데이터셋을 모아 보여줍니다.</p>
+    <p className="intro">선택한 워크스페이스의 데이터셋을 보여줍니다.</p>
     <div className="dataset-list-actions">
       <span aria-live="polite">{selectedIds.length}개 선택</span>
       <button className="danger-action" type="button" disabled={deleting || selectedIds.length === 0}
@@ -178,7 +181,7 @@ export default function DatasetListPage({ accessToken }: { accessToken: string }
     </div> : datasets === null ? <p role="status">데이터셋을 불러오고 있습니다.</p>
       : datasets.length === 0 ? <div className="dataset-list-state" role="status">
         <h2>조회할 데이터셋이 없습니다</h2>
-        <p>가입 승인된 워크스페이스에 데이터셋을 생성하면 이곳에서 확인할 수 있습니다.</p>
+        <p>선택한 워크스페이스에 데이터셋을 생성하면 이곳에서 확인할 수 있습니다.</p>
       </div> : <div className="dataset-table-scroll" role="region" aria-label="데이터셋 목록 표" tabIndex={0}>
         <table className="dataset-table">
           <caption>데이터셋 {datasets.length}개 · 최신 생성순 · 일시는 현지 시간 기준</caption>

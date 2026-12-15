@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 import type { ImageDatasetTarget } from './images'
 
 export type DatasetVersion = {
@@ -10,26 +11,27 @@ export type DatasetVersionEntry = {
   mediaType: string; sizeBytes: number; versionCount: number; sourceCreatedAt: string; sourceCreatedBy: string
 }
 export type DatasetVersionDraft = {
-  draftId: string; datasetId: string; workingDatasetId: string; baseVersionId: string; name: string; changeNote: string | null
+  draftId: string; datasetId: string; workingDatasetId: string; baseVersionId: string | null; name: string; changeNote: string | null
   createdAt: string; updatedAt: string; createdBy: string; updatedBy: string
   imageCount: number; fileCount: number; creatorUserId: string | null; creatorUsername: string | null
-  baseVersionNumber: number
+  baseVersionNumber: number | null
 }
 async function request(path: string, token: string, signal?: AbortSignal, changeNote?: string): Promise<Response> {
   const creating = changeNote !== undefined
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await authFetch(path, {
       method: creating ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(creating ? { 'Content-Type': 'application/json' } : {}) },
       body: creating ? JSON.stringify({ changeNote }) : undefined, signal,
     })
   } catch (reason) {
     if (signal?.aborted) throw reason
-    throw new Error(creating ? '생성 결과를 확인할 수 없습니다. 새 버전을 다시 만들기 전에 목록을 새로고침해 확인해 주세요.' : '서버에 연결할 수 없습니다. 다시 시도해 주세요.')
+    throw new Error(creating ? '생성 결과를 확인할 수 없습니다. 편집본을 다시 만들기 전에 목록을 새로고침해 확인해 주세요.' : '서버에 연결할 수 없습니다. 다시 시도해 주세요.')
   }
   if (response.status === 400) throw new Error('변경 설명은 2,000자 이내로 입력해 주세요.')
   if (response.status === 401) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.')
   if (response.status === 403) throw new Error(creating ? '버전 생성 권한이 없거나 이 데이터셋의 관리자가 아닙니다. 활성 워크스페이스 멤버십도 확인해 주세요.' : '버전 조회 권한이 없거나 활성 워크스페이스 멤버가 아닙니다.')
+  if (response.status === 409 && creating) throw new Error('이미 버전이나 편집본이 있습니다. 목록을 새로고침해 주세요.')
   if (response.status === 404) throw new Error('이 버전 또는 버전에 포함된 파일을 찾을 수 없습니다.')
   if (!response.ok) throw new Error(creating ? '생성 결과를 확인할 수 없습니다. 목록을 새로고침해 확인해 주세요.' : '버전 정보를 불러오지 못했습니다. 다시 시도해 주세요.')
   return response
@@ -37,7 +39,7 @@ async function request(path: string, token: string, signal?: AbortSignal, change
 const base = (datasetId: string) => `/api/datasets/${encodeURIComponent(datasetId)}/versions`
 export async function deleteDatasetVersion(datasetId: string, id: string, draft: boolean, token: string, signal: AbortSignal): Promise<void> {
   const path = `${base(datasetId)}${draft ? '/drafts' : ''}/${encodeURIComponent(id)}`
-  const response = await fetch(path, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal })
+  const response = await authFetch(path, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal })
   if (response.status === 401) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.')
   if (response.status === 403) throw new Error('버전을 삭제할 권한이 없습니다.')
   if (response.status === 404) throw new Error('삭제 대상을 찾을 수 없습니다. 목록을 새로고침해 주세요.')
@@ -53,7 +55,7 @@ export async function fetchDatasetVersionDrafts(datasetId: string, token: string
   return (await request(`${base(datasetId)}/drafts`, token, signal)).json()
 }
 async function writeDraft<T>(path: string, method: 'POST' | 'PUT', body: object, token: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(path, {
+  const response = await authFetch(path, {
     method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal,
   })
@@ -71,8 +73,8 @@ export function publishDatasetVersionDraft(datasetId: string, draftId: string, c
   return writeDraft(`${base(datasetId)}/drafts/${encodeURIComponent(draftId)}/publish`, 'POST', { changeNote }, token, signal)
 }
 
-export async function createDatasetVersion(datasetId: string, changeNote: string, token: string, signal?: AbortSignal): Promise<DatasetVersion> {
-  return (await request(base(datasetId), token, signal, changeNote)).json()
+export async function startInitialDatasetDraft(datasetId: string, changeNote: string, token: string, signal?: AbortSignal): Promise<DatasetVersionDraft> {
+  return (await request(base(datasetId) + '/drafts', token, signal, changeNote)).json()
 }
 export async function fetchVersionEntries(datasetId: string, versionId: string, token: string, signal?: AbortSignal): Promise<DatasetVersionEntry[]> {
   return (await request(`${base(datasetId)}/${encodeURIComponent(versionId)}/entries`, token, signal)).json()

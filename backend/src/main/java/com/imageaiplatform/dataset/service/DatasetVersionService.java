@@ -98,6 +98,27 @@ public class DatasetVersionService {
         accessible(datasetId);
         return versions.listDrafts(datasetId);
     }
+    @PreAuthorize("@authorizationService.hasPermission('dataset:version:create') and @datasetService.canManage(#datasetId)")
+    @Transactional("appTransactionManager")
+    public DatasetVersionDraft startInitialDraft(String datasetId, String changeNote) {
+        lockDataset(datasetId);
+        if (!versions.list(datasetId).isEmpty() || !versions.listDrafts(datasetId).isEmpty()) {
+            throw new DatasetVersionConflictException("A version or draft already exists.");
+        }
+        var draft = insertDraft(datasetId, null, null, normalizeNote(changeNote));
+        return requireDraft(datasetId, draft.draftId());
+    }
+    private DatasetVersionDraft insertDraft(String datasetId, DatasetVersion base, String name, String changeNote) {
+        var id = UUID.randomUUID().toString();
+        var now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        String fallback = base == null ? "최초 편집본" : "v" + base.versionNumber() + " 편집본 · " + id.substring(0, 8);
+        var draft = new DatasetVersionDraft(id, datasetId, id, base == null ? null : base.versionId(),
+                draftName(name, fallback), changeNote, now, now, actor(), actor(), 0L, 0L, null, null,
+                base == null ? null : base.versionNumber());
+        versions.insertWorkingDataset(draft, base);
+        versions.insertDraft(draft);
+        return draft;
+    }
     @PreAuthorize("@authorizationService.hasPermission('dataset:version:restore') and @authorizationService.hasPermission('dataset:version:read') and @datasetService.canManage(#datasetId)")
     @Transactional("appTransactionManager")
     public DatasetVersionDraft startDraft(String datasetId, String versionId, String name) {
@@ -105,18 +126,13 @@ public class DatasetVersionService {
         var base = find(datasetId, versionId);
         var entries = versions.entries(versionId);
         validateSourceFiles(versionId, entries);
-        var id = UUID.randomUUID().toString();
-        var now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
-        var draft = new DatasetVersionDraft(id, datasetId, id, versionId, draftName(name, "v" + base.versionNumber() + " 편집본 · " + id.substring(0, 8)),
-                null, now, now, actor(), actor(), null, null, null, null, base.versionNumber());
-        versions.insertWorkingDataset(draft, base);
-        versions.insertDraft(draft);
+        var draft = insertDraft(datasetId, base, name, null);
         for (var entry : entries) {
             String entryId = UUID.randomUUID().toString();
             if (entry.kind().equals("images")) versions.copyDraftImage(draft, entry, entryId);
             else versions.copyDraftFile(draft, entry, entryId);
         }
-        return requireDraft(datasetId, id);
+        return requireDraft(datasetId, draft.draftId());
     }
     @PreAuthorize("@authorizationService.hasPermission('dataset:version:create') and @datasetService.canManage(#datasetId)")
     @Transactional("appTransactionManager")
@@ -129,14 +145,14 @@ public class DatasetVersionService {
     public DatasetVersion publishDraft(String datasetId, String draftId, String changeNote) {
         lockDataset(datasetId);
         var draft = requireDraft(datasetId, draftId);
-        var base = versions.findDraftBase(datasetId, draft.baseVersionId());
+        var base = draft.baseVersionId() == null ? null : versions.findDraftBase(datasetId, draft.baseVersionId());
         boolean legacy = datasetId.equals(draft.workingDatasetId());
         if (!legacy && versions.lockWorkingDataset(draft.workingDatasetId()) == null) {
             throw new NoSuchElementException("Working dataset is unavailable.");
         }
         var dataset = accessible(datasetId);
-        var version = snapshot(datasetId, draft.workingDatasetId(), legacy ? dataset.name() : base.name(),
-                legacy ? dataset.description() : base.description(), changeNote);
+        var version = snapshot(datasetId, draft.workingDatasetId(), legacy || base == null ? dataset.name() : base.name(),
+                legacy || base == null ? dataset.description() : base.description(), changeNote);
         versions.deleteDraft(draft.draftId());
         return version;
     }

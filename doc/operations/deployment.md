@@ -1,5 +1,15 @@
 # 배포 및 서버 설정 운영
 
+## 최초 데이터셋 편집본 — 2026-12-15
+
+[app V42](database-migration.md#최초-데이터셋-편집본-v42--2026-12-15)를 적용하고 서버와 프런트를 함께 배포합니다. 이전 서버는 기준 버전 없는 편집본을 조회하지 못합니다.
+
+## 7일 고정 로그인 세션 — 2026-12-15
+
+app DB의 V40 다음에 V41__create_auth_refresh_token.sql을 적용하고 프런트와 서버를 함께 배포합니다. 별도 seed는 없습니다. 기존 로그인은 액세스 토큰 만료 후 다시 로그인해야 자동 갱신됩니다.
+
+application.yaml의 app.auth.refresh-token-ttl은 P7D, app.auth.jwt.access-token-ttl은 PT15M입니다. app.auth.secure-cookie 기본값은 true이며 local만 HTTP 개발용으로 false입니다. 운영에서는 HTTPS의 동일 출처로 /api를 프록시하고 Cookie·Set-Cookie·X-Session-Id를 전달합니다. [인증 계약](../api/api.md#인증)을 따릅니다.
+
 ## 로컬 백엔드 재실행 확인 — 2026-11-13
 
 사용자 후속 지시에 따라 백엔드 서버 소스코드를 수정한 경우에만 구현 완료 후 8080 바인딩 프로세스를 확인·종료하고 기존 bin/start-local-backend.ps1을 숨김 창으로 재실행합니다. 프런트엔드·문서만 수정한 경우에는 재시작하지 않습니다. 포트·Java 경로는 bin/local.settings.ps1을 사용합니다. 시작 후 GET http://127.0.0.1:8080/api/health의 정상 응답을 확인하고 재시작 완료를 알립니다.

@@ -1,5 +1,5 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useRef, useState, type PointerEvent, type SubmitEvent } from 'react'
-import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 import { inferenceRequest, inferenceReady, type InferenceItem, type InferenceStage, type InputRef } from '../api/modelInference'
 import { isActiveTraining } from '../api/modelTraining'
 import { statusName } from './ModelTrainingPage'
@@ -42,8 +42,7 @@ function RunTable({ rows, workspaceId, focusId }: { rows: InferenceItem[]; works
 export default function ModelInferencePage({ accessToken }: { accessToken: string }) {
   const initial = new URLSearchParams(window.location.search)
   const [tab, setTab] = useState<'history' | 'new'>(initial.get('tab') === 'new' ? 'new' : 'history')
-  const [workspaceId, setWorkspaceId] = useState(initial.get('workspaceId') ?? '')
-  const [spaces, setSpaces] = useState<Workspace[]>([])
+  const workspaceId = useWorkspaceId()
   const [stages, setStages] = useState<InferenceStage[]>([])
   const [stageId, setStageId] = useState('')
   const [inputs, setInputs] = useState<Record<string, InputRef>>({})
@@ -57,19 +56,11 @@ export default function ModelInferencePage({ accessToken }: { accessToken: strin
   const submitting = useRef(false)
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([])
   const selectedStage = stages.find(stage => stage.stageVersionId === stageId)
-  function location(nextTab: 'history' | 'new', space = workspaceId, focus = focusId) {
-    const query = new URLSearchParams({ tab: nextTab }); if (space) query.set('workspaceId', space); if (focus && nextTab === 'history') query.set('focus', focus)
+  function location(nextTab: 'history' | 'new', focus = focusId) {
+    const query = new URLSearchParams({ tab: nextTab }); if (workspaceId) query.set('workspaceId', workspaceId); if (focus && nextTab === 'history') query.set('focus', focus)
     window.history.replaceState(null, '', '/model-inference?' + query.toString())
   }
   function changeTab(next: 'history' | 'new') { setTab(next); setError(''); location(next) }
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchWorkspaces(accessToken, controller.signal).then(workspaces => {
-      if (controller.signal.aborted) return
-      setSpaces(workspaces); setWorkspaceId(current => workspaces.some(space => space.workspaceId === current) ? current : workspaces[0]?.workspaceId ?? '')
-    }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '워크스페이스 조회 실패') })
-    return () => controller.abort()
-  }, [accessToken])
   useEffect(() => {
     if (!workspaceId || tab !== 'new') return
     const controller = new AbortController(); setStages([]); setStageId(''); setInputs({}); setLoading(true)
@@ -95,15 +86,12 @@ export default function ModelInferencePage({ accessToken }: { accessToken: strin
     submitting.current = true; setPending(true); setError('')
     try {
       const item = await inferenceRequest<InferenceItem>(accessToken, '/runs', undefined, { workspaceId, name, stageVersionId: stageId, inputs })
-      setFocusId(item.run.runId); setTab('history'); location('history', workspaceId, item.run.runId); setAttempt(value => value + 1)
+      setFocusId(item.run.runId); setTab('history'); location('history', item.run.runId); setAttempt(value => value + 1)
     } catch (reason) { setError(reason instanceof Error ? reason.message : '추론 접수 실패') }
     finally { submitting.current = false; setPending(false) }
   }
   return <section className="model-training-page" aria-labelledby="model-inference-title">
-    <div className="model-training-heading"><div><p className="page-location">모델 / 모델 추론</p><h1 id="model-inference-title">모델 추론</h1></div>
-      <label>워크스페이스 <select aria-label="워크스페이스" value={workspaceId} disabled={pending} onChange={event => {
-        setWorkspaceId(event.target.value); setStageId(''); setInputs({}); setError(''); setFocusId(null); location(tab, event.target.value, null)
-      }}>{!spaces.length && <option value="">사용 가능한 워크스페이스 없음</option>}{spaces.map(space => <option key={space.workspaceId} value={space.workspaceId}>{space.name}</option>)}</select></label></div>
+    <div className="model-training-heading"><div><p className="page-location">모델 / 모델 추론</p><h1 id="model-inference-title">모델 추론</h1></div></div>
     <div role="tablist" aria-label="모델 추론" className="model-training-tabs">{(['history', 'new'] as const).map((value, index) => <button key={value} type="button" ref={node => { tabButtons.current[index] = node }} role="tab" id={`inference-tab-${value}`} aria-controls={`inference-panel-${value}`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} disabled={pending}
       onClick={() => changeTab(value)} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index; changeTab(next === 0 ? 'history' : 'new'); tabButtons.current[next]?.focus() } }}>{value === 'history' ? '추론 이력' : '새 추론'}</button>)}</div>
     {error && <p role="alert">{error}</p>}

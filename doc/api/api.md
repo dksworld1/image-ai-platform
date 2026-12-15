@@ -45,16 +45,26 @@ API 프로세스가 요청을 처리할 수 있는지 확인합니다.
 ```json
 {
   "accessToken": "<JWT>", "tokenType": "Bearer", "expiresIn": 900,
+  "sessionId": "db78db79-bc25-4454-a94e-69115cc1957f", "refreshExpiresAt": 1797897600000,
   "userKey": "7c148350-7fe1-43b4-b78e-40ce34cbaf49",
   "userId": "hong01", "username": "홍길동"
 }
 ```
 
-존재하지 않거나 비활성화된 계정, 잘못된 비밀번호는 동일한 `401 Unauthorized` 응답을 반환합니다. 보호된 API에는 `Authorization: Bearer <JWT>` 헤더를 전달합니다. 토큰은 기본 15분 후 만료되며 refresh token은 발급하지 않습니다. 계정 생성·비밀번호 변경 API는 제공하지 않습니다.
+존재하지 않거나 비활성화된 계정, 잘못된 비밀번호는 동일한 `401 Unauthorized` 응답을 반환합니다. 보호된 API에는 `Authorization: Bearer <JWT>` 헤더를 전달합니다. 액세스 토큰은 최대 15분 동안 유효합니다. 계정 생성·비밀번호 변경 API는 제공하지 않습니다.
 
 userId는 필수·최대 100자의 로그인 아이디이며 실명 username으로 로그인하지 않습니다. username은 실명 미상일 때 null입니다. JWT sub와 서버 인증 주체는 userKey이며 로그인 아이디·실명을 내부 키로 다시 해석하지 않습니다. 기존 username 로그인 요청은 userId 누락으로 400이며 프런트·백엔드를 함께 전환합니다. [ADR-031](../decisions/ADR-031-user-identity-fields.md)을 따릅니다.
 
 `local`과 `test` 프로파일은 각 YAML의 비운영 전용 JWT 서명 키를 사용합니다. `dev`와 `prod`는 외부 YAML의 `app.auth.jwt.secret`로 UTF-8 기준 32바이트 이상의 키를 주입해야 합니다. 테이블 정의는 [인증 테이블 정의서](../db-schema/tables/auth/auth-user.md)에 있습니다.
+
+### 리프레시 토큰 갱신과 로그아웃
+
+로그인과 갱신 성공 시 응답에 세션 UUID인 sessionId와 최초 로그인 7일 후의 고정 만료 시각 refreshExpiresAt(Unix 밀리초)을 반환합니다. 리프레시 토큰 원문은 refresh_<sessionId> 쿠키로만 전달합니다. 경로는 /api/auth이며 HttpOnly, SameSite=Strict, local 외 Secure를 사용합니다.
+
+두 요청 모두 본문과 Bearer 없이 X-Session-Id 헤더에 sessionId를 담고 해당 쿠키를 전송합니다. 헤더 누락·형식 오류는 400입니다.
+
+- POST /api/auth/refresh 성공 시 200과 로그인과 같은 응답을 반환하고 쿠키를 교체합니다. 기존 토큰 재사용·누락·만료·비활성 계정은 401입니다. expiresIn은 남은 세션 시간 이내로 제한됩니다.
+- POST /api/auth/logout은 일치하는 세션을 삭제하고 쿠키를 만료시킨 뒤 204를 반환합니다. 기존 액세스 토큰은 자체 만료까지 유효합니다.
 
 ## API 접근 정책
 
@@ -417,9 +427,12 @@ PUT은 `{labels, images}`로 같은 버전의 전체 편집 결과를 덮어쓰�
 
 | 메서드·경로 | 기능 권한 | 동작 |
 |---|---|---|
+| POST /api/datasets/{datasetId}/versions/drafts | 버전 생성 및 데이터셋 관리 | 빈 최초 편집본 생성 201. 본문 `{changeNote}`에서 설명은 선택이며 최대 2,000자 |
 | POST /api/datasets/{datasetId}/versions/{versionId}/drafts | 버전 복원·조회 및 데이터셋 관리 | 독립 편집본 생성 201. 선택 `name` 최대 200자 |
 | PUT /api/datasets/{datasetId}/versions/drafts/{draftId} | 버전 생성 및 데이터셋 관리 | `name`, `changeNote` 저장 200 |
 | POST /api/datasets/{datasetId}/versions/drafts/{draftId}/publish | 버전 생성 및 데이터셋 관리 | 해당 편집본의 영구 스냅샷 생성 201 |
+
+최초 편집본의 `baseVersionId`와 `baseVersionNumber`는 null입니다. 표시할 영구 버전이나 편집본이 이미 있으면 409입니다. 최초 생성과 중간 저장은 영구 버전을 생성하지 않습니다. 확정 시 원본 데이터셋의 이름·설명과 편집본의 파일 구성을 사용합니다.
 
 편집 중 파일은 `workingDatasetId`와 기존 이미지·파일 API를 사용합니다. 아래 단일 편집본 계약은 기존 호출용입니다.
 

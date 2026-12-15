@@ -20,7 +20,10 @@ public class MyBatisDatasetVersionDao implements DatasetVersionDao {
     @Override public DatasetVersionDraft findDraft(String datasetId, String draftId) { return session.selectOne("datasetVersion.findDraft", Map.of("datasetId", datasetId, "draftId", draftId)); }
     @Override public List<DatasetVersionDraft> listDrafts(String datasetId) { return session.selectList("datasetVersion.listDrafts", datasetId); }
     @Override public String lockWorkingDataset(String datasetId) { return session.selectOne("datasetVersion.lockWorkingDataset", datasetId); }
-    @Override public void insertWorkingDataset(DatasetVersionDraft draft, DatasetVersion base) { session.insert("datasetVersion.insertWorkingDataset", Map.of("draft", draft, "base", base)); }
+    @Override public void insertWorkingDataset(DatasetVersionDraft draft, DatasetVersion base) {
+        session.insert("datasetVersion.insertWorkingDataset",
+                base == null ? Map.of("draft", draft) : Map.of("draft", draft, "base", base));
+    }
     @Override public void copyDraftImage(DatasetVersionDraft draft, DatasetVersionEntry entry, String id) { session.insert("datasetVersion.copyDraftImage", Map.of("draft", draft, "entry", entry, "id", id)); }
     @Override public void copyDraftFile(DatasetVersionDraft draft, DatasetVersionEntry entry, String id) { session.insert("datasetVersion.copyDraftFile", Map.of("draft", draft, "entry", entry, "id", id)); }
     @Override public void insertDraft(DatasetVersionDraft draft) { session.insert("datasetVersion.insertDraft", draft); }

@@ -1,9 +1,8 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, Handle, Position, addEdge, applyNodeChanges, applyEdgeChanges, useReactFlow } from '@xyflow/react'
 import type { Node, Edge, NodeProps, Connection, NodeChange, EdgeChange } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { fetchWorkspaces } from '../api/workspaces'
-import type { Workspace } from '../api/workspaces'
 import { pipelineRequest } from '../api/pipelines'
 import type { Definition, Detail, Stage, Pipeline } from '../api/pipelines'
 
@@ -29,8 +28,7 @@ export default function PipelineEditorPage({ accessToken, sample = false }: { ac
 }
 function PipelineEditor({ accessToken, sample }: { accessToken: string; sample: boolean }) {
   const flow = useReactFlow<CanvasNode>()
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [workspaceId, setWorkspaceId] = useState('')
+  const workspaceId = useWorkspaceId()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [stages, setStages] = useState<Stage[]>([])
   const [detail, setDetail] = useState<Detail | null>(null)
@@ -54,11 +52,6 @@ function PipelineEditor({ accessToken, sample }: { accessToken: string; sample: 
   const pending = dirty || propertiesDirty
   const canLeave = () => !pending || window.confirm('저장하지 않은 변경을 버리고 이동할까요?')
 
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchWorkspaces(accessToken, controller.signal).then(rows => { setWorkspaces(rows); setWorkspaceId(rows[0]?.workspaceId ?? '') }).catch(e => { if (!controller.signal.aborted) setError(String(e.message)) })
-    return () => controller.abort()
-  }, [accessToken])
   useEffect(() => {
     if (!workspaceId) return
     const controller = new AbortController(); generation.current++
@@ -182,7 +175,6 @@ function PipelineEditor({ accessToken, sample }: { accessToken: string; sample: 
   return <section className="stage-editor-page">
     <header className="stage-page-heading"><div><h1>파이프라인 편집</h1><p>스테이지를 배치하고 포트를 연결해 처리 흐름을 구성합니다.</p></div><span>{detail ? `v${detail.version.versionNo} · ${detail.version.status === 'DRAFT' ? '작성본' : '공개'}${pending ? ' · 저장하지 않은 변경' : ''}` : '파이프라인을 생성하거나 선택해 주세요.'}</span></header>
     <div className="stage-toolbar">
-      <label>워크스페이스 <select aria-label="워크스페이스" disabled={busy} value={workspaceId} onChange={e => { if (canLeave()) { setWorkspaceId(e.target.value); window.history.replaceState(null, '', '/pipelines') } }}>{workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId}>{w.name}</option>)}</select></label>
       <label>파이프라인 <select aria-label="파이프라인" value={detail?.pipeline.pipelineId ?? ''} disabled={busy} onChange={e => { if (e.target.value) void open(e.target.value) }}><option value="">선택</option>{pipelines.map(s => <option key={s.pipelineId} value={s.pipelineId}>{s.name}</option>)}</select></label>
       {detail && <><label>버전 <select aria-label="버전" disabled={busy} value={detail.version.pipelineVersionId} onChange={e => void open(detail.pipeline.pipelineId, e.target.value)}>{detail.versions.map(v => <option key={v.pipelineVersionId} value={v.pipelineVersionId}>v{v.versionNo} · {v.status === 'DRAFT' ? '작성본' : '공개'}</option>)}</select></label>
         <button disabled={busy} onClick={() => void open(detail.pipeline.pipelineId, detail.version.pipelineVersionId)}>다시 불러오기</button>

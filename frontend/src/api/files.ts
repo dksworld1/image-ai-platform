@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 export type DatasetFile = {
   fileId: string
   datasetId: string
@@ -20,7 +21,7 @@ export type DatasetFile = {
 export type FileDatasetTarget = { datasetId: string; name: string; workspaceId: string; workspaceName: string }
 
 export async function fetchFileDatasetTargets(accessToken: string, signal?: AbortSignal): Promise<FileDatasetTarget[]> {
-  const response = await fetch('/api/datasets/file-targets', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+  const response = await authFetch('/api/datasets/file-targets', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
   if (response.status === 401) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.')
   if (response.status === 403) throw new Error('데이터 파일을 조회할 권한이 없습니다.')
   if (!response.ok) throw new Error('데이터 파일 관리 대상 목록을 불러오지 못했습니다.')
@@ -40,7 +41,7 @@ export async function uploadFile(datasetId: string, file: File, accessToken: str
   body.append('description', description)
   let response: Response
   try {
-    response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/files${replaceExisting ? '?replaceExisting=true' : ''}`, {
+    response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}/files${replaceExisting ? '?replaceExisting=true' : ''}`, {
       method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body, signal,
     })
   } catch (reason) {
@@ -61,7 +62,7 @@ export type FileDescriptionChange = { fileId: string; description: string | null
 export async function saveFileDescriptions(datasetId: string, items: FileDescriptionChange[], accessToken: string, signal?: AbortSignal): Promise<DatasetFile[]> {
   let response: Response
   try {
-    response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/descriptions`, {
+    response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/descriptions`, {
       method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }), signal,
     })
@@ -78,7 +79,7 @@ export async function saveFileDescriptions(datasetId: string, items: FileDescrip
 }
 
 export async function fetchFiles(datasetId: string, accessToken: string, signal?: AbortSignal): Promise<DatasetFile[]> {
-  const response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/files`, {
+  const response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}/files`, {
     headers: { Authorization: `Bearer ${accessToken}` }, signal,
   })
   if (response.status === 401) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.')
@@ -90,7 +91,7 @@ export async function fetchFiles(datasetId: string, accessToken: string, signal?
 export async function deleteFile(datasetId: string, fileId: string, accessToken: string, signal?: AbortSignal): Promise<void> {
   let response: Response
   try {
-    response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/${encodeURIComponent(fileId)}`, {
+    response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/${encodeURIComponent(fileId)}`, {
       method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` }, signal,
     })
   } catch (reason) {
@@ -104,7 +105,7 @@ export async function deleteFile(datasetId: string, fileId: string, accessToken:
 }
 
 export async function fetchFileContent(datasetId: string, fileId: string, accessToken: string, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/${encodeURIComponent(fileId)}/content`, {
+  const response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}/files/${encodeURIComponent(fileId)}/content`, {
     headers: { Authorization: `Bearer ${accessToken}` }, signal,
   })
   if (response.status === 401) throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.')

@@ -1,6 +1,9 @@
+import { authFetch } from '../authSession'
 export type AuthToken = {
   accessToken: string
   tokenType: 'Bearer'
+  sessionId: string
+  refreshExpiresAt: number
   expiresIn: number
   userKey: string
   userId: string
@@ -8,7 +11,7 @@ export type AuthToken = {
 }
 
 export async function fetchDeveloperRole(accessToken: string, signal: AbortSignal): Promise<boolean> {
-  const response = await fetch('/api/auth/developer', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+  const response = await authFetch('/api/auth/developer', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
   if (!response.ok) throw new Error('개발자 역할을 확인하지 못했습니다.')
   const result: { developer: boolean } = await response.json()
   return result.developer === true

@@ -1,5 +1,9 @@
 # DB 마이그레이션 설정
 
+## 최초 데이터셋 편집본 V42 — 2026-12-15
+
+app V41 이후 V42__allow_initial_dataset_draft.sql로 dataset_version_draft.base_version_id의 NOT NULL 제약만 해제합니다. 별도 seed나 기존 버전 변경은 없습니다.
+
 ## 이미지 설명 V22 — 2026-11-13
 
 `db/migration/app/V22__add_image_descriptions.sql`은 dataset_image와 dataset_image_history에 nullable VARCHAR(2000) description을 추가합니다. 기존 행·이력의 설명은 NULL이며 기존 파일·시각·작업자·버전은 변경하지 않습니다. DDL만 있고 이관 DML·새 seed는 없습니다. 기존 app migration 위치에서 V21 이후 적용하며 repair는 필요하지 않습니다. 실제 사용자 DB 적용·서버 재시작은 하지 않았습니다. [설명 계약](../api/api.md#patch-apidatasetsdatasetidimagesdescriptions)을 사용하는 서버·프런트와 함께 배포합니다.

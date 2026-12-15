@@ -5,6 +5,7 @@
 | 테이블 | 상태 | 책임 |
 |---|---|---|
 | [auth_user](auth-user.md) | 구현됨 | 기존 로그인 계정 |
+| [auth_refresh_token](auth-refresh-token.md) | 구현됨 | 세션별 갱신 및 폐기 |
 | [auth_role](auth-role.md) | 구현됨 | 역할 정의 |
 | [auth_permission](auth-permission.md) | 구현됨 | 부여 가능한 권한 정의 |
 | [auth_user_role](auth-user-role.md) | 구현됨 | 사용자 역할 할당 |
@@ -14,6 +15,7 @@
 
 ```mermaid
 erDiagram
+    auth_user ||--o{ auth_refresh_token : owns
     auth_user ||--o{ auth_user_role : has
     auth_role ||--o{ auth_user_role : assigned
     auth_role ||--o{ auth_role_permission : has
@@ -27,7 +29,7 @@ erDiagram
 - 데이터소스는 `app`입니다. 역할·권한 코드를 자연 키로 사용하고, 연결 테이블은 복합 PK로 중복을 막습니다.
 - 코드는 대소문자를 구분해 정확히 비교합니다.
 - 사용자 키는 `user_key VARCHAR(100)`이며 연결·JWT·감사 기록의 내부 참조입니다. `user_id`는 고유 로그인 아이디, `username`은 중복 가능한 실명입니다. V7→V8→V9 이관과 [ADR-031](../../../decisions/ADR-031-user-identity-fields.md)을 따릅니다.
-- 부모 삭제·키 변경의 FK 동작은 `NO ACTION`이며 연쇄 삭제하지 않습니다. 연결 해제·삭제는 서비스 트랜잭션으로 처리합니다.
+- 역할·권한 관계에서 부모 삭제·키 변경의 FK 동작은 `NO ACTION`이며 연쇄 삭제하지 않습니다. 연결 해제·삭제는 서비스 트랜잭션으로 처리합니다.
 - 생성 순서는 기존 `auth_user` 확인 → `auth_role`·`auth_permission` → 두 연결 테이블입니다. 제거 순서는 역순입니다.
 - 스키마 정의와 기본 역할·권한 데이터 확정은 구분합니다. `ADMIN`·`MEMBER` 및 실제 부여 권한은 정책 질의 결과를 반영한 뒤 별도로 관리합니다.
 - 소유권·공유 범위, 권한 회수 동시성, 관리자 보호, 감사 이력은 이 네 테이블만으로 해결되지 않습니다. 관련 단계에서 별도로 설계합니다.

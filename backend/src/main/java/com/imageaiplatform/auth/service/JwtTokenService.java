@@ -30,15 +30,20 @@ public class JwtTokenService {
     }
 
     public AuthService.IssuedToken issue(String userKey) {
-        Instant now = Instant.now();
+        return issue(userKey, Instant.MAX);
+    }
+
+    public AuthService.IssuedToken issue(String userKey, Instant deadline) {
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(ttl);
+        if (expiresAt.isAfter(deadline)) expiresAt = deadline;
         String token = Jwts.builder()
                 .subject(userKey)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
-        return new AuthService.IssuedToken(token, ttl.toSeconds());
+        return new AuthService.IssuedToken(token, Duration.between(now, expiresAt).toSeconds());
     }
 
     public String parseSubject(String token) {

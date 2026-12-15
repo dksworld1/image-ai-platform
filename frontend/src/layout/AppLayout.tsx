@@ -1,13 +1,51 @@
-import type { ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 
-export default function AppLayout({ children, userId, username, onLogout, currentPath, developer }: {
+const WorkspaceContext = createContext('')
+export const useWorkspaceId = () => useContext(WorkspaceContext)
+
+export default function AppLayout({ children, accessToken, userKey, userId, username, onLogout, currentPath, developer }: {
   children: ReactNode
+  accessToken: string
+  userKey: string
   userId: string
   username: string | null
   onLogout: () => void
   currentPath: string
   developer: boolean
 }) {
+  const storageKey = 'image-ai-platform.workspace.' + userKey
+  const [spaces, setSpaces] = useState<Workspace[] | null>(null)
+  const [error, setError] = useState('')
+  const [workspaceId, setWorkspaceId] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchWorkspaces(accessToken, controller.signal).then(rows => {
+      if (controller.signal.aborted) return
+      const requested = new URLSearchParams(window.location.search).get('workspaceId')
+      const saved = sessionStorage.getItem(storageKey)
+      const active = rows.find(row => row.workspaceId === requested)
+        ?? rows.find(row => row.workspaceId === saved) ?? rows[0]
+      if (active) sessionStorage.setItem(storageKey, active.workspaceId)
+      setWorkspaceId(active?.workspaceId ?? '')
+      setSpaces(rows)
+    }).catch(reason => {
+      if (!controller.signal.aborted) setError(reason.message)
+    })
+    return () => controller.abort()
+  }, [accessToken, storageKey])
+
+  function changeWorkspace(id: string) {
+    const url = new URL(window.location.href)
+    url.pathname = currentPath.replace(/^(\/model-(?:training|inference))\/runs\/.*$/, '$1')
+    const tab = url.searchParams.get('tab')
+    url.search = ''
+    url.searchParams.set('workspaceId', id)
+    if (tab) url.searchParams.set('tab', tab)
+    window.location.replace(url)
+  }
+
   function datasetLink(path: string) {
     const id = typeof window === 'undefined' ? null : new URLSearchParams(window.location?.search ?? '').get('datasetId')
     return path + (id ? '?datasetId=' + encodeURIComponent(id) : '')
@@ -26,6 +64,13 @@ export default function AppLayout({ children, userId, username, onLogout, curren
         </div>
       </header>
       <nav className="app-navigation" aria-label="업무 메뉴">
+        <label className="workspace-select">
+          워크스페이스
+          <select aria-label="워크스페이스" value={workspaceId} disabled={!spaces?.length} onChange={event => changeWorkspace(event.target.value)}>
+            {!spaces?.length && <option value="">{error ? '조회 실패' : spaces ? '사용 가능한 공간 없음' : '불러오는 중…'}</option>}
+            {spaces?.map(space => <option key={space.workspaceId} value={space.workspaceId}>{space.name}</option>)}
+          </select>
+        </label>
         <a className="navigation-link" href="/" aria-current={currentPath === '/' ? 'page' : undefined}>시작 화면</a>
         <details className="navigation-group" open={currentPath === '/datasets' || currentPath.startsWith('/datasets/')}>
           <summary><h2 id="dataset-menu-title">데이터셋</h2></summary>
@@ -56,7 +101,12 @@ export default function AppLayout({ children, userId, username, onLogout, curren
         <a className="navigation-link" href="/pipelines" aria-current={currentPath === '/pipelines' ? 'page' : undefined}>파이프라인 편집</a>
         {developer && <a className="navigation-link" href="/developer" aria-current={currentPath === '/developer' ? 'page' : undefined}>개발자 도구</a>}
       </nav>
-      <main className="app-main">{children}</main>
+      <main className="app-main">
+        {error && <p role="alert">{error} <button onClick={() => window.location.reload()}>다시 불러오기</button></p>}
+        {spaces?.length === 0 && <p role="status">사용 가능한 워크스페이스가 없습니다.</p>}
+        {((!error && spaces?.length !== 0) || currentPath === '/' || currentPath === '/developer') &&
+          <WorkspaceContext.Provider value={workspaceId}>{children}</WorkspaceContext.Provider>}
+      </main>
     </div>
   )
 }

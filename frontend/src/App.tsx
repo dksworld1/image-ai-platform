@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { AuthToken } from './api/auth'
 import { fetchDeveloperRole } from './api/auth'
-import { clearAuthSession, loadAuthSession, saveAuthSession } from './authSession'
+import { clearAuthSession, loadAuthSession, revokeSession, saveAuthSession, sessionExpired } from './authSession'
 import AppLayout from './layout/AppLayout'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
@@ -33,7 +33,7 @@ export default function App() {
     return () => controller.abort()
   }, [token])
 
-  const logout = useCallback(() => {
+  const endSession = useCallback(() => {
     clearAuthSession()
     window.history.replaceState(null, '', '/')
     setToken(null)
@@ -41,9 +41,18 @@ export default function App() {
 
   useEffect(() => {
     if (token === null) return
-    const timeout = window.setTimeout(logout, Math.max(0, token.expiresAt - Date.now()))
-    return () => window.clearTimeout(timeout)
-  }, [token, logout])
+    window.addEventListener(sessionExpired, endSession)
+    const timeout = window.setTimeout(endSession, Math.max(0, (token.refreshExpiresAt ?? token.expiresAt) - Date.now()))
+    return () => {
+      window.removeEventListener(sessionExpired, endSession)
+      window.clearTimeout(timeout)
+    }
+  }, [token, endSession])
+
+  function logout() {
+    void revokeSession().catch(() => window.alert('서버에서 로그아웃을 확인하지 못했습니다. 이 탭의 로그인 정보는 삭제했습니다.'))
+    endSession()
+  }
 
   function handleLogin(result: AuthToken) {
     setToken(saveAuthSession(result))
@@ -68,7 +77,7 @@ export default function App() {
   }
 
   return (
-    <AppLayout userId={token.userId} username={token.username} onLogout={logout} currentPath={path} developer={developer}>
+    <AppLayout accessToken={token.accessToken} userKey={token.userKey} userId={token.userId} username={token.username} onLogout={logout} currentPath={path} developer={developer}>
       {(path === '/developer' || sampleRequested) && access === null ? <p role="status">개발자 역할을 확인하고 있습니다.</p>
         : path === '/developer' ? developer ? <DeveloperPage /> : <p role="alert">개발자 역할이 필요한 화면입니다.</p>
         : path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />

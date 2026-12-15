@@ -4,6 +4,10 @@
 
 ## 문서 분류
 
+- [최초 데이터셋 편집본](decisions/ADR-071-initial-dataset-draft.md)
+
+- [7일 고정 로그인 세션과 토큰 회전](decisions/ADR-070-fixed-refresh-session.md)
+
 - [화면 스토리보드](storyboards/README.md): 기능별 화면 구성 이미지, 사용자 흐름과 설계 상태
 - [이미지 관리 스토리보드](storyboards/image-management/README.md): 목록·일반/수정 업로드·원본 상세의 설계와 현재 구현 기록
 

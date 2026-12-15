@@ -191,6 +191,38 @@ class DatasetVersionTest {
         }
     }
 
+    @Test void editsInitialDraftBeforePublishingVersionOne() throws Exception {
+        var token = bearer("creator");
+        var path = "/api/datasets/empty/versions";
+        var draft = parse(mvc.perform(post(path + "/drafts").header("Authorization", token)
+                        .contentType("application/json").content("{\"changeNote\":\"준비\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.changeNote").value("준비"))
+                .andExpect(jsonPath("$.baseVersionId").isEmpty()).andExpect(jsonPath("$.baseVersionNumber").isEmpty())
+                .andReturn().getResponse().getContentAsString());
+        var id = draft.get("draftId").asText();
+        var working = draft.get("workingDatasetId").asText();
+        assertThat(working).isNotEqualTo("empty");
+        mvc.perform(post(path + "/drafts").header("Authorization", token).contentType("application/json").content("{}"))
+                .andExpect(status().isConflict());
+        mvc.perform(multipart("/api/datasets/{id}/images", working)
+                .file(new MockMultipartFile("file", "first.png", "image/png", png))
+                .header("Authorization", token)).andExpect(status().isCreated());
+        mvc.perform(multipart("/api/datasets/{id}/files", working)
+                .file(new MockMultipartFile("file", "data.csv", "application/octet-stream", new byte[]{1}))
+                .header("Authorization", token)).andExpect(status().isCreated());
+        mvc.perform(put(path + "/drafts/" + id).header("Authorization", token)
+                .contentType("application/json").content("{\"name\":\"작업 중\"}")).andExpect(status().isOk());
+        mvc.perform(get(path + "/drafts").header("Authorization", token))
+                .andExpect(jsonPath("$[0].name").value("작업 중")).andExpect(jsonPath("$[0].imageCount").value(1))
+                .andExpect(jsonPath("$[0].fileCount").value(1));
+        mvc.perform(get(path).header("Authorization", token)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(path + "/drafts/" + id + "/publish").header("Authorization", token)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.versionNumber").value(1))
+                .andExpect(jsonPath("$.imageCount").value(1)).andExpect(jsonPath("$.fileCount").value(1));
+        mvc.perform(get(path + "/drafts").header("Authorization", token)).andExpect(jsonPath("$.length()").value(0));
+    }
+
     @Test void keepsNamedDraftsIndependentAndPublishesOnlyTheSelectedDraft() throws Exception {
         var token = bearer("creator");
         var parent = upload("files", "a.csv", new byte[]{1}, false, "base").get("fileId").asText();

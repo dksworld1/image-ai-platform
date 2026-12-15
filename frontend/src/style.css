@@ -35,6 +35,8 @@ h1 { margin: 18px 0 12px; font-size: clamp(28px, 5vw, 40px); letter-spacing: -.0
 a:hover { color: #b9c5ff; }
 a:focus-visible { outline: 2px solid #91a6ff; outline-offset: 4px; }
 .app-main { min-width: 0; padding: 24px; overflow-wrap: anywhere; }
+.workspace-select { display: grid; gap: 6px; margin-bottom: 16px; color: #aab2c2; font-size: 13px; }
+.workspace-select select { width: 100%; min-width: 0; padding: 9px; border: 1px solid #65718b; border-radius: 8px; background: #10131a; color: #eef1f7; font-size: 14px; }
 .app-navigation { min-width: 0; padding: 24px 16px; border-right: 1px solid #2b3241; background: #141923; }
 .navigation-link { display: block; padding: 12px; border-radius: 8px; color: #c9d0df; text-decoration: none; }
 .navigation-link[aria-current="page"] { background: #283555; color: #dce3ff; font-weight: 700; }
@@ -81,6 +83,7 @@ a:focus-visible { outline: 2px solid #91a6ff; outline-offset: 4px; }
 @media (width < 1024px) {
   .app-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
   .app-layout.dataset-list-layout { grid-template-rows: auto auto minmax(0, 1fr); }
+  .workspace-select { flex-basis: 100%; min-width: 0; margin-bottom: 0; }
   .app-navigation { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 12px 16px; border-right: 0; border-bottom: 1px solid #2b3241; }
   .navigation-group { margin-top: 0; }
   .navigation-group h2 { margin-top: 0; }
@@ -195,14 +198,6 @@ a:focus-visible { outline: 2px solid #91a6ff; outline-offset: 4px; }
   .dataset-detail-fields dd { margin-bottom: 8px; }
 }
 .field-label { margin: 0; font-weight: 700; }
-.workspace-select { border: 1px solid #65718b; border-radius: 8px; background: #10131a; }
-.workspace-select summary { padding: 12px; cursor: pointer; }
-.workspace-select summary:focus-visible { outline: 2px solid #b9c5ff; outline-offset: 3px; }
-.workspace-options { max-height: 280px; overflow-y: auto; border-top: 1px solid #65718b; padding: 8px; }
-.workspace-options label { display: flex; align-items: flex-start; gap: 12px; padding: 10px; cursor: pointer; }
-.workspace-options input { width: auto; margin-top: 5px; flex-shrink: 0; accent-color: #91a6ff; }
-.workspace-options small { display: block; color: #aab2c2; font-weight: 400; font-size: 12px; margin-top: 4px; }
-.workspace-refresh { margin-top: 12px; font-size: 13px; padding: 8px 12px; cursor: pointer; }
 
 .dataset-version-panel { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; gap: 12px; }
 .dataset-version-panel > * { flex-shrink: 0; }

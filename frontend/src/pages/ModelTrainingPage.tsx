@@ -1,5 +1,5 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useRef, useState, type PointerEvent, type SubmitEvent } from 'react'
-import { fetchWorkspaces, type Workspace } from '../api/workspaces'
 import { fetchVersionTargets, fetchDatasetVersions, type DatasetVersion } from '../api/datasetVersions'
 import type { ImageDatasetTarget } from '../api/images'
 import { fetchLabelVersions, fetchLabelSnapshot, type LabelVersion, type LabelSnapshot } from '../api/datasetLabels'
@@ -45,8 +45,7 @@ function RunTable({ rows, workspaceId, focusId }: { rows: TrainingItem[]; worksp
 export default function ModelTrainingPage({ accessToken }: { accessToken: string }) {
   const initial = new URLSearchParams(window.location.search)
   const [tab, setTab] = useState<'history' | 'new'>(initial.get('tab') === 'new' ? 'new' : 'history')
-  const [workspaceId, setWorkspaceId] = useState(initial.get('workspaceId') ?? '')
-  const [spaces, setSpaces] = useState<Workspace[]>([])
+  const workspaceId = useWorkspaceId()
   const [targets, setTargets] = useState<ImageDatasetTarget[]>([])
   const [stages, setStages] = useState<TrainingStage[]>([])
   const [history, setHistory] = useState<{ workspaceId: string; rows: TrainingItem[] } | null>(null)
@@ -65,20 +64,12 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([])
-  function location(nextTab: 'history' | 'new', space = workspaceId, focus = focusId) {
-    const query = new URLSearchParams({ tab: nextTab }); if (space) query.set('workspaceId', space); if (focus && nextTab === 'history') query.set('focus', focus)
+  function location(nextTab: 'history' | 'new', focus = focusId) {
+    const query = new URLSearchParams({ tab: nextTab }); if (workspaceId) query.set('workspaceId', workspaceId); if (focus && nextTab === 'history') query.set('focus', focus)
     window.history.replaceState(null, '', '/model-training?' + query.toString())
   }
   function changeTab(next: 'history' | 'new') { setTab(next); setError(''); location(next) }
   function resetDataset() { setDatasetId(''); setVersions([]); setVersionId(''); setLabelVersions([]); setLabelId(''); setSnapshot(null) }
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchWorkspaces(accessToken, controller.signal).then(workspaces => {
-      if (controller.signal.aborted) return
-      setSpaces(workspaces); setWorkspaceId(current => workspaces.some(space => space.workspaceId === current) ? current : workspaces[0]?.workspaceId ?? '')
-    }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '워크스페이스 조회 실패') })
-    return () => controller.abort()
-  }, [accessToken])
   useEffect(() => {
     if (!workspaceId || tab !== 'new') return
     const controller = new AbortController(); setStages([]); setStageId('')
@@ -126,15 +117,12 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
     submitting.current = true; setPending(true); setError('')
     try {
       const item = await trainingRequest<TrainingItem>(accessToken, '/runs', undefined, { workspaceId, name, datasetId, datasetVersionId: versionId, labelVersionId: labelId, stageVersionId: stageId })
-      setFocusId(item.run.runId); setTab('history'); location('history', workspaceId, item.run.runId); setAttempt(value => value + 1)
+      setFocusId(item.run.runId); setTab('history'); location('history', item.run.runId); setAttempt(value => value + 1)
     } catch (reason) { setError(reason instanceof Error ? reason.message : '학습 접수 실패') }
     finally { submitting.current = false; setPending(false) }
   }
   return <section className="model-training-page" aria-labelledby="model-training-title">
-    <div className="model-training-heading"><div><p className="page-location">모델 / 모델 학습</p><h1 id="model-training-title">모델 학습</h1></div>
-      <label>워크스페이스 <select aria-label="워크스페이스" value={workspaceId} disabled={pending} onChange={event => { setWorkspaceId(event.target.value); resetDataset(); setError(''); setFocusId(null); location(tab, event.target.value, null) }}>
-        {!spaces.length && <option value="">사용 가능한 워크스페이스 없음</option>}{spaces.map(space => <option key={space.workspaceId} value={space.workspaceId}>{space.name}</option>)}
-      </select></label></div>
+    <div className="model-training-heading"><div><p className="page-location">모델 / 모델 학습</p><h1 id="model-training-title">모델 학습</h1></div></div>
     <div role="tablist" aria-label="모델 학습" className="model-training-tabs">{(['history', 'new'] as const).map((value, index) => <button key={value} type="button" ref={node => { tabButtons.current[index] = node }} role="tab" id={`training-tab-${value}`} aria-controls={`training-panel-${value}`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} disabled={pending}
       onClick={() => changeTab(value)} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index; changeTab(next === 0 ? 'history' : 'new'); tabButtons.current[next]?.focus() } }}>{value === 'history' ? '학습 이력' : '새 학습'}</button>)}</div>
     {error && <p role="alert">{error}</p>}

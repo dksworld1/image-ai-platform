@@ -1,3 +1,4 @@
+import { authFetch } from '../authSession'
 
 export type CreateDatasetRequest = { name: string; description: string | null; workspaceIds: string[] }
 
@@ -24,7 +25,7 @@ export type DatasetListItem = Pick<Dataset, 'datasetId' | 'name' | 'description'
 export async function fetchDatasets(accessToken: string, signal?: AbortSignal): Promise<DatasetListItem[]> {
   let response: Response
   try {
-    response = await fetch('/api/datasets', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+    response = await authFetch('/api/datasets', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
   } catch (reason) {
     if (signal?.aborted) throw reason
     throw new Error('서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.')
@@ -38,7 +39,7 @@ export async function fetchDatasets(accessToken: string, signal?: AbortSignal): 
 export async function fetchDatasetDetail(datasetId: string, accessToken: string, signal?: AbortSignal): Promise<DatasetListItem> {
   let response: Response
   try {
-    response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}`, {
+    response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal,
     })
   } catch (reason) {
@@ -54,7 +55,7 @@ export async function fetchDatasetDetail(datasetId: string, accessToken: string,
 export async function deleteDataset(datasetId: string, accessToken: string): Promise<void> {
   let response: Response
   try {
-    response = await fetch(`/api/datasets/${encodeURIComponent(datasetId)}`, {
+    response = await authFetch(`/api/datasets/${encodeURIComponent(datasetId)}`, {
       method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
@@ -69,7 +70,7 @@ export async function deleteDataset(datasetId: string, accessToken: string): Pro
 export async function createDataset(request: CreateDatasetRequest, accessToken: string): Promise<Dataset[]> {
   let response: Response
   try {
-    response = await fetch('/api/datasets', {
+    response = await authFetch('/api/datasets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
       body: JSON.stringify(request),

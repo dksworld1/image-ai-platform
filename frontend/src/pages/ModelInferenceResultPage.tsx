@@ -1,3 +1,4 @@
+import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useState } from 'react'
 import { downloadInferenceFile, inferenceRequest, type InferenceDetail, type InferenceResults } from '../api/modelInference'
 import { isActiveTraining } from '../api/modelTraining'
@@ -5,6 +6,7 @@ import ImagePredictionResults from './ImagePredictionResults'
 import { statusName } from './ModelTrainingPage'
 
 export default function ModelInferenceResultPage({ accessToken }: { accessToken: string }) {
+  const workspaceId = useWorkspaceId()
   const runId = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).at(-1) ?? '')
   const [detail, setDetail] = useState<InferenceDetail | null>(null)
   const [tab, setTab] = useState<'results' | 'execution'>('results')
@@ -13,14 +15,16 @@ export default function ModelInferenceResultPage({ accessToken }: { accessToken:
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (!workspaceId) return
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined
     inferenceRequest<InferenceDetail>(accessToken, '/runs/' + encodeURIComponent(runId), controller.signal).then(result => {
       if (controller.signal.aborted) return
+      if (result.item.run.workspaceId !== workspaceId) throw new Error('현재 워크스페이스의 실행이 아닙니다.')
       setDetail(result)
       if (isActiveTraining(result.item.run.status)) timer = setTimeout(() => setAttempt(value => value + 1), 3000)
     }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '추론 결과 조회 실패') })
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [accessToken, runId, attempt])
+  }, [accessToken, runId, attempt, workspaceId])
   useEffect(() => {
     if (!detail || isActiveTraining(detail.item.run.status)) return
     const controller = new AbortController(); setResultError('')

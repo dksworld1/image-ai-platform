@@ -50,6 +50,8 @@ UNIQUE: (dataset_id, version_number). 생성 성공 즉시 확정하며 수정·
 
 ## dataset_version_draft
 
+V42부터 최초 편집본은 base_version_id가 NULL입니다. 기준 버전이 있는 편집본에는 기존 FK를 유지합니다. [ADR-071](../../../decisions/ADR-071-initial-dataset-draft.md)
+
 V28은 기존 공유 편집본의 적용 이력입니다. V29에서 `draft_id`를 PK로 사용하고 원본 `dataset_id`, 기준 `base_version_id`, 독립 `working_dataset_id`와 이름을 기록합니다. 작업용 데이터셋의 활성 이미지·데이터 파일이 해당 편집본의 구성입니다. 파일 저장 경로의 고유 범위는 데이터셋이며 서로 다른 편집본에서 같은 경로의 실체를 참조할 수 있습니다.
 
 V30 공통 seed는 기존 행을 새 테이블로 복사합니다. 이관 전 행은 `dataset_version_draft_legacy`에 보존합니다. V29 → V30 순서로 실행하려면 기본 app migration과 common seed 위치를 함께 사용합니다. 영구 확정은 선택한 편집본 행을 제거하며 스냅샷이 참조하는 파일 행은 유지합니다.

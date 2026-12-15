@@ -51,6 +51,58 @@ class UserIdentityTest {
     }
 
     @Test
+    void rotatesOnceWithoutExtendingDeadlineAndRevokesOnLogout() throws Exception {
+        var response = mvc.perform(post("/api/auth/token").contentType("application/json")
+                        .content("{\"userId\":\"alice-login\",\"password\":\"password\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andReturn().getResponse();
+        var first = response.getCookies()[0];
+        assertThat(first.isHttpOnly()).isTrue();
+        assertThat(first.getSecure()).isTrue();
+        assertThat(first.getMaxAge()).isBetween(604795, 604800);
+        String id = first.getName().substring("refresh_".length());
+        var deadline = jdbc.queryForObject("SELECT expires_at FROM auth_refresh_token WHERE session_id = ?",
+                java.time.OffsetDateTime.class, id);
+        assertThat(jdbc.queryForObject("SELECT token_hash FROM auth_refresh_token WHERE session_id = ?",
+                String.class, id)).isNotEqualTo(first.getValue());
+        var next = mvc.perform(post("/api/auth/refresh").header("X-Session-Id", id).cookie(first))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(id))
+                .andExpect(jsonPath("$.refreshExpiresAt").value(deadline.toInstant().toEpochMilli()))
+                .andReturn().getResponse().getCookie(first.getName());
+        assertThat(next.getValue()).isNotEqualTo(first.getValue());
+        mvc.perform(post("/api/auth/refresh").header("X-Session-Id", id).cookie(first))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/logout").header("X-Session-Id", id).cookie(next))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/auth/refresh").header("X-Session-Id", id).cookie(next))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void capsAccessTokenAtTheOriginalSessionDeadline() {
+        var login = auth.login("alice-login", "password");
+        var id = login.session().sessionId();
+        var deadline = java.time.OffsetDateTime.now().withNano(0).plusSeconds(60);
+        jdbc.update("UPDATE auth_refresh_token SET expires_at = ? WHERE session_id = ?", deadline, id);
+        var refreshed = auth.refresh(id, login.refreshToken());
+        assertThat(refreshed.session().expiresAt().toInstant()).isEqualTo(deadline.toInstant());
+        assertThat(refreshed.token().expiresIn()).isBetween(1L, 60L);
+    }
+
+    @Test
+    void rejectsExpiredAndDisabledSessions() {
+        var login = auth.login("alice-login", "password");
+        var id = login.session().sessionId();
+        jdbc.update("UPDATE auth_user SET enabled = FALSE WHERE user_key = 'internal-a'");
+        assertThatThrownBy(() -> auth.refresh(id, login.refreshToken())).isInstanceOf(BadCredentialsException.class);
+        jdbc.update("UPDATE auth_user SET enabled = TRUE WHERE user_key = 'internal-a'");
+        var second = auth.login("alice-login", "password");
+        jdbc.update("UPDATE auth_refresh_token SET expires_at = CURRENT_TIMESTAMP WHERE session_id = ?", second.session().sessionId());
+        assertThatThrownBy(() -> auth.refresh(second.session().sessionId(), second.refreshToken()))
+                .isInstanceOf(BadCredentialsException.class);
+    }
+
+    @Test
     void logsInOnlyByUserIdAndReturnsSeparateIdentityFields() throws Exception {
         mvc.perform(post("/api/auth/token").contentType("application/json")
                         .content("{\"userId\":\"alice-login\",\"password\":\"password\"}"))
