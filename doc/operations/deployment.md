@@ -520,3 +520,33 @@ python3 -m unittest discover -s backend/src/test/python -v
 샘플과 공통 실행기는 Python 3.10 이상을 기준으로 합니다. 이 환경의 Python 3.12/Pillow 12.3에서 실제 이미지 회전과 공통 실행기를 확인했습니다. Java 21 관련 테스트 17개와 Python unittest 4개가 통과했습니다. 이 Cloud 환경에서 Mockito 자동 연결이 불가해 Maven 실행에 `-DargLine=-javaagent:/workspace/.m2/repository/org/mockito/mockito-core/5.23.0/mockito-core-5.23.0.jar`를 지정했으며 프로젝트 빌드 설정은 변경하지 않았습니다.
 
 기존 local 앱 프로세스를 종료하고 bin/start-local-backend.sh로 8080 서버를 다시 기동했습니다. GET /api/health의 UP 응답과 관리자 카탈로그의 images → rotated 회전 샘플, 기존 복사 샘플의 제외를 실제 API로 확인했습니다. 운영 DB에는 적용하지 않았습니다.
+
+## 모델 학습 — 2026-12-14
+
+V39는 model_training_run을 추가하며 common R__13_model_training_permissions는 model:training:run/read를 등록합니다. local R__local_zz_model_training_permissions는 admin에 두 권한을 부여합니다. 운영 역할에는 기존 스테이지 실행/조회·정의 조회, 데이터셋 버전 조회, 아티팩트 read/create/update도 필요합니다.
+
+application.yaml의 app.training.max-concurrent-runs 기본값은 2입니다. 기존 app.stage-execution의 작업 경로·런타임·배포 매핑·프로세서 제한·로그 한도를 재사용합니다. 학습 스테이지는 외부 images/labels 입력과 model 출력을 갖는 같은 공간의 공개 버전이어야 합니다. 매개변수와 실제 학습 알고리즘은 그 스테이지가 정의합니다. 이 변경은 기본 학습 알고리즘·학습 스테이지를 자동 등록하지 않습니다.
+
+라벨 입력은 접수 시 아티팩트로 복사되므로 DB와 기존 아티팩트 루트를 함께 백업합니다. 기존 라벨 버전을 덮어써도 이미 접수된 파일은 보존합니다. 이미지 버전이 실행 전에 이용 불가해지면 해당 실행은 실패로 기록합니다. 큐·진행 작업은 현재 JVM에 있으며 재기동 시 자동 복구하지 않습니다. QUEUED/RUNNING 기록은 운영자가 결과·실제 작업 상태를 확인해야 합니다. 취소 API와 자동 재시도는 없습니다.
+
+2026-12-14 검증: Java 21 관련 테스트 21개, 프런트 테스트 3개와 npm build가 통과했습니다. 이전 브랜치의 잔여 target 리소스를 제거한 뒤 현재 소스로 다시 빌드했습니다. Maven/JDK는 /tmp에 준비했고 기존 bin/start-local-backend.sh를 사용했습니다.
+
+기존 로컬 DB의 브랜치별 migration 이력을 변경하지 않도록 /tmp/model-training-preview.yaml을 spring.config.additional-location으로 적용해 ./data/model-training-preview 아래 별도 app/audit/catalog/archive H2 DB와 파일 루트로 기동했습니다. V39와 권한 seed 적용을 확인했습니다. 프로젝트 시작 스크립트나 기존 DB 파일은 변경·삭제하지 않았습니다. 임시 Maven 래퍼가 spring-boot.run.jvmArguments로 추가 설정 위치만 전달합니다.
+
+Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차단·선택 초기화, 202 접수 후 이력 이동·성공 갱신·상세 다운로드·재조회를 확인했습니다. 검증용 Python은 입력 연결 검사만 수행하며 실제 모델 학습이나 성능 검증이 아닙니다. 모듈·공개 스테이지·데이터셋·실행은 별도 미리보기 저장소에만 만들고 제품 소스·seed에 테스트 카탈로그를 추가하지 않았습니다. 운영 DB에는 적용하지 않았습니다.
+
+## 모델 추론 실행
+
+- app V40으로 `model_inference_run`, `model_inference_input`을 생성한다. DDL은 migration, 권한 DML은 common `R__14_model_inference_permissions.sql`, local admin 연결은 `R__local_zz_model_inference_permissions.sql`로 분리한다. 운영 역할에 권한을 자동 연결하지 않는다.
+- `application.yaml`의 `app.inference.max-concurrent-runs: 2`가 추론 실행 풀의 동시 실행 개수다. 학습 실행 풀과 독립이며 스테이지 내부 프로세서 병렬도는 기존 설정을 사용한다.
+- 기존 DB 접속·외부 YAML·실행 환경 배포 설정을 그대로 사용한다. 선택할 추론 스테이지는 공개 상태여야 하고, 해당 플러그인과 런타임이 서버에 배포되어 있어야 한다. 학습 모델 등의 입력 아티팩트는 AVAILABLE이어야 한다.
+- 큐는 프로세스 메모리에 있으므로 중단 후 자동 복구·재시도는 없다. 실행 중 조회는 업무 상태를 표시하고 최종 로그·산출물은 엔진 완료 후 제공한다.
+
+2026-12-14 검증 기록:
+
+- Java 21에서 ModelInferenceTest 4개 통과: 사용자 정의 포트·필수/선택, 동일 입력 대기열, 이미지/파일 분리, 입력 FK 삭제 보호, 모델 아티팩트, 산출물 다운로드, 실패 로그, 권한·공간 격리.
+- 기존 ModelTrainingTest 4개·StageExecutionTest 10개도 통과했다. 추론 테스트를 포함한 관련 백엔드 검증은 총 18개다.
+- `npm run build --prefix frontend` 성공. 추론 클라이언트 테스트 3개 통과, 학습·추론 테스트 파일의 병행 실행도 통과했다.
+- headless Chromium에서 스테이지 우선 폼 생성, 필수/선택 입력, 입력 종류·스테이지 변경 시 연결 해제, 학습 결과 아티팩트 선택, HTTP 202 후 이력 이동·성공 갱신, 4개 내부 컬럼 경계 핸들, 상세 연결·로그·다운로드 및 직접 새로고침을 확인했다.
+- Linux 표준 `bin/start-local-backend.sh`로 기존 앱을 재시작하고 GET `/api/health`의 UP을 확인했다. 앞선 작업의 별도 local 미리보기 DB·외부 YAML을 재사용해 V40을 적용했으며, 기존 기본 로컬 DB를 삭제하거나 수정하지 않았다.
+- 브라우저 실행 fixture는 무시되는 미리보기 저장소의 입력 연결 검사용 Python 모듈이다. 실제 모델 정확도나 분류·탐지 알고리즘의 검증을 의미하지 않으며, 소스·seed에 샘플 추론 알고리즘을 추가하지 않았다.

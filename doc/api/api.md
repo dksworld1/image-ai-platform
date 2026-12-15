@@ -544,3 +544,48 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 같은 공간에서 이미 등록한 moduleId 또는 같은 계열의 moduleVersion은 409입니다. 형식·코드 배포·진입점·환경 오류는 400, 미인증은 401, 기능 권한·공간 운영 범위 실패는 403입니다. 실행·조회용 UUID와 패키지 모듈 ID는 별개이며, 같은 패키지를 여러 공간에 등록할 수 있습니다. 기존 스테이지 포트 조회 API 계약은 유지합니다.
 
 등록 매니페스트는 현재 contractVersion: "2"를 사용합니다. 입출력 포트의 name·description과 required를 선언하고 출력 required는 constraints_json에 저장합니다. required=true 출력은 파일 하나 이상, false는 빈 목록을 허용하되 모든 출력 키가 필요합니다. 실행 응답에서 빈 선택 출력은 artifactId나 출력 행을 생성하지 않습니다. 상세 내부 호출 규약은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다.
+
+## 모델 학습 — 2026-12-14
+
+| API | 권한 | 응답 |
+|---|---|---|
+| GET /api/model-training/stages?workspaceId={id} | model:training:run 및 stage:definition:read | 같은 공간의 호환 공개 스테이지 목록 |
+| POST /api/model-training/runs | model:training:run 및 아래 실행 권한 | 202 Item, 비동기 접수 |
+| GET /api/model-training/runs?workspaceId={id} | model:training:read | 최신 접수순 Item 목록 |
+| GET /api/model-training/runs/{id} | model:training:read | Detail |
+| GET /api/model-training/runs/{id}/artifacts/{artifactId}/files/{fileId} | model:training:read 및 기존 출력 읽기 권한 | 해당 실행의 출력 파일 다운로드 |
+
+```json
+{
+  "workspaceId": "space-id", "name": "모델 학습",
+  "datasetId": "dataset-id", "datasetVersionId": "image-version-id",
+  "labelVersionId": "related-label-version-id", "stageVersionId": "published-stage-version-id"
+}
+```
+
+name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다.
+
+실행은 stage:execution:run/read, stage:definition:read, dataset:version:read, pipeline:artifact:read/create/update도 확인합니다. 실제 실행은 사용자 인증 컨텍스트를 전달해 기존 서비스 권한을 적용합니다. 이력은 활성 공간 멤버만 접근하며 상세의 스테이지 결과·파일은 기존 stage:execution:read와 pipeline:artifact:read 검사도 거칩니다.
+
+Item은 run(접수·입력·상태·시각·감사 필드), datasetName/datasetVersionNumber/labelName/labelVersionNumber/stageName/stageVersionNumber입니다. run의 상태는 QUEUED/RUNNING/SUCCEEDED/FAILED이고 labelArtifactId는 접수 시점 라벨 복사본입니다. 실행이 빠르면 접수 응답 시 이미 RUNNING 또는 종료 상태일 수 있습니다. 같은 입력으로 재접수하면 다른 실행이 생성됩니다.
+
+Detail은 item, execution(기존 StageExecution.Detail 또는 아직 실행 결과가 없으면 null), files입니다. files 항목은 portName/artifactId/fileId/name/sizeBytes입니다. 다운로드는 해당 run의 최종 출력 artifactId에 한정하며 attachment·no-store 응답입니다. 저장소 경로는 노출하지 않습니다.
+
+필수값·미입력 라벨·작성본/비호환 스테이지는 400, 잘못된 라벨 버전 관계·없는 실행은 404, 미인증 401, 권한·다른 공간 접근은 403입니다. 실행 중 오류는 이력의 FAILED/error와 실행 로그에 기록합니다. 큐와 진행 작업은 현재 JVM에서 관리하며 서버 재시작 자동 복구·취소·중복 요청 제거는 없습니다.
+
+스테이지 InputRef에는 선택적 kind=images 또는 files를 추가했습니다. 종류를 지정하면 해당 항목만 복사하고 internalName은 원본 상대 경로를 유지합니다. 생략하면 종전대로 두 종류와 images/ 또는 files/ 접두사를 유지합니다. 아티팩트 참조에 kind를 지정하면 거부합니다.
+
+라벨 포트의 파일 규약은 [모델 학습 입력 복사본](../plans/backend/model-training-workflow.md#라벨-입력-복사본)을 따릅니다.
+
+## 모델 추론
+
+- `GET /api/model-inference/stages?workspaceId=...`: 같은 공간의 공개 스테이지 버전 목록. `[{stageId,stageVersionId,name,versionNumber,inputs:[{name,description,required}]}]`. 외부 포트가 연결된 프로세서 중 하나라도 required이면 필수다. 현재 별도 추론 타입 필터가 없으므로 공개 스테이지 전체를 제공한다.
+- `GET /api/model-inference/artifacts?workspaceId=...`: 같은 공간의 AVAILABLE 아티팩트 목록. 기존 Artifact 필드(artifactId,dataType,description,createdAt 등).
+- `POST /api/model-inference/runs`: `{workspaceId,name,stageVersionId,inputs:{포트명:InputRef}}` → HTTP 202 `Item`. InputRef는 `{artifactId}` 또는 `{datasetId,versionId,kind:"images"|"files"}`. 선택 포트는 키를 생략한다. 파라미터는 스테이지 버전 설정을 사용한다.
+- `GET /api/model-inference/runs?workspaceId=...`: 접수 시각 역순 `Item[]`.
+- `GET /api/model-inference/runs/{id}`: `Detail={item,inputs,execution,files}`. inputs에는 portName·displayName·고정 참조 및 감사 필드가 있다. execution은 기존 StageExecution.Detail 또는 NULL, files는 `{portName,artifactId,fileId,name,sizeBytes}[]`.
+- `GET /api/model-inference/runs/{id}/artifacts/{artifactId}/files/{fileId}`: 해당 실행의 최종 출력만 첨부 파일로 다운로드한다.
+
+`Item={run,stageName,stageVersionNumber}`. run은 runId,workspaceId,name,stageVersionId,stageRunId,status,error,startedAt,finishedAt 및 감사 4컬럼이다. 상태는 QUEUED/RUNNING/SUCCEEDED/FAILED. stageRunId는 엔진 완료 시 연결되며 실행 준비 실패는 NULL일 수 있다.
+
+선택 목록/접수는 `model:inference:run`, 이력/상세/다운로드는 `model:inference:read`. 실제 하위 기능의 스테이지·아티팩트·데이터셋 권한도 필요하다. 모든 대상은 활성 공간 멤버십과 동일 공간 조건을 확인한다. 잘못된 필수/미정의 포트·입력 형식·미공개 스테이지는 400, 접근 거부는 403, 없는 실행·데이터셋 버전은 404. 형식 선언이 없는 외부 입력에 대해 모델·파일 내용의 의미적 호환성을 자동 판정하지 않는다.

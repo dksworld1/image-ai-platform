@@ -12,6 +12,10 @@ server:
   port: 8080
 
 app:
+  inference:
+    max-concurrent-runs: 2
+  training:
+    max-concurrent-runs: 2
   stage-execution:
     work-directory: ./data/stage-runs
     timeout: PT5M

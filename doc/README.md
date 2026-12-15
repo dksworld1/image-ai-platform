@@ -7,6 +7,7 @@
 - [화면 스토리보드](storyboards/README.md): 기능별 화면 구성 이미지, 사용자 흐름과 설계 상태
 - [이미지 관리 스토리보드](storyboards/image-management/README.md): 목록·일반/수정 업로드·원본 상세의 설계와 현재 구현 기록
 
+- [모델 학습 화면과 실행](decisions/ADR-067-model-training-workflow.md): 연관 라벨 선택·공개 스테이지 실행·이력/새 학습 탭
 - [제품 개요](product/project-overview.md): 제품 목적과 주요 기능
 - [기능 정의서](product/functional-specification.md): 확정된 3단계 기능 분류, 기능 ID 및 미정 세부 정책
 - [지원 포트폴리오 기록](portfolio/README.md): 채용공고 적합도 분석과 프로젝트 어필 근거
@@ -138,3 +139,9 @@
 문서는 한국어로 작성하고 코드, 명령어, 경로, API 식별자와 고유 기술명은 원문을 유지합니다.
 
 단계 문서를 새로 만들 때는 [단계 기록 서식](templates/stage-record.md)을 사용합니다.
+
+## 모델 추론 구현
+
+- [스테이지 우선 모델 추론 결정](decisions/ADR-068-stage-first-model-inference.md)
+- [모델 추론 실행 흐름](plans/backend/model-inference-workflow.md)
+- [모델 추론 테이블](db-schema/tables/inference/README.md)

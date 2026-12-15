@@ -7,6 +7,10 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import DatasetCreatePage from './pages/DatasetCreatePage'
 import DatasetListPage from './pages/DatasetListPage'
+const ModelInferencePage = lazy(() => import('./pages/ModelInferencePage'))
+const ModelInferenceResultPage = lazy(() => import('./pages/ModelInferenceResultPage'))
+const ModelTrainingPage = lazy(() => import('./pages/ModelTrainingPage'))
+const ModelTrainingResultPage = lazy(() => import('./pages/ModelTrainingResultPage'))
 const PipelineEditorPage = lazy(() => import('./pages/PipelineEditorPage'))
 const ImageProcessingStageEditorPage = lazy(() => import('./pages/ImageProcessingStageEditorPage'))
 import DatasetManagePage from './pages/DatasetManagePage'
@@ -67,6 +71,10 @@ export default function App() {
       {(path === '/developer' || sampleRequested) && access === null ? <p role="status">개발자 역할을 확인하고 있습니다.</p>
         : path === '/developer' ? developer ? <DeveloperPage /> : <p role="alert">개발자 역할이 필요한 화면입니다.</p>
         : path === '/' ? <HomePage /> : path === '/datasets' ? <DatasetListPage accessToken={token.accessToken} />
+        : path.startsWith('/model-inference/runs/') ? <Suspense fallback={<p>추론 결과를 불러오는 중입니다.</p>}><ModelInferenceResultPage accessToken={token.accessToken} /></Suspense>
+        : path === '/model-inference' ? <Suspense fallback={<p>모델 추론을 불러오는 중입니다.</p>}><ModelInferencePage accessToken={token.accessToken} /></Suspense>
+        : path.startsWith('/model-training/runs/') ? <Suspense fallback={<p>학습 결과를 불러오는 중입니다.</p>}><ModelTrainingResultPage accessToken={token.accessToken} /></Suspense>
+        : path === '/model-training' ? <Suspense fallback={<p>모델 학습을 불러오는 중입니다.</p>}><ModelTrainingPage accessToken={token.accessToken} /></Suspense>
         : path === '/pipelines' ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}><PipelineEditorPage accessToken={token.accessToken} sample={sample} /></Suspense>
         : path === '/stages/image-processing' ? <Suspense fallback={<p>이미지 처리 편집기를 불러오는 중입니다.</p>}><ImageProcessingStageEditorPage accessToken={token.accessToken} sample={sample} /></Suspense>
         : path === '/datasets/new' ? <DatasetCreatePage accessToken={token.accessToken} sample={sample} />

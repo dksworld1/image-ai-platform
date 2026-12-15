@@ -1,0 +1,34 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { test } = require('node:test')
+const ts = require('typescript')
+require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText, filename)
+const { inferenceReady, inferenceRequest } = require('../src/api/modelInference.ts')
+test('스테이지의 가변 필수 입력과 선택 입력을 판정하고 이전 스테이지의 연결을 거부한다', () => {
+  const stage = { inputs: [{ name: 'pictures', required: true }, { name: 'weights', required: true }, { name: 'truth', required: false }] }
+  const inputs = { pictures: { datasetId: 'd', versionId: 'v5', kind: 'images' }, weights: { artifactId: 'trained-model' } }
+  assert.equal(inferenceReady(undefined, {}), false)
+  assert.equal(inferenceReady(stage, {}), false)
+  assert.equal(inferenceReady(stage, inputs), true)
+  assert.equal(inferenceReady(stage, { ...inputs, pictures: { datasetId: 'd', kind: 'images' } }), false)
+  assert.equal(inferenceReady(stage, { ...inputs, weights: { artifactId: 'a', datasetId: 'd' } }), false)
+  assert.equal(inferenceReady(stage, { ...inputs, truth: { datasetId: 'd', versionId: 'v5', kind: 'files' } }), true)
+  assert.equal(inferenceReady({ inputs: [{ name: 'new-port', required: true }] }, inputs), false)
+  assert.equal(inferenceReady({ inputs: [] }, {}), true)
+})
+test('추론 접수는 스테이지 버전과 이름별 입력을 전송하고 202를 처리한다', async t => {
+  const body = { workspaceId: 'space', name: 'Inference', stageVersionId: 'sv', inputs: { custom: { artifactId: 'a' } } }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ run: { runId: 'r', status: 'QUEUED' } }, { status: 202 }))
+  assert.equal((await inferenceRequest('token', '/runs', undefined, body)).run.status, 'QUEUED')
+  const [path, options] = fetch.mock.calls[0].arguments
+  assert.equal(path, '/api/model-inference/runs'); assert.equal(options.method, 'POST')
+  assert.equal(options.headers.Authorization, 'Bearer token'); assert.deepEqual(JSON.parse(options.body), body)
+})
+test('필수 포트 오류와 권한 오류를 사용자에게 전달한다', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ message: '필수 입력 포트가 누락되었습니다: source' }, { status: 400 }))
+  await assert.rejects(inferenceRequest('token', '/runs'), /source/)
+  fetch.mock.mockImplementation(async () => new Response('', { status: 403 }))
+  await assert.rejects(inferenceRequest('token', '/runs'), /워크스페이스 멤버십/)
+})

@@ -218,3 +218,15 @@ V36의 processor.family_id는 패키지 계열, processor_version.module_id/modu
 현재 실행 계약은 2입니다. PythonScriptRunner는 JAR 리소스의 plugin_runner.py를 시도 작업 폴더에 배치하고 DB runtime_ref에 매핑된 Python으로 실행합니다. 공통 실행기는 DB 포트 정의가 포함된 요청 JSON을 읽고 포트별 파일 리스트를 run의 첫 인자로 넘깁니다. 플러그인은 JSON 처리 없이 기본 타입만 사용하며 입출력은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다. 출력 키·리스트·필수 파일·경로를 검사하고 결과 JSON을 저장합니다. Java도 저장 전에 검증하며 기존 트랜잭션·조정자·시간 제한을 유지합니다.
 
 manifest.yaml의 출력 required는 기존 constraints_json.required에 저장하므로 추가 DB migration은 없습니다. 빈 선택 출력은 아티팩트 생성과 출력 행 기록을 생략하며 다음 선택 입력은 빈 목록으로 받습니다. 단일 local 샘플은 Pillow 이미지 회전이며 기존 복사 샘플 소스와 배포 매핑은 제거했습니다. [ADR-062](../decisions/ADR-062-common-python-plugin-runner.md).
+
+## 모델 학습 업무 화면 — 2026-12-14
+
+/model-training은 학습 이력 / 새 학습 탭과 별도 실행 상세를 제공합니다. 이미지 버전 선택 후 기존 라벨 버전 API에서 연관 데이터만 조회하고 선택 변경 시 하위 선택을 해제합니다. 접수 후 이력으로 돌아가 상태를 3초 간격으로 갱신합니다.
+
+ModelTrainingController → ModelTrainingService → ModelTrainingDao/MyBatis 구현은 V39의 업무 실행 이력을 관리합니다. 접수 트랜잭션은 REPEATABLE_READ로 원본 이미지 목록과 라벨 정의·매핑·속성을 읽고 기존 ArtifactService로 라벨 입력 복사본을 확정합니다. 원래 라벨의 덮어쓰기와 학습 입력을 분리합니다. 실제 처리는 기존 StageExecutionService/Python 공통 실행기로 수행하며 외부 images/labels 입력과 model 출력을 사용하는 공개 스테이지를 연결합니다. 종류를 지정한 이미지 입력은 원본 상대 경로를 유지해 매핑 파일과 대응합니다.
+
+app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자의 인증 컨텍스트를 전달합니다. 이 풀과 기존 프로세서 풀은 별도입니다. 큐는 JVM 메모리에 있으며 상태·입력 복사본은 DB·스토리지에 저장합니다. 브로커·서버 재시작 복구·취소·새 범용 파이프라인 엔진이나 새 학습 알고리즘은 추가하지 않습니다. [ADR-067](../decisions/ADR-067-model-training-workflow.md).
+
+## 모델 추론 실행
+
+모델 추론 업무 모듈은 공개 스테이지의 외부 입력 선언에 따라 포트별 데이터셋 버전·아티팩트를 연결한다. `model_inference_run/input`에 접수와 고정 참조를 저장한 뒤 인증 컨텍스트를 넘긴 JVM 풀에서 기존 StageExecutionService를 호출한다. 학습과 같은 엔진·프로세서 시도·입출력 계통을 재사용한다. 상세 결과는 포트별 최종 산출물과 실행 로그이며 결과 유형별 시각화는 미구현이다. [ADR-068](../decisions/ADR-068-stage-first-model-inference.md)을 따른다.

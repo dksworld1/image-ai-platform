@@ -1,0 +1,18 @@
+package com.imageaiplatform.training.dao.impl;
+import com.imageaiplatform.training.dao.ModelTrainingDao;
+import com.imageaiplatform.training.domain.ModelTraining.*;
+import java.util.List;
+import java.util.Map;
+import org.apache.ibatis.session.SqlSession;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Repository;
+@Repository
+public class MyBatisModelTrainingDao implements ModelTrainingDao {
+    private final SqlSession session;
+    public MyBatisModelTrainingDao(@Qualifier("appSqlSessionTemplate") SqlSession session){this.session=session;}
+    @Override public void insert(Run value){session.insert("modelTraining.insert",value);}
+    @Override public void update(Map<String,Object> value){session.update("modelTraining.update",value);}
+    @Override public Run run(String id){return session.selectOne("modelTraining.run",id);}
+    @Override public Item item(String id){return session.selectOne("modelTraining.item",id);}
+    @Override public List<Item> list(String space){return session.selectList("modelTraining.list",space);}
+}

@@ -1,0 +1,139 @@
+package com.imageaiplatform.inference;
+
+import com.imageaiplatform.auth.service.JwtTokenService;
+import com.imageaiplatform.artifact.service.ArtifactService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.Filter;
+import java.io.ByteArrayInputStream;
+import java.nio.file.*;
+import java.util.*;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.*;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.*;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-inference;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-inference-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-inference-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-inference-archive;DB_CLOSE_DELAY=-1","app.inference.max-concurrent-runs=1"})
+@ActiveProfiles("test")
+class ModelInferenceTest {
+    static final Path ROOT=Path.of("target","model-inference-"+UUID.randomUUID()).toAbsolutePath();
+    @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception {
+        Files.createDirectories(ROOT);
+        Files.writeString(ROOT.resolve("infer.py"),"""
+            import json,time
+            from pathlib import Path
+            def run(inputs, parameters, work_directory):
+                barrier=Path(parameters['barrier']);(barrier/'started').write_text('ready')
+                deadline=time.monotonic()+10
+                while not (barrier/'release').exists():
+                    if time.monotonic()>deadline: raise ValueError('fixture barrier timed out')
+                    time.sleep(.02)
+                assert [i['internalName'] for i in inputs['source']] == ['a.png']
+                assert Path(inputs['weights'][0]['path']).read_text() == 'trained-model-fixture'
+                if inputs.get('truth'):
+                    assert [i['internalName'] for i in inputs['truth']] == ['labels.csv']
+                path=Path('outputs/predictions/result.json')
+                path.write_text(json.dumps({'fixture':True,'inputs':sorted(k for k,v in inputs.items() if v)}))
+                print('inference binding fixture succeeded')
+                return {'predictions':[{'path':path.as_posix()}]}
+            """);
+        Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('inference fixture failed')\n");
+        r.add("app.stage-execution.deployments[0].code-ref",()->"inference-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
+        r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT15S");
+        r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
+    }
+    @Autowired WebApplicationContext context; @Autowired @Qualifier("springSecurityFilterChain") Filter security;
+    @Autowired @Qualifier("appDataSource") DataSource source; @Autowired JwtTokenService tokens; @Autowired ArtifactService artifacts;
+    JdbcTemplate jdbc; MockMvc mvc; ObjectMapper json=new ObjectMapper(); String version,model,foreignModel; Path barrier;
+    String token(String user) { return "Bearer "+tokens.issue(user).value(); }
+    @BeforeEach void setup()throws Exception {
+        jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
+        for(var table:new String[]{"model_inference_input","model_inference_run","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"}) jdbc.update("DELETE FROM "+table);
+        jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('all','All')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'all',permission_code FROM auth_permission");
+        for(var user:List.of("owner","outsider","unprivileged")) {
+            jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
+            if(!user.equals("unprivileged")) jdbc.update("INSERT INTO auth_user_role(user_key,role_code) VALUES(?,'all')",user);
+        }
+        jdbc.update("INSERT INTO workspace(workspace_id,name,owner_user_key) VALUES('space','Space','owner'),('other','Other','outsider')");
+        jdbc.update("INSERT INTO workspace_member(workspace_id,user_key,role_code,status,joined_at) VALUES('space','owner','ADMIN','ACTIVE',CURRENT_TIMESTAMP),('space','unprivileged','MEMBER','ACTIVE',CURRENT_TIMESTAMP),('other','outsider','ADMIN','ACTIVE',CURRENT_TIMESTAMP)");
+        jdbc.update("INSERT INTO dataset(dataset_id,name,workspace_id,created_by) VALUES('d','Images','space','owner')");
+        var image=new java.awt.image.BufferedImage(2,2,java.awt.image.BufferedImage.TYPE_INT_RGB);var bytes=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",bytes);
+        mvc.perform(multipart("/api/datasets/d/images").file(new MockMultipartFile("file","a.png","image/png",bytes.toByteArray())).header("Authorization",token("owner"))).andExpect(status().isCreated());
+        mvc.perform(multipart("/api/datasets/d/files").file(new MockMultipartFile("file","labels.csv","text/csv","a.png,normal".getBytes())).header("Authorization",token("owner"))).andExpect(status().isCreated());
+        version=json.readTree(mvc.perform(post("/api/datasets/d/versions").header("Authorization",token("owner")).contentType("application/json").content("{}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("versionId").asText();
+        model=model("owner","space");foreignModel=model("outsider","other");
+        barrier=ROOT.resolve("barrier-"+UUID.randomUUID());Files.createDirectory(barrier);
+        jdbc.update("INSERT INTO processor(processor_id,workspace_id,name) VALUES('p','space','Inference fixture')");
+        jdbc.update("INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json) VALUES('pv','p',1,'PUBLISHED','PYTHON_SCRIPT','inference-test','infer.py','python','2','{}')");
+        jdbc.update("INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,required) VALUES('source','pv','source',TRUE),('weights','pv','weights',TRUE),('truth','pv','truth',FALSE)");
+        jdbc.update("INSERT INTO processor_output(processor_output_id,processor_version_id,port_name) VALUES('predictions','pv','predictions')");
+        jdbc.update("INSERT INTO stage(stage_id,workspace_id,name,created_by) VALUES('s','space','Inference stage','owner')");jdbc.update("INSERT INTO stage_version(stage_version_id,stage_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom) VALUES('sv','s',1,'PUBLISHED',1,0,0,1)");
+        jdbc.update("INSERT INTO stage_processor_node(processor_node_id,stage_version_id,client_key,processor_version_id,label,position_x,position_y,parameters_json) VALUES('node','sv','infer','pv','Infer',0,0,?)",json.createObjectNode().put("barrier",barrier.toString()).toString());
+        for(var port:List.of("source","weights","truth")) {
+            jdbc.update("INSERT INTO stage_input(stage_input_id,stage_version_id,input_name,description,position_x,position_y) VALUES(?,'sv',?,?,0,0)",port,port,port+" description");
+            jdbc.update("INSERT INTO stage_input_binding(binding_id,stage_input_id,target_processor_node_id,target_processor_input_id) VALUES(?,?,'node',?)",port,port,port);
+        }
+        jdbc.update("INSERT INTO stage_output(stage_output_id,stage_version_id,output_name,source_processor_node_id,source_processor_output_id,position_x,position_y) VALUES('out','sv','predictions','node','predictions',0,0)");
+    }
+    String model(String actor,String workspace) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor,null,List.of()));
+        try { var a=artifacts.createArtifact(workspace,"model",null,null,"Fixture weights",null,false);var bytes="trained-model-fixture".getBytes();artifacts.addFile(a.artifactId(),"model.bin","application/octet-stream",new ByteArrayInputStream(bytes),bytes.length);artifacts.completeArtifact(a.artifactId());return a.artifactId(); }
+        finally { SecurityContextHolder.clearContext(); }
+    }
+    String body(boolean optional) {
+        var inputs=json.createObjectNode();inputs.putObject("source").put("datasetId","d").put("versionId",version).put("kind","images");inputs.putObject("weights").put("artifactId",model);
+        if(optional) inputs.putObject("truth").put("datasetId","d").put("versionId",version).put("kind","files");
+        return json.createObjectNode().put("workspaceId","space").put("name","Prediction").put("stageVersionId","sv").set("inputs",inputs).toString();
+    }
+    JsonNode submit(String body)throws Exception { return json.readTree(mvc.perform(post("/api/model-inference/runs").header("Authorization",token("owner")).contentType("application/json").content(body)).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString()); }
+    JsonNode completed(String id)throws Exception {
+        long deadline=System.nanoTime()+18_000_000_000L;JsonNode value;
+        do { value=json.readTree(mvc.perform(get("/api/model-inference/runs/"+id).header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText())) return value;Thread.sleep(30); } while(System.nanoTime()<deadline);
+        throw new AssertionError("Inference did not complete: "+value);
+    }
+    @Test void dynamicPortsQueuePinnedInputsAndDownloadOutputs()throws Exception {
+        var choices=json.readTree(mvc.perform(get("/api/model-inference/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var ports=new HashMap<String,Boolean>();choices.at("/0/inputs").forEach(p->ports.put(p.get("name").asText(),p.get("required").asBoolean()));assertThat(ports).containsEntry("source",true).containsEntry("weights",true).containsEntry("truth",false);
+        var catalog=mvc.perform(get("/api/model-inference/artifacts?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();assertThat(catalog).contains(model).doesNotContain(foreignModel);
+        String first=submit(body(false)).at("/run/runId").asText();long deadline=System.nanoTime()+5_000_000_000L;while(!Files.exists(barrier.resolve("started"))&&System.nanoTime()<deadline)Thread.sleep(20);assertThat(Files.exists(barrier.resolve("started"))).isTrue();
+        var second=submit(body(true));assertThat(second.at("/run/status").asText()).isEqualTo("QUEUED");
+        assertThatThrownBy(()->jdbc.update("DELETE FROM dataset_version WHERE version_id=?",version)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        Files.writeString(barrier.resolve("release"),"ready");var result=completed(first);assertThat(result.at("/item/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(result.at("/inputs").size()).isEqualTo(2);
+        assertThat(completed(second.at("/run/runId").asText()).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        mvc.perform(get("/api/model-inference/runs?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        var f=result.at("/files/0");String path="/api/model-inference/runs/"+first+"/artifacts/"+f.get("artifactId").asText()+"/files/"+f.get("fileId").asText();
+        assertThat(mvc.perform(get(path).header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).contains("weights","source");
+        mvc.perform(get(path).header("Authorization",token("outsider"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/model-inference/runs/"+first+"/artifacts/"+model+"/files/not-output").header("Authorization",token("owner"))).andExpect(status().isBadRequest());
+    }
+    @Test void invalidMissingAndCrossSpaceBindingsAreRejectedBeforeQueue()throws Exception {
+        var body=body(false);var missing=json.readTree(body);((com.fasterxml.jackson.databind.node.ObjectNode)missing.get("inputs")).remove("weights");
+        for(var invalid:List.of(missing.toString(),body.replace("\"source\":","\"unknown\":"),body.replace("\"images\"","\"invalid\""))) mvc.perform(post("/api/model-inference/runs").header("Authorization",token("owner")).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/model-inference/runs").header("Authorization",token("owner")).contentType("application/json").content(body.replace(model,foreignModel))).andExpect(status().isForbidden());
+        jdbc.update("UPDATE stage_version SET status='DRAFT' WHERE stage_version_id='sv'");mvc.perform(post("/api/model-inference/runs").header("Authorization",token("owner")).contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM model_inference_run",Integer.class)).isZero();
+    }
+    @Test void failedStageIsRecordedWithLogs()throws Exception {
+        jdbc.update("UPDATE processor_version SET entry_point='fail.py' WHERE processor_version_id='pv'");var run=submit(body(false));var result=completed(run.at("/run/runId").asText());
+        assertThat(result.at("/item/run/status").asText()).isEqualTo("FAILED");assertThat(result.at("/item/run/error").asText()).contains("inference fixture failed");assertThat(result.get("files")).isEmpty();assertThat(result.at("/execution/attempts/0/status").asText()).isEqualTo("FAILED");
+    }
+    @Test void membershipAndPermissionsProtectExecutionAndHistory()throws Exception {
+        mvc.perform(post("/api/model-inference/runs").contentType("application/json").content(body(false))).andExpect(status().isUnauthorized());
+        for(var user:List.of("outsider","unprivileged")) {
+            mvc.perform(post("/api/model-inference/runs").header("Authorization",token(user)).contentType("application/json").content(body(false))).andExpect(status().isForbidden());
+            mvc.perform(get("/api/model-inference/runs?workspaceId=space").header("Authorization",token(user))).andExpect(status().isForbidden());
+        }
+    }
+}

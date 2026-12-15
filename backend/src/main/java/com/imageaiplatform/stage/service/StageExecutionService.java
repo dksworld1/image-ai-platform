@@ -168,17 +168,18 @@ public class StageExecutionService {
     private Prepared prepareInput(String workspaceId,InputRef ref){
         require(ref!=null,"입력 참조가 없습니다.");
         if(ref.artifactId()!=null){
-            require(ref.datasetId()==null&&ref.versionId()==null,"아티팩트 또는 데이터셋 버전 하나만 지정해 주세요.");
+            require(ref.datasetId()==null&&ref.versionId()==null&&ref.kind()==null,"아티팩트 또는 데이터셋 버전 하나만 지정해 주세요.");
             var artifact=artifacts.artifact(ref.artifactId());
             if(!workspaceId.equals(artifact.workspaceId()))throw new AccessDeniedException("다른 공간의 아티팩트는 사용할 수 없습니다.");
             require("AVAILABLE".equals(artifact.status()),"이용 가능한 아티팩트만 입력할 수 있습니다.");return new Prepared(artifact.artifactId(),null,null);
         }
         require(ref.datasetId()!=null&&ref.versionId()!=null,"데이터셋과 고정 버전 ID가 필요합니다.");
         if(datasets.targets().stream().noneMatch(d->d.datasetId().equals(ref.datasetId())&&d.workspaceId().equals(workspaceId)))throw new AccessDeniedException("같은 공간의 데이터셋 버전만 사용할 수 있습니다.");
-        var entries=datasets.entries(ref.datasetId(),ref.versionId());require(!entries.isEmpty(),"빈 데이터셋 버전은 입력할 수 없습니다.");
+        require(ref.kind()==null||List.of("images","files").contains(ref.kind()),"입력 종류는 images 또는 files여야 합니다.");
+        var entries=datasets.entries(ref.datasetId(),ref.versionId()).stream().filter(e->ref.kind()==null||ref.kind().equals(e.kind())).toList();require(!entries.isEmpty(),"빈 데이터셋 버전은 입력할 수 없습니다.");
         var artifact=artifacts.createArtifact(workspaceId,"dataset",null,null,"데이터셋 버전 입력: "+ref.versionId(),null,false);
         for(var entry:entries)try(var content=datasets.content(ref.datasetId(),ref.versionId(),entry.kind(),entry.entryId()).contents()){
-            artifacts.addFile(artifact.artifactId(),entry.kind()+"/"+entry.originalFilename(),entry.mediaType(),content,entry.sizeBytes());
+            artifacts.addFile(artifact.artifactId(),ref.kind()==null?entry.kind()+"/"+entry.originalFilename():entry.originalFilename(),entry.mediaType(),content,entry.sizeBytes());
         }catch(IOException e){throw new IllegalStateException("데이터셋 입력을 고정할 수 없습니다.",e);}
         artifacts.completeArtifact(artifact.artifactId());return new Prepared(artifact.artifactId(),ref.datasetId(),ref.versionId());
     }

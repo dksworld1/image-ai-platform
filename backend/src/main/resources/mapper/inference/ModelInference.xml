@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="modelInference">
+<resultMap id="Run" type="com.imageaiplatform.inference.domain.ModelInference$Run"><constructor>
+<idArg column="run_id" javaType="java.lang.String"/>
+<arg column="workspace_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="stage_version_id" javaType="java.lang.String"/>
+<arg column="stage_run_id" javaType="java.lang.String"/>
+<arg column="status" javaType="java.lang.String"/>
+<arg column="error" javaType="java.lang.String"/>
+<arg column="started_at" javaType="java.time.OffsetDateTime"/>
+<arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<resultMap id="Input" type="com.imageaiplatform.inference.domain.ModelInference$Input"><constructor>
+<idArg column="run_id" javaType="java.lang.String"/>
+<idArg column="port_name" javaType="java.lang.String"/>
+<arg column="artifact_id" javaType="java.lang.String"/>
+<arg column="dataset_id" javaType="java.lang.String"/>
+<arg column="version_id" javaType="java.lang.String"/>
+<arg column="kind" javaType="java.lang.String"/>
+<arg column="display_name" javaType="java.lang.String"/>
+<arg column="created_at" javaType="java.time.OffsetDateTime"/>
+<arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+<arg column="created_by" javaType="java.lang.String"/>
+<arg column="updated_by" javaType="java.lang.String"/>
+</constructor></resultMap>
+<resultMap id="Item" type="com.imageaiplatform.inference.domain.ModelInference$Item"><constructor>
+<idArg column="run_id" resultMap="Run" javaType="com.imageaiplatform.inference.domain.ModelInference$Run"/>
+<arg column="stage_name" javaType="java.lang.String"/>
+<arg column="stage_version_number" javaType="java.lang.Integer"/>
+</constructor></resultMap>
+<insert id="insert">INSERT INTO model_inference_run(run_id,workspace_id,name,stage_version_id,stage_run_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by)
+VALUES(#{runId},#{workspaceId},#{name},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},#{error,jdbcType=VARCHAR},#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insertInput">INSERT INTO model_inference_input(run_id,port_name,artifact_id,dataset_id,version_id,kind,display_name,created_at,updated_at,created_by,updated_by)
+VALUES(#{runId},#{portName},#{artifactId,jdbcType=VARCHAR},#{datasetId,jdbcType=VARCHAR},#{versionId,jdbcType=VARCHAR},#{kind,jdbcType=VARCHAR},#{displayName},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<update id="update">UPDATE model_inference_run SET status=#{status},stage_run_id=#{stageRunId,jdbcType=VARCHAR},error=#{error,jdbcType=VARCHAR},
+started_at=COALESCE(started_at,#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE}),finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}
+WHERE run_id=#{id} AND status IN ('QUEUED','RUNNING')</update>
+<sql id="items">SELECT r.*,s.name AS stage_name,sv.version_no AS stage_version_number FROM model_inference_run r
+JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id</sql>
+<select id="run" resultMap="Run">SELECT * FROM model_inference_run WHERE run_id=#{value}</select>
+<select id="item" resultMap="Item"><include refid="items"/> WHERE r.run_id=#{value}</select>
+<select id="list" resultMap="Item"><include refid="items"/> WHERE r.workspace_id=#{value} ORDER BY r.created_at DESC,r.run_id</select>
+<select id="inputs" resultMap="Input">SELECT * FROM model_inference_input WHERE run_id=#{value} ORDER BY port_name</select>
+</mapper>
