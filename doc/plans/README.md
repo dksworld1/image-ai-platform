@@ -10,6 +10,10 @@
 
 ## 문서 목록
 
+- [이미지 분류 학습·모델 선택·추론 결과·평가](backend/model-classification-workflow.md): 과제 1~4 사용자 승인·구현·실제 데이터 검증 완료.
+
+- [모델 학습·추론 향후 과제](backend/model-ml-follow-up.md): 2026-12-15, 과제 1~4 완료와 남은 미승인 과제.
+
 - [모델 학습 메뉴와 실행 흐름](backend/model-training-workflow.md): 연관 라벨·공개 스테이지 선택, 비동기 접수·학습 이력·산출물. 2026-12-14 구현.
 
 2026-11-23 [데이터셋 버전 관리 설계 합의](dataset-development-plan.md#데이터셋-버전-관리-설계-합의--2026-11-23): 전체 목록 메타데이터 스냅샷·파일 바이트 재사용·확정 버전 수정/삭제 금지·참조 파일 보전을 채택했습니다. [ADR-052](../decisions/ADR-052-dataset-version-snapshots.md)에 근거를 기록했습니다. 후속 구현 지시로 버전 관리 화면·API·V27 및 삭제 보호를 구현했습니다.

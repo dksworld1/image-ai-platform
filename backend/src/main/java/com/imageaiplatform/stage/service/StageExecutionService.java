@@ -167,6 +167,7 @@ public class StageExecutionService {
 
     private Prepared prepareInput(String workspaceId,InputRef ref){
         require(ref!=null,"입력 참조가 없습니다.");
+        require(ref.labelVersionId()==null,"라벨 버전은 업무 접수에서 스냅샷 아티팩트로 변환해야 합니다.");
         if(ref.artifactId()!=null){
             require(ref.datasetId()==null&&ref.versionId()==null&&ref.kind()==null,"아티팩트 또는 데이터셋 버전 하나만 지정해 주세요.");
             var artifact=artifacts.artifact(ref.artifactId());

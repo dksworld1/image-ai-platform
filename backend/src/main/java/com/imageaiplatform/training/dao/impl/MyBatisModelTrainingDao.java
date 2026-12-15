@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 public class MyBatisModelTrainingDao implements ModelTrainingDao {
     private final SqlSession session;
     public MyBatisModelTrainingDao(@Qualifier("appSqlSessionTemplate") SqlSession session){this.session=session;}
+    @Override public List<com.imageaiplatform.training.domain.ModelCatalog.Choice> models(String id){return session.selectList("modelTraining.models",id);}
     @Override public void insert(Run value){session.insert("modelTraining.insert",value);}
     @Override public void update(Map<String,Object> value){session.update("modelTraining.update",value);}
     @Override public Run run(String id){return session.selectOne("modelTraining.run",id);}

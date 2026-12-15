@@ -11,7 +11,13 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/model-inference")
 public class ModelInferenceController {
     private final ModelInferenceService service;
-    public ModelInferenceController(ModelInferenceService service){this.service=service;}
+    private final com.imageaiplatform.inference.service.InferenceResultService results;
+    public ModelInferenceController(ModelInferenceService service,com.imageaiplatform.inference.service.InferenceResultService results){this.service=service;this.results=results;}
+    @GetMapping("/runs/{id}/results") public com.imageaiplatform.inference.service.InferenceResultService.Result results(@PathVariable String id){return results.results(id);}
+    @GetMapping("/runs/{id}/images/{port}/{imageId}") public ResponseEntity<InputStreamResource> image(@PathVariable String id,@PathVariable String port,@PathVariable String imageId){
+        var image=results.image(id,port,imageId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(image.mediaType())).contentLength(image.sizeBytes()).body(new InputStreamResource(image.contents()));
+    }
     @GetMapping("/stages") public List<StageChoice> stages(@RequestParam String workspaceId){return service.stages(workspaceId);}
     @GetMapping("/artifacts") public List<com.imageaiplatform.artifact.domain.Artifact> artifacts(@RequestParam String workspaceId){return service.artifacts(workspaceId);}
     @PostMapping("/runs") @ResponseStatus(HttpStatus.ACCEPTED) public Item start(@RequestBody Request request){return service.start(request);}

@@ -39,4 +39,24 @@ JOIN dataset_label_version l ON l.label_version_id=r.label_version_id JOIN stage
 <select id="run" resultMap="Run">SELECT * FROM model_training_run WHERE run_id=#{value}</select>
 <select id="item" resultMap="Item"><include refid="items"/> WHERE r.run_id=#{value}</select>
 <select id="list" resultMap="Item"><include refid="items"/> WHERE r.workspace_id=#{value} ORDER BY r.created_at DESC,r.run_id</select>
+<resultMap id="Model" type="com.imageaiplatform.training.domain.ModelCatalog$Choice"><constructor>
+<idArg column="artifact_id" javaType="java.lang.String"/>
+<arg column="run_id" javaType="java.lang.String"/>
+<arg column="name" javaType="java.lang.String"/>
+<arg column="dataset_name" javaType="java.lang.String"/>
+<arg column="dataset_version_number" javaType="java.lang.Integer"/>
+<arg column="stage_name" javaType="java.lang.String"/>
+<arg column="stage_version_number" javaType="java.lang.Integer"/>
+<arg column="model_created_at" javaType="java.time.OffsetDateTime"/>
+</constructor></resultMap>
+<select id="models" resultMap="Model">
+SELECT a.artifact_id,r.run_id,r.name,d.name AS dataset_name,dv.version_number AS dataset_version_number,
+s.name AS stage_name,sv.version_no AS stage_version_number,a.created_at AS model_created_at
+FROM model_training_run r JOIN stage_run_output o ON o.run_id=r.stage_run_id
+JOIN stage_output so ON so.stage_output_id=o.stage_output_id AND so.output_name='model'
+JOIN artifact a ON a.artifact_id=o.artifact_id AND a.status='AVAILABLE'
+JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id
+JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version dv ON dv.version_id=r.dataset_version_id
+WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DESC,a.artifact_id
+</select>
 </mapper>

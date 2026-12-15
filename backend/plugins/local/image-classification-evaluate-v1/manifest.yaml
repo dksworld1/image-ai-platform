@@ -1,0 +1,24 @@
+id: image.classification.evaluate.v1
+familyId: image.classification.evaluate
+name: 이미지 분류 평가
+version: "1.0.0"
+executionType: PYTHON_SCRIPT
+entryPoint: processor.py
+contractVersion: "2"
+inputs:
+  - name: predictions
+    description: 테스트 이미지 예측
+    required: true
+  - name: labels
+    description: 테스트 이미지 정답
+    required: true
+  - name: model
+    description: 평가 대상 모델
+    required: true
+outputs:
+  - name: metrics
+    description: 독립 테스트 지표
+    required: true
+    dataType: metrics
+    schemaName: classification-metrics
+    schemaVersion: "1"

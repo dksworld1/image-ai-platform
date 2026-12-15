@@ -1,0 +1,21 @@
+id: image.classification.infer.v1
+familyId: image.classification.infer
+name: 이미지 분류 추론
+version: "1.0.0"
+executionType: PYTHON_SCRIPT
+entryPoint: processor.py
+contractVersion: "2"
+inputs:
+  - name: images
+    description: 추론 이미지
+    required: true
+  - name: model
+    description: 학습된 분류 모델
+    required: true
+outputs:
+  - name: predictions
+    description: 이미지별 예측
+    required: true
+    dataType: predictions
+    schemaName: image-classification-predictions
+    schemaVersion: "1"

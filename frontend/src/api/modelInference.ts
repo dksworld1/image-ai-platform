@@ -1,5 +1,5 @@
 import type { TrainingFile } from './modelTraining'
-export type InputRef = { artifactId?: string; datasetId?: string; versionId?: string; kind?: 'images' | 'files' }
+export type InputRef = { artifactId?: string; datasetId?: string; versionId?: string; kind?: 'images' | 'files' | 'labels'; labelVersionId?: string }
 export type InferencePort = { name: string; description: string | null; required: boolean }
 export type InferenceStage = { stageId: string; stageVersionId: string; name: string; versionNumber: number; inputs: InferencePort[] }
 export type InferenceRequest = { workspaceId: string; name: string; stageVersionId: string; inputs: Record<string, InputRef> }
@@ -12,7 +12,7 @@ export function inferenceReady(stage: InferenceStage | undefined, inputs: Record
   return stage.inputs.every(port => {
     const ref = inputs[port.name]
     if (!ref) return !port.required
-    return ref.artifactId ? !ref.datasetId && !ref.versionId && !ref.kind : !!ref.datasetId && !!ref.versionId && (ref.kind === 'images' || ref.kind === 'files')
+    return ref.artifactId ? !ref.datasetId && !ref.versionId && !ref.kind && !ref.labelVersionId : !!ref.datasetId && !!ref.versionId && (ref.kind === 'labels' ? !!ref.labelVersionId : !ref.labelVersionId && (ref.kind === 'images' || ref.kind === 'files'))
   })
 }
 export async function inferenceRequest<T>(token: string, path: string, signal?: AbortSignal, body?: InferenceRequest): Promise<T> {
@@ -36,4 +36,13 @@ export async function downloadInferenceFile(token: string, runId: string, file: 
   if (!response.ok) throw new Error('추론 산출물을 내려받지 못했습니다. 권한과 연결을 확인해 주세요.')
   const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement('a')
   anchor.href = url; anchor.download = file.name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export type PredictionScore = { label: string; confidence: number }
+export type ImagePrediction = { imagePort: string; imageId: string | null; imagePath: string; status: string; predictedClass: string | null; confidence: number | null; scores: PredictionScore[]; error: string | null }
+export type InferenceResults = { classes: string[]; images: ImagePrediction[]; metrics: import('./models').ClassificationMetrics | null }
+export async function inferenceImage(token: string, runId: string, image: ImagePrediction, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(`/api/model-inference/runs/${encodeURIComponent(runId)}/images/${encodeURIComponent(image.imagePort)}/${encodeURIComponent(image.imageId ?? '')}`, { headers: { Authorization: `Bearer ${token}` }, signal })
+  if (!response.ok) throw new Error('원본 이미지를 불러오지 못했습니다. 이미지 조회 권한과 입력 파일 상태를 확인하세요.')
+  return response.blob()
 }

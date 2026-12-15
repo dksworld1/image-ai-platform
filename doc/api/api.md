@@ -589,3 +589,18 @@ Detail은 item, execution(기존 StageExecution.Detail 또는 아직 실행 결�
 `Item={run,stageName,stageVersionNumber}`. run은 runId,workspaceId,name,stageVersionId,stageRunId,status,error,startedAt,finishedAt 및 감사 4컬럼이다. 상태는 QUEUED/RUNNING/SUCCEEDED/FAILED. stageRunId는 엔진 완료 시 연결되며 실행 준비 실패는 NULL일 수 있다.
 
 선택 목록/접수는 `model:inference:run`, 이력/상세/다운로드는 `model:inference:read`. 실제 하위 기능의 스테이지·아티팩트·데이터셋 권한도 필요하다. 모든 대상은 활성 공간 멤버십과 동일 공간 조건을 확인한다. 잘못된 필수/미정의 포트·입력 형식·미공개 스테이지는 400, 접근 거부는 403, 없는 실행·데이터셋 버전은 404. 형식 선언이 없는 외부 입력에 대해 모델·파일 내용의 의미적 호환성을 자동 판정하지 않는다.
+
+## 실제 이미지 분류 모델과 결과
+
+2026-12-15, [ADR-069](../decisions/ADR-069-image-classification-workflow.md).
+
+- `GET /api/models?workspaceId=...`: 성공한 학습의 AVAILABLE model 출력 목록. `{artifactId,trainingRunId,name,datasetName,datasetVersionNumber,stageName,stageVersionNumber,createdAt}[]`. 이름은 학습 이름이다.
+- `GET /api/models/{artifactId}`: `{item,metadata}`. metadata에는 제공된 경우 format, algorithm, classes, preprocessing, metrics만 담는다. 전체 가중치·학습 파일 목록은 전송하지 않는다. 모델 JSON이 없는 기존 사용자 정의 모델은 빈 메타데이터를 허용한다.
+- 모델 조회는 `model:training:read` 또는 `model:inference:run`과 아티팩트 읽기 권한·공간 멤버십을 요구한다.
+- `GET /api/model-inference/runs/{id}/results`: `{classes,images,metrics}`. images 행은 `{imagePort,imageId,imagePath,status,predictedClass,confidence,scores:[{label,confidence}],error}`다. 원본 경로를 접수 입력에 매핑하지 못하면 imageId는 NULL이다. 평가 잡은 images가 비고 metrics를 반환한다. 해당 표준 결과가 없는 기존 잡은 빈 배열/NULL을 반환한다.
+- `GET /api/model-inference/runs/{id}/images/{port}/{imageId}`: 해당 잡의 실제 결과에 연결된 입력 원본 이미지. 이미지 MIME·no-store 응답. 관련 없는 ID는 404, 공간/원본 조회 권한 부족은 403이다.
+- 결과·이미지 API는 `model:inference:read`와 기존 실행·아티팩트/데이터셋 읽기 권한을 유지한다. PNG/JPEG/GIF/BMP MIME의 원본을 지원한다. 잘못된 표준 결과나 5MB 초과 화면 JSON은 400이다.
+
+추론 접수 InputRef에 평가 라벨용 `{datasetId,versionId,kind:"labels",labelVersionId}`를 추가한다. 공개 입력 포트의 필수/선택 규칙은 동일하다. 같은 이미지 버전의 라벨만 조회하고 업무 접수에서 labels.json/csv 아티팩트로 복사·고정한 뒤 기존 artifactId 참조로 저장한다. 기존 `{artifactId}`와 `{datasetId,versionId,kind:"images"|"files"}`는 유지한다. 직접 스테이지 실행 API에서 labelVersionId를 지정하면 400이며 업무 API를 사용해야 한다.
+
+labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한다. 모델/예측/지표의 세부 JSON 규약은 [이미지 분류 구현 기록](../plans/backend/model-classification-workflow.md#예측평가-규약)을 따른다. 기본 플러그인의 형식 검증을 범용 포트 타입 검증으로 해석하지 않는다.

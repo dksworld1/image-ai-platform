@@ -229,4 +229,10 @@ app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자�
 
 ## 모델 추론 실행
 
-모델 추론 업무 모듈은 공개 스테이지의 외부 입력 선언에 따라 포트별 데이터셋 버전·아티팩트를 연결한다. `model_inference_run/input`에 접수와 고정 참조를 저장한 뒤 인증 컨텍스트를 넘긴 JVM 풀에서 기존 StageExecutionService를 호출한다. 학습과 같은 엔진·프로세서 시도·입출력 계통을 재사용한다. 상세 결과는 포트별 최종 산출물과 실행 로그이며 결과 유형별 시각화는 미구현이다. [ADR-068](../decisions/ADR-068-stage-first-model-inference.md)을 따른다.
+모델 추론 업무 모듈은 공개 스테이지의 외부 입력 선언에 따라 포트별 데이터셋 버전·아티팩트를 연결한다. `model_inference_run/input`에 접수와 고정 참조를 저장한 뒤 인증 컨텍스트를 넘긴 JVM 풀에서 기존 StageExecutionService를 호출한다. 학습과 같은 엔진·프로세서 시도·입출력 계통을 재사용한다. 상세 결과는 포트별 최종 산출물과 실행 로그이며 이미지 분류 결과 표·모달은 ADR-069에서 추가했다. 탐지·분할 시각화는 후속이다. [ADR-068](../decisions/ADR-068-stage-first-model-inference.md)을 따른다.
+
+## 실제 이미지 분류 · 2026-12-15
+
+학습·추론·독립 평가를 별도 Python 모듈/스테이지로 제공한다. 학습의 model 출력은 기존 아티팩트로 보관하고 모델 카탈로그는 기존 실행 관계의 조회로 구성한다. 신규 DB 엔티티나 별도 실행 서버를 추가하지 않았다. JSON 모델이 클래스·전처리·계수·분할·지표를 보존한다.
+
+LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬을 생성한다. InferenceResultService는 완료된 표준 결과 아티팩트를 접수 입력의 원본 이미지와 연결하고 동일 공간/권한 경계 안에서 제공한다. 프런트는 분류 결과 표·이미지 상세 모달·지표를 표시하며 기존 실행엔진과 파일·로그 다운로드를 유지한다. [ADR-069](../decisions/ADR-069-image-classification-workflow.md)을 따른다.

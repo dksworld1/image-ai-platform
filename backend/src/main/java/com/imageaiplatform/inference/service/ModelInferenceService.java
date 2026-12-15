@@ -37,15 +37,16 @@ public class ModelInferenceService {
     private final ArtifactService artifacts;
     private final AuthorizationService authorization;
     private final TransactionTemplate transaction;
+    private final com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts;
     private final ExecutorService executor;
 
     public ModelInferenceService(ModelInferenceDao dao, StageDao stageDao, StageService stages, StageExecutionService engine,
-            DatasetVersionService datasets, ArtifactService artifacts, AuthorizationService authorization,
+            DatasetVersionService datasets, ArtifactService artifacts, AuthorizationService authorization, com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager,
             @Value("${app.inference.max-concurrent-runs}") Integer parallelism) {
-        this.dao=dao; this.stageDao=stageDao; this.stages=stages; this.engine=engine;
+        this.labelArtifacts=labelArtifacts;this.dao=dao; this.stageDao=stageDao; this.stages=stages; this.engine=engine;
         this.datasets=datasets; this.artifacts=artifacts; this.authorization=authorization;
-        transaction=new TransactionTemplate(manager);
+        transaction=new TransactionTemplate(manager);transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
         executor=Executors.newFixedThreadPool(parallelism,Thread.ofPlatform().daemon().name("model-inference-",0).factory());
     }
 
@@ -95,7 +96,12 @@ public class ModelInferenceService {
             var time=now();var id=UUID.randomUUID().toString();var inputs=new ArrayList<Input>();
             for(var entry:request.inputs().entrySet()) {
                 var ref=entry.getValue();require(ref!=null,"입력 참조가 없습니다: "+entry.getKey());
-                var display=validateInput(request.workspaceId(),ref);
+                String display;
+                if(ref.labelVersionId()!=null) {
+                    require(ref.artifactId()==null&&ref.datasetId()!=null&&ref.versionId()!=null&&"labels".equals(ref.kind()),"라벨 입력의 데이터셋·고정 버전·라벨 버전을 확인해 주세요.");
+                    var snapshot=labelArtifacts.create(request.workspaceId(),ref.datasetId(),ref.versionId(),ref.labelVersionId());
+                    display="라벨 스냅샷 · "+ref.labelVersionId();ref=new StageExecution.InputRef(snapshot.artifactId(),null,null,null);
+                } else display=validateInput(request.workspaceId(),ref);
                 inputs.add(new Input(id,entry.getKey(),ref.artifactId(),ref.datasetId(),ref.versionId(),ref.kind(),display,time,time,actor,actor));
             }
             var value=new Run(id,request.workspaceId(),name,version.stageVersionId(),null,"QUEUED",null,null,null,time,time,actor,actor);

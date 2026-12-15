@@ -43,3 +43,7 @@
 CHECK: artifact_id만 지정하거나 dataset_id·version_id·kind를 모두 지정한다. dataset과 version 소속은 서비스가 확인한다. 선택 입력을 생략하면 행을 만들지 않는다. 인덱스: artifact_id, version_id.
 
 두 테이블 모두 감사 4컬럼을 명시적으로 기록하며 기본값은 없다. 모든 FK는 NO ACTION이다. 감사 작업자 컬럼에는 사용자 FK를 두지 않는다. 입력 버전/아티팩트 FK는 대기 단계부터 삭제를 제한한다.
+
+## 평가 라벨 입력 확장 · 2026-12-15
+
+DDL 변경은 없다. 업무 API의 kind=labels·labelVersionId는 접수 시 AVAILABLE 라벨 스냅샷으로 변환한다. model_inference_input에는 기존 artifact_id만 저장하고 dataset_id/version_id/kind는 NULL이다. 원본 데이터셋/이미지 버전/라벨 버전·체크섬은 라벨 스냅샷 JSON에 보존한다. labelVersionId를 엔진에 직접 넘기지 않는다.

@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { downloadTrainingFile, isActiveTraining, trainingRequest, type TrainingDetail } from '../api/modelTraining'
+import { modelRequest, type ModelDetail } from '../api/models'
+import ClassificationMetrics from './ClassificationMetrics'
 import { statusName } from './ModelTrainingPage'
 
 export default function ModelTrainingResultPage({ accessToken }: { accessToken: string }) {
   const runId = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).at(-1) ?? '')
   const [detail, setDetail] = useState<TrainingDetail | null>(null)
+  const [model, setModel] = useState<ModelDetail | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -16,6 +19,14 @@ export default function ModelTrainingResultPage({ accessToken }: { accessToken: 
     }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '학습 결과 조회 실패') })
     return () => { controller.abort(); clearTimeout(timer) }
   }, [accessToken, runId, attempt])
+  useEffect(() => {
+    const file = detail?.files.find(file => file.portName === 'model' && file.name === 'model.json')
+    if (!file) return
+    const controller = new AbortController()
+    modelRequest<ModelDetail>(accessToken, '/' + encodeURIComponent(file.artifactId), controller.signal).then(value => { if (!controller.signal.aborted) setModel(value) })
+      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '모델 지표 조회 실패') })
+    return () => controller.abort()
+  }, [detail, accessToken])
   const item = detail?.item
   return <section className="model-training-result" aria-labelledby="training-result-title">
     <p className="page-location">모델 / 모델 학습 / 실행 상세</p><h1 id="training-result-title">{item?.run.name ?? '학습 실행 상세'}</h1>
@@ -34,6 +45,7 @@ export default function ModelTrainingResultPage({ accessToken }: { accessToken: 
       </dl>
       {item.run.error && <p role="alert">{item.run.error}</p>}
       {isActiveTraining(item.run.status) && <p>진행 상태를 자동으로 갱신합니다. 완료 후 산출물과 로그를 확인할 수 있습니다.</p>}
+      {model?.metadata.metrics && <ClassificationMetrics metrics={model.metadata.metrics} />}
       <h2>학습 산출물</h2>
       {detail?.files.length ? <ul className="training-output-files">{detail.files.map(file => <li key={file.fileId}><span>{file.portName === 'model' ? '모델' : file.portName}</span> <button type="button" onClick={() => { setError(''); void downloadTrainingFile(accessToken, runId, file).catch(reason => setError(reason instanceof Error ? reason.message : '다운로드 실패')) }}>{file.name}</button> <small>{file.sizeBytes.toLocaleString()} bytes</small></li>)}</ul>
         : <p>{item.run.status === 'SUCCEEDED' ? '등록된 산출물이 없습니다.' : '아직 확정된 산출물이 없습니다.'}</p>}

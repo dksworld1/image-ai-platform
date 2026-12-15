@@ -13,7 +13,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
     return path + (id ? '?datasetId=' + encodeURIComponent(id) : '')
   }
   return (
-    <div className={`app-layout${['/model-inference', '/model-training', '/pipelines', '/stages/image-processing', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions', '/datasets/labels'].includes(currentPath) ? ' dataset-list-layout' : ''}`}>
+    <div className={`app-layout${['/models', '/model-inference', '/model-training', '/pipelines', '/stages/image-processing', '/datasets', '/datasets/manage', '/datasets/images', '/datasets/versions', '/datasets/labels'].includes(currentPath) || currentPath.startsWith('/model-inference/runs/') ? ' dataset-list-layout' : ''}`}>
       <header className="app-header">
         <a className="brand" href="/">Image AI Platform</a>
         <div className="header-account">
@@ -51,6 +51,7 @@ export default function AppLayout({ children, userId, username, onLogout, curren
           </ul>
         </details>
         <a className="navigation-link" href="/model-training" aria-current={currentPath.startsWith('/model-training') ? 'page' : undefined}>모델 학습</a>
+        <a className="navigation-link" href="/models" aria-current={currentPath === '/models' ? 'page' : undefined}>모델 목록</a>
         <a className="navigation-link" href="/model-inference" aria-current={currentPath.startsWith('/model-inference') ? 'page' : undefined}>모델 추론</a>
         <a className="navigation-link" href="/pipelines" aria-current={currentPath === '/pipelines' ? 'page' : undefined}>파이프라인 편집</a>
         {developer && <a className="navigation-link" href="/developer" aria-current={currentPath === '/developer' ? 'page' : undefined}>개발자 도구</a>}

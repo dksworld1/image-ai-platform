@@ -32,3 +32,9 @@ test('필수 포트 오류와 권한 오류를 사용자에게 전달한다', as
   fetch.mock.mockImplementation(async () => new Response('', { status: 403 }))
   await assert.rejects(inferenceRequest('token', '/runs'), /워크스페이스 멤버십/)
 })
+test('평가 라벨은 고정 이미지 버전과 연관 라벨 버전을 함께 요구한다', () => {
+  const stage = { inputs: [{ name: 'labels', required: true }] }
+  assert.equal(inferenceReady(stage, { labels: { datasetId: 'd', versionId: 'v', kind: 'labels' } }), false)
+  assert.equal(inferenceReady(stage, { labels: { datasetId: 'd', versionId: 'v', kind: 'labels', labelVersionId: 'l' } }), true)
+  assert.equal(inferenceReady(stage, { labels: { artifactId: 'a', labelVersionId: 'l' } }), false)
+})

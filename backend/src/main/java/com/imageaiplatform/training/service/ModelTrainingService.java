@@ -2,9 +2,6 @@ package com.imageaiplatform.training.service;
 
 import com.imageaiplatform.training.dao.ModelTrainingDao;
 import com.imageaiplatform.training.domain.ModelTraining.*;
-import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot;
-import com.imageaiplatform.dataset.service.DatasetLabelService;
-import com.imageaiplatform.dataset.service.DatasetVersionService;
 import com.imageaiplatform.stage.dao.StageDao;
 import com.imageaiplatform.stage.service.StageService;
 import com.imageaiplatform.stage.service.StageExecutionService;
@@ -12,8 +9,6 @@ import com.imageaiplatform.stage.domain.StageExecution;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.imageaiplatform.auth.service.AuthorizationService;
 import jakarta.annotation.PreDestroy;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -27,18 +22,18 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.*;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class ModelTrainingService {
     private final ModelTrainingDao dao;private final StageDao stageDao;private final StageService stages;
-    private final DatasetVersionService datasets;private final DatasetLabelService labels;private final ArtifactService artifacts;
+    private final ArtifactService artifacts;
     private final StageExecutionService engine;private final AuthorizationService authorization;private final TransactionTemplate transaction;
-    private final ExecutorService executor;private final JsonMapper json=JsonMapper.builder().build();
-    public ModelTrainingService(ModelTrainingDao dao,StageDao stageDao,StageService stages,DatasetVersionService datasets,
-            DatasetLabelService labels,ArtifactService artifacts,StageExecutionService engine,AuthorizationService authorization,
+    private final com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts;
+    private final ExecutorService executor;
+    public ModelTrainingService(ModelTrainingDao dao,StageDao stageDao,StageService stages,
+            ArtifactService artifacts,com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts,StageExecutionService engine,AuthorizationService authorization,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager,@Value("${app.training.max-concurrent-runs}") Integer parallelism){
-        this.dao=dao;this.stageDao=stageDao;this.stages=stages;this.datasets=datasets;this.labels=labels;this.artifacts=artifacts;this.engine=engine;this.authorization=authorization;
+        this.labelArtifacts=labelArtifacts;this.dao=dao;this.stageDao=stageDao;this.stages=stages;this.artifacts=artifacts;this.engine=engine;this.authorization=authorization;
         transaction=new TransactionTemplate(manager);transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         executor=Executors.newFixedThreadPool(parallelism,Thread.ofPlatform().daemon().name("model-training-",0).factory());
     }
@@ -64,25 +59,7 @@ public class ModelTrainingService {
             var stage=stages.get(stageVersion.stageId(),stageVersion.stageVersionId());
             if(!stage.stage().workspaceId().equals(request.workspaceId()))throw new AccessDeniedException("다른 공간의 스테이지는 사용할 수 없습니다.");
             require("PUBLISHED".equals(stage.version().status())&&compatible(stageVersion.stageVersionId()),"images·labels 입력과 model 출력이 있는 공개 스테이지를 선택해 주세요.");
-            if(datasets.targets().stream().noneMatch(d->d.datasetId().equals(request.datasetId())&&d.workspaceId().equals(request.workspaceId())))throw new AccessDeniedException("같은 공간의 데이터셋을 선택해 주세요.");
-            var entries=datasets.entries(request.datasetId(),request.datasetVersionId()).stream().filter(e->"images".equals(e.kind())).toList();
-            require(!entries.isEmpty(),"이미지가 있는 데이터셋 버전을 선택해 주세요.");
-            // 같은 이미지 버전에 속한 라벨만 읽으며, 덮어쓰기와 섞이지 않도록 동일 RR 트랜잭션에서 복사합니다.
-            var snapshot=labels.detail(request.datasetId(),request.datasetVersionId(),request.labelVersionId());
-            var assigned=new HashMap<String,DatasetLabelSnapshot.Image>();snapshot.images().forEach(image->assigned.put(image.imageId(),image));
-            require(entries.stream().allMatch(e->assigned.containsKey(e.entryId())&&!assigned.get(e.entryId()).labels().isEmpty()),"모든 이미지의 라벨을 입력한 버전을 선택해 주세요.");
-            var images=new ArrayList<Map<String,Object>>();var csv=new StringBuilder("image_id,image_path,label,image_attributes_json,label_attributes_json\r\n");
-            for(var entry:entries){
-                var image=assigned.get(entry.entryId());var value=new LinkedHashMap<String,Object>();
-                value.put("imageId",entry.entryId());value.put("imagePath",entry.originalFilename());value.put("attributesJson",image.attributesJson());value.put("labels",image.labels());images.add(value);
-                for(var assignment:image.labels())csv.append(csv(entry.entryId())).append(',').append(csv(entry.originalFilename())).append(',').append(csv(assignment.name())).append(',')
-                    .append(csv(image.attributesJson())).append(',').append(csv(assignment.attributesJson())).append("\r\n");
-            }
-            var payload=new LinkedHashMap<String,Object>();payload.put("schemaVersion",1);payload.put("datasetId",request.datasetId());payload.put("datasetVersionId",request.datasetVersionId());
-            payload.put("labelVersion",snapshot.version());payload.put("classes",snapshot.labels());payload.put("images",images);
-            var artifact=artifacts.createArtifact(request.workspaceId(),"labels","image-label-mapping","1","학습 시점 라벨 스냅샷",null,false);
-            addFile(artifact.artifactId(),"labels.json","application/json",json.writeValueAsBytes(payload));
-            addFile(artifact.artifactId(),"labels.csv","text/csv",csv.toString().getBytes(StandardCharsets.UTF_8));artifacts.completeArtifact(artifact.artifactId());
+            var artifact=labelArtifacts.create(request.workspaceId(),request.datasetId(),request.datasetVersionId(),request.labelVersionId());
             var now=now();var value=new Run(UUID.randomUUID().toString(),request.workspaceId(),name,request.datasetId(),request.datasetVersionId(),request.labelVersionId(),artifact.artifactId(),request.stageVersionId(),null,"QUEUED",null,null,null,now,now,actor,actor);
             dao.insert(value);return value;
         });
@@ -122,12 +99,10 @@ public class ModelTrainingService {
     private Run accessible(String id){var run=dao.run(id);if(run==null)throw new NoSuchElementException("학습 실행이 없습니다.");member(run.workspaceId());return run;}
     private void member(String workspace){if(!Boolean.TRUE.equals(stageDao.isMember(workspace,actor())))throw new AccessDeniedException("활성 워크스페이스 멤버십이 필요합니다.");}
     private boolean compatible(String version){return stageDao.inputs(version).stream().map(p->p.inputName()).collect(java.util.stream.Collectors.toSet()).equals(Set.of("images","labels"))&&stageDao.outputs(version).stream().anyMatch(p->p.outputName().equals("model"));}
-    private void addFile(String artifact,String name,String type,byte[] contents){artifacts.addFile(artifact,name,type,new ByteArrayInputStream(contents),(long)contents.length);}
     private void update(Run run,String status,String stageRunId,String error,OffsetDateTime start,OffsetDateTime finish){
         var values=new HashMap<String,Object>();values.put("id",run.runId());values.put("status",status);values.put("stageRunId",stageRunId);values.put("error",error==null?null:error.substring(0,Math.min(2000,error.length())));
         values.put("startedAt",start);values.put("finishedAt",finish);values.put("now",now());values.put("actor",run.createdBy());dao.update(values);
     }
-    private static String csv(String value){return "\""+(value==null?"":value.replace("\"","\"\""))+"\"";}
     private static String actor(){return SecurityContextHolder.getContext().getAuthentication().getName();}
     private static OffsetDateTime now(){return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);}
     private static void require(boolean value,String message){if(!value)throw new IllegalArgumentException(message);}

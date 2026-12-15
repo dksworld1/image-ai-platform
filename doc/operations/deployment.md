@@ -550,3 +550,43 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 - headless Chromium에서 스테이지 우선 폼 생성, 필수/선택 입력, 입력 종류·스테이지 변경 시 연결 해제, 학습 결과 아티팩트 선택, HTTP 202 후 이력 이동·성공 갱신, 4개 내부 컬럼 경계 핸들, 상세 연결·로그·다운로드 및 직접 새로고침을 확인했다.
 - Linux 표준 `bin/start-local-backend.sh`로 기존 앱을 재시작하고 GET `/api/health`의 UP을 확인했다. 앞선 작업의 별도 local 미리보기 DB·외부 YAML을 재사용해 V40을 적용했으며, 기존 기본 로컬 DB를 삭제하거나 수정하지 않았다.
 - 브라우저 실행 fixture는 무시되는 미리보기 저장소의 입력 연결 검사용 Python 모듈이다. 실제 모델 정확도나 분류·탐지 알고리즘의 검증을 의미하지 않으며, 소스·seed에 샘플 추론 알고리즘을 추가하지 않았다.
+
+## 이미지 분류 학습·추론·평가
+
+2026-12-15, 사용자 과제 1~4 구현. [계약·출처·검증](../plans/backend/model-classification-workflow.md), [ADR-069](../decisions/ADR-069-image-classification-workflow.md).
+
+- `application-local.yaml`에 local-image-classification-train-v1/infer-v1/evaluate-v1과 배포 폴더를 명시한다. DB runtimeRef=local-python이 실제 Python을 결정한다.
+- local 전용 `R__local_zz_image_classification.sql`은 공통 공간 두 곳에 프로세서·버전·포트·스테이지·연결·공개 버전을 등록한다. 이미 있는 행/공개 버전을 덮어쓰지 않는다. 새 DDL이나 기동 스캔은 없다. 운영에는 자동 등록하지 않으며 운영자는 해당 배포 경로·실행 환경을 준비하고 기존 매니페스트 등록/스테이지 저장·공개 API로 등록한다.
+- 운영 Python에 모듈별 requirements.txt를 설치해야 한다. 학습/평가는 Pillow·NumPy·scikit-learn, 추론은 Pillow·NumPy를 사용한다. 코드가 실행 중 pip 설치나 외부 모델 다운로드를 수행하지 않는다. 이번 검증 환경은 Pillow 12.3.0, NumPy 2.3.5, scikit-learn 1.8.0이다.
+- 예측/지표 JSON 조회는 5MB 이하이며 기존 파일 다운로드는 유지한다. 취소·로그 전문·서버 중단 복구·GPU 작업 제한은 추가하지 않았다.
+
+검증 준비(저장소 루트):
+
+```bash
+python3 -m pip install -r backend/plugins/local/image-classification-train-v1/requirements.txt
+python3 backend/src/test/python/collect_digits.py backend/target/ml-digits
+python3 -m unittest discover -s backend/src/test/python -p 'test_classification_plugins.py'
+mvn -f backend/pom.xml test -Dtest=ClassificationWorkflowTest,ModelTrainingTest,ModelInferenceTest,StageExecutionTest,ProcessorManifestTest
+node frontend/test/model-training.test.cjs
+node frontend/test/model-inference.test.cjs
+npm run build --prefix frontend
+```
+
+수집 스크립트는 최초 UCI 원본 ZIP을 내려받고 이후 파일을 재사용한다. ClassificationWorkflowTest는 수집 파일이 없으면 안내와 함께 건너뛰므로 실제 이미지 검증 시 반드시 먼저 수집한다. Python 플러그인 테스트 및 브라우저 테스트에는 수집 이미지와 위 Python 의존성이 필요하다. 원본 ZIP/PNG는 target 아래에만 두며 Git에 포함하지 않는다.
+
+local 백엔드와 Vite preview를 실행한 뒤 Playwright가 설치된 환경에서 다음처럼 브라우저 흐름을 재현한다. 이 테스트는 local admin으로 테스트 데이터셋·라벨·학습·추론·평가 잡을 새로 생성한다. 두 서버의 포트는 local.settings.ps1을 읽는다.
+
+```bash
+node frontend/test/classification-workflow.e2e.cjs
+# Playwright를 외부 도구 경로에서 사용할 때:
+node frontend/test/classification-workflow.e2e.cjs /path/to/node_modules/playwright
+```
+
+실제 실행한 검증:
+
+- Java 21에서 관련 백엔드 23개 통과. 라벨 처리 추출 정리 후 영향받는 학습/전체 흐름 5개를 재실행해 통과했다. JSON 오류 변환 수정 후 실제 전체 흐름도 재확인했다.
+- Python 실제 분류 5개, 프런트 학습 3·추론 4개 통과, TypeScript/Vite 빌드 성공.
+- 실제 400장 수집·API 등록과 headless Chromium의 학습→모델 목록/선택→추론→원본 이미지 모달/필터→평가/재조회 통과. validation 정확도 96.67%, 독립 test 정확도 82.00%, macro F1 0.8075.
+- Cloud 검증에는 기본 DB를 유지한 채 외부 YAML(`/tmp/ml-preview.yaml`)로 별도의 `backend/data/ml-classification-preview/` DB·파일·실행 경로를 지정했다. 표준 Linux 시작 스크립트와 spring.config.additional-location을 사용했으며 프로젝트에 환경 변수 설정을 추가하지 않았다. 브라우저 산출물은 backend/target/ml-*.png와 ml-workflow-result.json에 저장했다.
+
+최종 코드로 Linux 표준 백엔드 시작 스크립트를 재실행하고 `/api/health`의 UP을 확인했다. 재시작 뒤 기존 추론 100행·원본 이미지 디코딩·모달 이전/다음·Escape 닫기·평가 지표 조회도 headless Chromium에서 다시 확인했다.

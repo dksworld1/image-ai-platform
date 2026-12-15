@@ -11,6 +11,12 @@ app:
     deployments:
       - code-ref: local-image-rotate-v1
         directory: ./plugins/local/image-rotate-v1
+      - code-ref: local-image-classification-train-v1
+        directory: ./plugins/local/image-classification-train-v1
+      - code-ref: local-image-classification-infer-v1
+        directory: ./plugins/local/image-classification-infer-v1
+      - code-ref: local-image-classification-evaluate-v1
+        directory: ./plugins/local/image-classification-evaluate-v1
     runtimes:
       - runtime-ref: local-python
         executable: python3

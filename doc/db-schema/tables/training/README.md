@@ -9,3 +9,6 @@
 | [model_training_run](model-training-run.md) | 이미지·라벨·스테이지 선택, 입력 복사본 및 실제 실행 연결 |
 
 [사용 흐름](../../../plans/backend/model-training-workflow.md) · [ADR-067](../../../decisions/ADR-067-model-training-workflow.md)
+
+
+2026-12-15: 모델 목록은 성공한 model_training_run의 stage_run_output→stage_output(model)→AVAILABLE artifact 조회로 구성하며 모델 전용 테이블을 추가하지 않았다. 모델 내용과 지표는 model.json에 보존한다. [ADR-069](../../../decisions/ADR-069-image-classification-workflow.md).

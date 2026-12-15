@@ -7,6 +7,8 @@
 - [화면 스토리보드](storyboards/README.md): 기능별 화면 구성 이미지, 사용자 흐름과 설계 상태
 - [이미지 관리 스토리보드](storyboards/image-management/README.md): 목록·일반/수정 업로드·원본 상세의 설계와 현재 구현 기록
 
+- [실제 이미지 분류 학습·추론·평가](plans/backend/model-classification-workflow.md): 과제 1~4 구현·실제 이미지 검증, 모델 목록과 이미지별 결과 모달
+- [모델 학습·추론 향후 과제](plans/backend/model-ml-follow-up.md): 실제 모델 연동·결과 활용·장시간 운영의 남은 과제 및 추천 검토 순서
 - [모델 학습 화면과 실행](decisions/ADR-067-model-training-workflow.md): 연관 라벨 선택·공개 스테이지 실행·이력/새 학습 탭
 - [제품 개요](product/project-overview.md): 제품 목적과 주요 기능
 - [기능 정의서](product/functional-specification.md): 확정된 3단계 기능 분류, 기능 ID 및 미정 세부 정책
