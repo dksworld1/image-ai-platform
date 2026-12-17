@@ -1,10 +1,51 @@
 import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
-import { startInitialDatasetDraft, deleteDatasetVersion, fetchDatasetVersionDrafts, fetchDatasetVersions, fetchVersionEntries, fetchVersionContent, fetchVersionThumbnail, publishDatasetVersionDraft, saveDatasetVersionDraft, startDatasetVersionDraft, type DatasetVersion, type DatasetVersionDraft, type DatasetVersionEntry } from '../api/datasetVersions'
+import { startInitialDatasetDraft, deleteDatasetVersion, fetchDatasetVersionDrafts, fetchDatasetVersions, fetchVersionEntries, fetchVersionContent, fetchVersionThumbnail, publishDatasetVersionDraft, saveDatasetVersionDraft, saveVersionDescription, startDatasetVersionDraft, type DatasetVersion, type DatasetVersionDraft, type DatasetVersionEntry, type VersionDescription } from '../api/datasetVersions'
 
 import DatasetFileGridScroll from './DatasetFileGridScroll'
+import ImageDetailModal from './ImageDetailModal'
 
 const dateTime = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 const detailTabs = { images: '이미지', files: '데이터 파일' } as const
+
+function AdditionalDescription({ target, save }: {
+  target: DatasetVersion | DatasetVersionEntry
+  save: (text: string) => Promise<VersionDescription | null>
+}) {
+  const label = 'entryId' in target ? target.originalFilename : `버전 ${target.versionNumber}`
+  const original = target.additionalDescription ?? ''
+  const [draft, setDraft] = useState<string | null>(() => 'kind' in target && target.kind === 'images' ? original : null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit() {
+    if (draft === null || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      if (await save(draft)) setDraft(null)
+      else window.alert('추가 설명이 먼저 수정되었습니다. 화면을 새로고침한 후 다시 작성해 주세요.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '추가 설명을 저장하지 못했습니다.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (draft === null) return <div className="version-extra">
+    {original && <span className="version-description">{original}</span>}
+    <button type="button" className="dataset-name-button" onClick={() => setDraft(original)}
+      aria-label={`${label} 추가 설명 ${original ? '수정' : '작성'}`}>추가 설명 {original ? '수정' : '작성'}</button>
+  </div>
+  return <form className="version-extra" onSubmit={event => { event.preventDefault(); void submit() }}>
+    <label>추가 설명
+      <textarea className="image-description-input" aria-label={`${label} 추가 설명`} maxLength={2000} rows={3}
+        disabled={saving} value={draft} onChange={event => setDraft(event.target.value)} />
+    </label>
+    <button type="submit" className="primary-action" disabled={saving || draft === original}>{saving ? '저장 중…' : '저장'}</button>
+    <button type="button" className="secondary-action" disabled={saving} onClick={() => setDraft(null)}>취소</button>
+    {error && <span role="alert" className="login-error">{error}</span>}
+  </form>
+}
 
 export function VersionThumbnail({ datasetId, versionId, entry, accessToken }: {
   datasetId: string; versionId: string; entry: DatasetVersionEntry; accessToken: string
@@ -66,6 +107,8 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
   const [versionId, setVersionId] = useState(() => new URLSearchParams(location.search).get('versionId') ?? '')
   const showDetail = versionId !== '' && draftId === ''
   const [entries, setEntries] = useState<DatasetVersionEntry[] | null>(null)
+  const [detailImageId, setDetailImageId] = useState('')
+  const detailImage = entries?.find(entry => entry.kind === 'images' && entry.entryId === detailImageId)
   const [detailKind, setDetailKind] = useState<DatasetVersionEntry['kind']>('images')
   const [error, setError] = useState<string | null>(null)
   const [entryError, setEntryError] = useState<string | null>(null)
@@ -83,12 +126,13 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
   const busy = creating || restoring || savingDraft || deleting || editorBusy
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
   const [downloading, setDownloading] = useState(false)
-  const [selectedEntries, setSelectedEntries] = useState<Set<DatasetVersionEntry>>(new Set())
+  const [selectedEntries, setSelectedEntries] = useState<Set<string>>(new Set())
   const createRequest = useRef<AbortController | null>(null)
   const restoreRequest = useRef<AbortController | null>(null)
   const downloadRequest = useRef<AbortController | null>(null)
   const submitting = useRef(false)
   const selected = versions?.find(version => version.versionId === versionId)
+  const selectedId = selected?.versionId
   const draft = drafts.find(item => item.draftId === draftId)
   const visibleEntries = entries?.filter(entry => entry.kind === detailKind)
   const allEntriesSelected = !!visibleEntries?.length && selectedEntries.size === visibleEntries.length
@@ -107,14 +151,14 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
   }, [datasetId, accessToken, refreshKey, attempt])
   useEffect(() => {
     const controller = new AbortController()
-    setEntries(null); setEntryError(null)
+    setEntries(null); setEntryError(null); setDetailImageId('')
     downloadRequest.current?.abort(); downloadRequest.current = null; setDownloading(false)
     setSelectedEntries(new Set())
-    if (selected && showDetail) fetchVersionEntries(datasetId, selected.versionId, accessToken, controller.signal).then(items => {
+    if (selectedId && showDetail) fetchVersionEntries(datasetId, selectedId, accessToken, controller.signal).then(items => {
       if (!controller.signal.aborted) setEntries(items)
     }).catch((reason: unknown) => { if (!controller.signal.aborted) setEntryError(reason instanceof Error ? reason.message : '버전 파일을 불러오지 못했습니다.') })
     return () => controller.abort()
-  }, [datasetId, accessToken, selected, entryAttempt, showDetail])
+  }, [datasetId, accessToken, selectedId, entryAttempt, showDetail])
   useEffect(() => () => { createRequest.current?.abort(); restoreRequest.current?.abort(); downloadRequest.current?.abort() }, [])
 
   useEffect(() => { onBusyChange(busy || editing) }, [busy, editing, onBusyChange])
@@ -238,7 +282,7 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
     let failure: string | null = null
     try {
       for (const entry of visibleEntries) {
-        if (!pending.has(entry)) continue
+        if (!pending.has(entry.entryId)) continue
         const blob = await fetchVersionContent(datasetId, selected.versionId, entry, accessToken, controller.signal)
         if (controller.signal.aborted) return
         const url = URL.createObjectURL(blob)
@@ -249,7 +293,7 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
         link.click()
         link.remove()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-        pending.delete(entry)
+        pending.delete(entry.entryId)
       }
     } catch (reason: unknown) {
       failure = reason instanceof Error ? reason.message : '다운로드하지 못했습니다.'
@@ -267,8 +311,20 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
     }
   }
 
+  function descriptionEditor(target: DatasetVersion | DatasetVersionEntry) {
+    const entry = 'entryId' in target ? target : undefined
+    return <AdditionalDescription key={entry?.entryId ?? versionId} target={target} save={async text => {
+      const saved = await saveVersionDescription(datasetId, versionId, entry, text, target.updatedAt, accessToken)
+      if (saved) {
+        if (entry) setEntries(rows => rows?.map(row => row === target ? { ...row, ...saved } : row) ?? null)
+        else setVersions(rows => rows?.map(row => row === target ? { ...row, ...saved } : row) ?? null)
+      }
+      return saved
+    }} />
+  }
+
   return <div className="dataset-version-panel">
-    <p className="field-description">영구 버전은 당시의 이미지·데이터 파일 목록과 설명을 고정합니다.</p>
+    <p className="field-description">영구 버전은 확정 당시의 파일과 설명을 유지합니다. 버전과 각 파일에 추가 설명을 작성할 수 있습니다.</p>
     {!showDetail && (editing || (versions?.length === 0 && drafts.length === 0)) && <form className="dataset-version-create" onSubmit={event => { event.preventDefault(); void create() }}>
       {draft && <><label htmlFor="dataset-draft-name">편집본 이름</label>
         <input id="dataset-draft-name" maxLength={200} disabled={busy} value={draftName} onChange={event => setDraftName(event.target.value)} /></>}
@@ -314,46 +370,63 @@ export default function DatasetVersionPanel({ datasetId, accessToken, refreshKey
       </VersionTable>}
     {showDetail && !selected && versions && <button className="secondary-action version-back" type="button" onClick={() => navigate('', '', true)}>버전 목록으로</button>}
     {showDetail && selected && <>
-      <button className="secondary-action version-back" type="button" disabled={busy} onClick={() => {
-        navigate('', '', true); setMessage(null); setAttempt(value => value + 1)
-      }}>버전 목록으로</button>
-      <button className="primary-action version-back" type="button" disabled={busy || downloading} onClick={() => { void restore() }}>{restoring ? '편집본 준비 중…' : '이 버전으로 편집'}</button>
-      <a className="secondary-action version-back" href={`/datasets/labels?${new URLSearchParams({ datasetId, versionId: selected.versionId })}`}>라벨 관리</a>
-      <div className="dataset-version-summary"><h2>버전 {selected.versionNumber} 상세</h2><p>데이터셋 이름: {selected.name}</p><p className="version-description">설명: {selected.description ?? '-'}</p><p className="field-description">버전 ID: {selected.versionId}</p></div>
-      <div className="management-tabs" role="tablist" aria-label="버전 파일 유형">
-        {(['images', 'files'] as const).map(kind => <button key={kind} id={`version-detail-tab-${kind}`} role="tab" type="button"
-          aria-controls="version-detail-files" aria-selected={detailKind === kind} disabled={busy || downloading}
-          onClick={() => { setDetailKind(kind); setSelectedEntries(new Set()) }}>{detailTabs[kind]}</button>)}
+      <div className="dataset-version-edit-actions">
+        <button className="secondary-action" type="button" disabled={busy} onClick={() => {
+          navigate('', '', true); setMessage(null); setAttempt(value => value + 1)
+        }}>버전 목록으로</button>
+        <button className="primary-action" type="button" disabled={busy || downloading} onClick={() => { void restore() }}>{restoring ? '편집본 준비 중…' : '이 버전으로 편집'}</button>
+        <a className="secondary-action" href={`/datasets/labels?${new URLSearchParams({ datasetId, versionId: selected.versionId })}`}>라벨 관리</a>
+      </div>
+      <div className="dataset-version-summary"><h2>버전 {selected.versionNumber} 상세</h2><p>데이터셋 이름: {selected.name}</p><p className="version-description">설명: {selected.description ?? '-'}</p><p className="field-description">버전 ID: {selected.versionId}</p>
+        {descriptionEditor(selected)}
+      </div>
+      <div className="dataset-list-heading">
+        <div className="management-tabs" role="tablist" aria-label="버전 파일 유형">
+          {(['images', 'files'] as const).map(kind => <button key={kind} id={`version-detail-tab-${kind}`} role="tab" type="button"
+            aria-controls="version-detail-files" aria-selected={detailKind === kind} disabled={busy || downloading}
+            onClick={() => { setDetailKind(kind); setSelectedEntries(new Set()) }}>{detailTabs[kind]}</button>)}
+        </div>
+        {!!visibleEntries?.length && <button className="secondary-action" type="button"
+          disabled={busy || downloading || selectedEntries.size === 0} onClick={() => { void downloadSelected() }}>
+          {downloading ? '다운로드 요청 중…' : `선택 다운로드 (${selectedEntries.size})`}
+        </button>}
       </div>
       <div id="version-detail-files" className="dataset-version-detail-files" role="tabpanel" aria-labelledby={`version-detail-tab-${detailKind}`}>
-      {!!visibleEntries?.length && <button className="secondary-action version-back" type="button"
-        disabled={busy || downloading || selectedEntries.size === 0} onClick={() => { void downloadSelected() }}>
-        {downloading ? '다운로드 요청 중…' : `선택 다운로드 (${selectedEntries.size})`}
-      </button>}
       {entryError ? <div role="alert"><p>{entryError}</p><button className="secondary-action" onClick={() => setEntryAttempt(value => value + 1)}>버전 파일 다시 불러오기</button></div>
         : !visibleEntries ? <p role="status">고정된 파일 목록을 불러오고 있습니다.</p>
         : visibleEntries.length === 0 ? <p role="status">이 버전에 등록된 {detailTabs[detailKind]} 항목이 없습니다.</p>
-        : <VersionTable key={detailKind} labels={['선택', ...(detailKind === 'images' ? ['썸네일'] : []), '원본 파일명', '파일 버전', '형식', '용량', '당시 설명']} caption={`버전 ${selected.versionNumber}의 ${detailTabs[detailKind]} ${visibleEntries.length}개`}
+        : <VersionTable key={detailKind} labels={['선택', ...(detailKind === 'images' ? ['썸네일'] : []), '원본 파일명', '파일 버전', '형식', '용량', '당시 설명', '추가 설명']} caption={`버전 ${selected.versionNumber}의 ${detailTabs[detailKind]} ${visibleEntries.length}개`}
           selectionHeader={<input type="checkbox" aria-label="모든 파일 선택" checked={allEntriesSelected} disabled={busy || downloading}
             ref={checkbox => { if (checkbox) checkbox.indeterminate = selectedEntries.size > 0 && !allEntriesSelected }}
-            onChange={event => setSelectedEntries(event.target.checked ? new Set(visibleEntries) : new Set())} />}>
+            onChange={event => setSelectedEntries(event.target.checked ? new Set(visibleEntries.map(entry => entry.entryId)) : new Set())} />}>
           {visibleEntries.map(entry => <tr key={`${selected.versionId}-${entry.entryId}`}>
-            <td><input type="checkbox" aria-label={`${entry.originalFilename} 선택`} disabled={busy || downloading} checked={selectedEntries.has(entry)}
+            <td><input type="checkbox" aria-label={`${entry.originalFilename} 선택`} disabled={busy || downloading} checked={selectedEntries.has(entry.entryId)}
               onChange={event => {
                 const checked = event.target.checked
                 setSelectedEntries(current => {
                   const next = new Set(current)
-                  if (checked) next.add(entry)
-                  else next.delete(entry)
+                  if (checked) next.add(entry.entryId)
+                  else next.delete(entry.entryId)
                   return next
                 })
               }} /></td>
-            {detailKind === 'images' && <td><VersionThumbnail datasetId={datasetId} versionId={selected.versionId} entry={entry} accessToken={accessToken} /></td>}
+            {detailKind === 'images' && <td>
+              <button className="image-thumbnail-button" type="button" aria-haspopup="dialog" aria-label={`${entry.originalFilename} 원본 보기`}
+                onClick={() => setDetailImageId(entry.entryId)}>
+                <VersionThumbnail datasetId={datasetId} versionId={selected.versionId} entry={entry} accessToken={accessToken} />
+              </button>
+            </td>}
             <th scope="row">{entry.originalFilename}</th><td>{entry.versionCount}</td><td>{entry.mediaType}</td>
             <td>{new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 }).format(entry.sizeBytes / 1024)} KB</td><td className="version-description">{entry.description ?? '-'}</td>
+            <td>{entry.kind === 'files' ? descriptionEditor(entry) :
+              <button className="dataset-name-button version-description" type="button" aria-haspopup="dialog"
+                aria-label={`${entry.originalFilename} 추가 설명 ${entry.additionalDescription ? '수정' : '작성'}`}
+                onClick={() => setDetailImageId(entry.entryId)}>{entry.additionalDescription ?? '추가 설명 작성'}</button>}</td>
           </tr>)}
         </VersionTable>}
       </div>
+      {detailImage && <ImageDetailModal image={detailImage} version={{ datasetId, versionId }} accessToken={accessToken}
+        onClose={() => setDetailImageId('')}>{descriptionEditor(detailImage)}</ImageDetailModal>}
     </>}
   </div>
 }

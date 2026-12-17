@@ -8,4 +8,8 @@ public interface AuthUserDao {
     AuthUser findByUserKey(String userKey);
 
     Boolean isDeveloper(String userKey);
+
+    String findTheme(String userKey);
+
+    void saveTheme(String userKey, String theme);
 }

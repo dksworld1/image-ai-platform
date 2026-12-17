@@ -2,6 +2,7 @@ package com.imageaiplatform.auth.dao.impl;
 
 import com.imageaiplatform.auth.dao.AuthUserDao;
 import com.imageaiplatform.auth.domain.AuthUser;
+import java.util.Map;
 import org.apache.ibatis.session.SqlSession;
 import org.springframework.stereotype.Repository;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -28,5 +29,15 @@ public class MyBatisAuthUserDao implements AuthUserDao {
     @Override
     public Boolean isDeveloper(String userKey) {
         return sqlSession.selectOne(NAMESPACE + ".isDeveloper", userKey);
+    }
+
+    @Override
+    public String findTheme(String userKey) {
+        return sqlSession.selectOne(NAMESPACE + ".findTheme", userKey);
+    }
+
+    @Override
+    public void saveTheme(String userKey, String theme) {
+        sqlSession.update(NAMESPACE + ".saveTheme", Map.of("userKey", userKey, "theme", theme));
     }
 }

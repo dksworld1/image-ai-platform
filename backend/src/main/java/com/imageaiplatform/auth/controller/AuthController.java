@@ -5,6 +5,8 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -35,6 +38,19 @@ public class AuthController {
     @GetMapping("/developer")
     public DeveloperResponse developer() {
         return new DeveloperResponse(authService.isDeveloper());
+    }
+
+    public record Preferences(@NotNull @Pattern(regexp = "DARK|LIGHT") String theme) {}
+
+    @GetMapping("/preferences")
+    public Preferences preferences() {
+        return new Preferences(authService.getTheme());
+    }
+
+    @PutMapping("/preferences")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void savePreferences(@Valid @RequestBody Preferences preferences) {
+        authService.saveTheme(preferences.theme());
     }
 
     @PostMapping("/token")

@@ -66,6 +66,29 @@ class ApiAuthorizationHttpTest {
     }
 
     @Test
+    void preferencesUseOnlyTheAuthenticatedAccountAndPreserveCreationInfo() throws Exception {
+        var path = "/api/auth/preferences";
+        var light = "{\"theme\":\"LIGHT\"}";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(put(path).contentType("application/json").content(light)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(jsonPath("$.theme").value("DARK"));
+        mvc.perform(put(path).header("Authorization", bearer).contentType("application/json")
+                .content("{\"theme\":\"AUTO\"}")).andExpect(status().isBadRequest());
+        mvc.perform(put(path).header("Authorization", bearer).contentType("application/json").content(light))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(jsonPath("$.theme").value("LIGHT"));
+        mvc.perform(get(path).header("Authorization", "Bearer " + tokens.issue("test-key").value()))
+                .andExpect(jsonPath("$.theme").value("DARK"));
+        jdbc.update("UPDATE user_preferences SET created_by = '0' WHERE user_key = 'api-user'");
+        mvc.perform(put(path).header("Authorization", bearer).contentType("application/json")
+                .content("{\"theme\":\"DARK\"}")).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM user_preferences WHERE user_key = 'api-user' AND theme = 'DARK'
+                    AND created_by = '0' AND updated_by = 'api-user'
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void developerAccessRequiresActiveAccountAndCurrentRole() throws Exception {
         var path = "/api/auth/developer";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

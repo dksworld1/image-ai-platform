@@ -1,12 +1,13 @@
 import { authFetch } from '../authSession'
 import type { ImageDatasetTarget } from './images'
 
-export type DatasetVersion = {
+export type VersionDescription = { additionalDescription: string | null; updatedAt: string; updatedBy: string }
+export type DatasetVersion = VersionDescription & {
   versionId: string; datasetId: string; versionNumber: number; name: string; description: string | null; changeNote: string | null
-  imageCount: number; fileCount: number; createdAt: string; updatedAt: string; createdBy: string; updatedBy: string
+  imageCount: number; fileCount: number; createdAt: string; createdBy: string
   creatorUserId: string | null; creatorUsername: string | null
 }
-export type DatasetVersionEntry = {
+export type DatasetVersionEntry = VersionDescription & {
   kind: 'images' | 'files'; entryId: string; originalFilename: string; description: string | null
   mediaType: string; sizeBytes: number; versionCount: number; sourceCreatedAt: string; sourceCreatedBy: string
 }
@@ -79,7 +80,20 @@ export async function startInitialDatasetDraft(datasetId: string, changeNote: st
 export async function fetchVersionEntries(datasetId: string, versionId: string, token: string, signal?: AbortSignal): Promise<DatasetVersionEntry[]> {
   return (await request(`${base(datasetId)}/${encodeURIComponent(versionId)}/entries`, token, signal)).json()
 }
-export async function fetchVersionContent(datasetId: string, versionId: string, entry: DatasetVersionEntry, token: string, signal?: AbortSignal): Promise<Blob> {
+export async function saveVersionDescription(datasetId: string, versionId: string, entry: DatasetVersionEntry | undefined,
+  additionalDescription: string, updatedAt: string, token: string): Promise<VersionDescription | null> {
+  const item = entry ? `/${entry.kind}/${encodeURIComponent(entry.entryId)}` : ''
+  const response = await authFetch(`${base(datasetId)}/${encodeURIComponent(versionId)}${item}/additional-description`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ additionalDescription, updatedAt }),
+  })
+  if (response.status === 409) return null
+  if (response.status === 403) throw new Error('추가 설명을 수정할 권한이 없습니다.')
+  if (response.status === 404) throw new Error('버전 또는 파일을 찾을 수 없습니다. 새로고침해 주세요.')
+  if (!response.ok) throw new Error('추가 설명을 저장하지 못했습니다. 다시 시도해 주세요.')
+  return response.json()
+}
+export async function fetchVersionContent(datasetId: string, versionId: string, entry: Pick<DatasetVersionEntry, 'kind' | 'entryId'>, token: string, signal?: AbortSignal): Promise<Blob> {
   return (await request(`${base(datasetId)}/${encodeURIComponent(versionId)}/${entry.kind}/${encodeURIComponent(entry.entryId)}/content`, token, signal)).blob()
 }
 export async function fetchVersionThumbnail(datasetId: string, versionId: string, imageId: string, token: string, signal: AbortSignal): Promise<Blob> {

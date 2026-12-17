@@ -1,5 +1,13 @@
 # DB 마이그레이션 설정
 
+## 영구 버전 추가 설명 V44 — 2026-12-17
+
+app V43 이후 `db/migration/app/V44__add_version_descriptions.sql`이 [버전 및 파일 구성 테이블](../db-schema/tables/dataset/dataset-version.md) 세 곳에 nullable 컬럼을 추가합니다. 기존 행의 추가 설명은 NULL이며 별도 seed는 없습니다.
+
+## 개인 설정 V43 — 2026-12-17
+
+app V42 다음에 `db/migration/app/V43__create_user_preferences.sql`이 [개인 설정 테이블](../db-schema/tables/auth/user-preferences.md)을 생성합니다. 기존 사용자 데이터 변경과 별도 seed는 없습니다.
+
 ## 최초 데이터셋 편집본 V42 — 2026-12-15
 
 app V41 이후 V42__allow_initial_dataset_draft.sql로 dataset_version_draft.base_version_id의 NOT NULL 제약만 해제합니다. 별도 seed나 기존 버전 변경은 없습니다.

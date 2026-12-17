@@ -10,6 +10,7 @@ import com.imageaiplatform.dataset.domain.DatasetVersionConflictException;
 import com.imageaiplatform.dataset.domain.DatasetVersion;
 import com.imageaiplatform.dataset.domain.DatasetVersionDraft;
 import com.imageaiplatform.dataset.domain.DatasetVersionEntry;
+import com.imageaiplatform.dataset.domain.VersionDescription;
 import com.imageaiplatform.dataset.domain.DatasetListItem;
 import com.imageaiplatform.dataset.domain.ImageStorageProperties;
 import com.imageaiplatform.dataset.domain.FileStorageProperties;
@@ -74,7 +75,7 @@ public class DatasetVersionService {
     private DatasetVersion snapshot(String datasetId, String workingDatasetId, String name, String description, String changeNote) {
         var now=OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);var actor=actor();
         var version=new DatasetVersion(UUID.randomUUID().toString(),datasetId,versions.nextNumber(datasetId),name,description,
-                normalizeNote(changeNote),Long.valueOf(0),Long.valueOf(0),now,now,actor,actor,null,null);
+                normalizeNote(changeNote),null,Long.valueOf(0),Long.valueOf(0),now,now,actor,actor,null,null);
         versions.insert(version);
         versions.snapshotImages(workingDatasetId,version.versionId(),now,actor);
         versions.snapshotFiles(workingDatasetId,version.versionId(),now,actor);
@@ -205,6 +206,29 @@ public class DatasetVersionService {
     @PreAuthorize("@authorizationService.hasPermission('dataset:version:read')")
     @Transactional(value="appTransactionManager",readOnly=true)
     public List<DatasetVersionEntry> entries(String datasetId,String versionId) { find(datasetId,versionId);return versions.entries(versionId); }
+
+    @PreAuthorize("@authorizationService.hasPermission('dataset:version:read') and @authorizationService.hasPermission('dataset:version:create') and @datasetService.canManage(#datasetId)")
+    @Transactional("appTransactionManager")
+    public VersionDescription saveDescription(String datasetId, String versionId, String kind, String entryId,
+            String additionalDescription, OffsetDateTime expectedUpdatedAt) {
+        if (expectedUpdatedAt == null || additionalDescription == null) {
+            throw new IllegalArgumentException("Description and update time are required.");
+        }
+        lockDataset(datasetId);
+        find(datasetId, versionId);
+        var now = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        if (now.isEqual(expectedUpdatedAt)) now = now.plus(1, ChronoUnit.MICROS);
+        var value = new VersionDescription(normalizeNote(additionalDescription), now, actor());
+        if (versions.updateDescription(versionId, kind, entryId, expectedUpdatedAt, value) != 1) {
+            if (kind != null && ("images".equals(kind) ? versions.imageLocation(versionId, entryId)
+                    : versions.fileLocation(versionId, entryId)) == null) {
+                throw new NoSuchElementException("File is not part of the version.");
+            }
+            throw new DatasetVersionConflictException("The description has already changed.");
+        }
+        return value;
+    }
+
     public record Content(String filename, InputStream contents) {}
     @PreAuthorize("@authorizationService.hasPermission('dataset:version:read')")
     @Transactional(value="appTransactionManager", readOnly=true)

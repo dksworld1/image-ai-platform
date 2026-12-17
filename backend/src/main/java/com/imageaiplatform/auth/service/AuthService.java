@@ -98,4 +98,17 @@ public class AuthService {
         var userKey = SecurityContextHolder.getContext().getAuthentication().getName();
         return Boolean.TRUE.equals(authUserDao.isDeveloper(userKey));
     }
+
+    @PreAuthorize("@authorizationService.isActiveAccount()")
+    public String getTheme() {
+        var userKey = SecurityContextHolder.getContext().getAuthentication().getName();
+        var theme = authUserDao.findTheme(userKey);
+        return theme == null ? "DARK" : theme;
+    }
+
+    @PreAuthorize("@authorizationService.isActiveAccount()")
+    public void saveTheme(String theme) {
+        var userKey = SecurityContextHolder.getContext().getAuthentication().getName();
+        authUserDao.saveTheme(userKey, theme);
+    }
 }

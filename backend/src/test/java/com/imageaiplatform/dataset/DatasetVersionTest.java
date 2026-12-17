@@ -86,6 +86,35 @@ class DatasetVersionTest {
         return parse(mvc.perform(post("/api/datasets/{id}/versions",dataset).header("Authorization",bearer("creator")).contentType("application/json").content("{\"changeNote\":\"첫 스냅샷\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
     }
+    @Test void additionalDescriptionsAreIndependentAndRejectStaleWrites() throws Exception {
+        var image = upload("images", "a.png", png, false, "original image").get("imageId").asText();
+        var file = upload("files", "a.csv", new byte[]{1}, false, "original file").get("fileId").asText();
+        var snapshot = version("d");
+        var base = "/api/datasets/d/versions/" + snapshot.get("versionId").asText();
+        var creator = bearer("creator");
+        var entries = parse(mvc.perform(get(base + "/entries").header("Authorization", creator))
+                .andReturn().getResponse().getContentAsString());
+        var paths = List.of("", "/files/" + file, "/images/" + image);
+        for (int i = 0; i < paths.size(); i++) {
+            var path = base + paths.get(i) + "/additional-description";
+            var time = (i == 0 ? snapshot : entries.get(i - 1)).get("updatedAt").asText();
+            var body = "{\"additionalDescription\":\"note " + i + "\",\"updatedAt\":\"" + time + "\"}";
+            mvc.perform(put(path).header("Authorization", bearer("member")).contentType("application/json").content(body))
+                    .andExpect(status().isForbidden());
+            var saved = parse(mvc.perform(put(path).header("Authorization", creator).contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.updatedBy").value("creator"))
+                    .andReturn().getResponse().getContentAsString());
+            assertThat(saved.get("updatedAt").asText()).isNotEqualTo(time);
+            mvc.perform(put(path).header("Authorization", creator).contentType("application/json").content(body.replace("note", "stale")))
+                    .andExpect(status().isConflict());
+        }
+        mvc.perform(get(base).header("Authorization", creator)).andExpect(jsonPath("$.additionalDescription").value("note 0"))
+                .andExpect(jsonPath("$.description").value("원본 설명")).andExpect(jsonPath("$.changeNote").value("첫 스냅샷"));
+        mvc.perform(get(base + "/entries").header("Authorization", creator))
+                .andExpect(jsonPath("$[0].additionalDescription").value("note 1")).andExpect(jsonPath("$[0].description").value("original file"))
+                .andExpect(jsonPath("$[1].additionalDescription").value("note 2")).andExpect(jsonPath("$[1].description").value("original image"));
+    }
+
     @Test void labelSetsCanBeCreatedAndEditedWithinTheirDataset() throws Exception {
         var path = "/api/datasets/d/label-sets";
         var creator = bearer("creator");

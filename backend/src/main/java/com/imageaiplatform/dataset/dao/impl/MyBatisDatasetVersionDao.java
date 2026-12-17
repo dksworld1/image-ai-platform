@@ -5,7 +5,9 @@ import com.imageaiplatform.dataset.domain.DatasetVersion;
 import com.imageaiplatform.dataset.domain.DatasetVersionDraft;
 import com.imageaiplatform.dataset.domain.DatasetVersionEntry;
 import com.imageaiplatform.dataset.domain.DatasetVersionLocation;
+import com.imageaiplatform.dataset.domain.VersionDescription;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.session.SqlSession;
@@ -41,6 +43,15 @@ public class MyBatisDatasetVersionDao implements DatasetVersionDao {
     @Override public void snapshotImages(String datasetId, String versionId, OffsetDateTime now, String actor) { session.insert("datasetVersion.snapshotImages", Map.of("datasetId", datasetId, "versionId", versionId, "now", now, "actor", actor)); }
     @Override public void snapshotFiles(String datasetId, String versionId, OffsetDateTime now, String actor) { session.insert("datasetVersion.snapshotFiles", Map.of("datasetId", datasetId, "versionId", versionId, "now", now, "actor", actor)); }
     @Override public List<DatasetVersionEntry> entries(String versionId) { return session.selectList("datasetVersion.entries", versionId); }
+    @Override public Integer updateDescription(String versionId, String kind, String entryId, OffsetDateTime expectedUpdatedAt, VersionDescription value) {
+        var params = new HashMap<String, Object>();
+        params.put("versionId", versionId);
+        params.put("kind", kind);
+        params.put("entryId", entryId);
+        params.put("expectedUpdatedAt", expectedUpdatedAt);
+        params.put("value", value);
+        return session.update("datasetVersion.updateDescription", params);
+    }
     @Override public DatasetVersionLocation imageLocation(String versionId, String entryId) { return session.selectOne("datasetVersion.imageLocation", Map.of("versionId", versionId, "entryId", entryId)); }
     @Override public DatasetVersionLocation fileLocation(String versionId, String entryId) { return session.selectOne("datasetVersion.fileLocation", Map.of("versionId", versionId, "entryId", entryId)); }
     @Override public Integer restoreImage(String datasetId, DatasetVersionEntry entry, OffsetDateTime now, String actor) {

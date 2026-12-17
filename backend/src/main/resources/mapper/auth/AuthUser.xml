@@ -30,4 +30,15 @@
     SELECT TRUE FROM auth_user_role
     WHERE user_key = #{userKey} AND role_code = 'developer'
   </select>
+  <select id="findTheme" parameterType="string" resultType="string">
+    SELECT theme FROM user_preferences WHERE user_key = #{userKey}
+  </select>
+  <update id="saveTheme">
+    MERGE INTO user_preferences p
+    USING (VALUES (CAST(#{userKey} AS VARCHAR(100)))) u(user_key)
+    ON p.user_key = u.user_key
+    WHEN MATCHED THEN UPDATE SET theme = #{theme}, updated_at = CURRENT_TIMESTAMP, updated_by = u.user_key
+    WHEN NOT MATCHED THEN INSERT (user_key, theme, created_at, updated_at, created_by, updated_by)
+      VALUES (u.user_key, #{theme}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, u.user_key, u.user_key)
+  </update>
 </mapper>

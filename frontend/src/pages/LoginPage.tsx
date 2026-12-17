@@ -1,5 +1,6 @@
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type SubmitEvent } from 'react'
 import { login, type AuthToken } from '../api/auth'
+import { applyTheme, loginThemeKey } from '../theme'
 
 export default function LoginPage({ onLogin }: { onLogin: (token: AuthToken) => void }) {
   const [userId, setUserId] = useState('')
@@ -7,6 +8,10 @@ export default function LoginPage({ onLogin }: { onLogin: (token: AuthToken) => 
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const submitting = useRef(false)
+
+  useLayoutEffect(() => {
+    applyTheme(localStorage.getItem(loginThemeKey) === 'light' ? 'LIGHT' : 'DARK')
+  }, [])
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()

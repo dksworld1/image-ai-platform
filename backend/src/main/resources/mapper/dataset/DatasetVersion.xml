@@ -78,6 +78,7 @@
   <arg column="name" javaType="java.lang.String"/>
   <arg column="description" javaType="java.lang.String"/>
   <arg column="change_note" javaType="java.lang.String"/>
+  <arg column="additional_description" javaType="java.lang.String"/>
   <arg column="image_count" javaType="java.lang.Long"/>
   <arg column="file_count" javaType="java.lang.Long"/>
   <arg column="created_at" javaType="java.time.OffsetDateTime"/>
@@ -97,6 +98,9 @@
   <arg column="version_count" javaType="java.lang.Integer"/>
   <arg column="source_created_at" javaType="java.time.OffsetDateTime"/>
   <arg column="source_created_by" javaType="java.lang.String"/>
+  <arg column="additional_description" javaType="java.lang.String"/>
+  <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+  <arg column="updated_by" javaType="java.lang.String"/>
 </constructor></resultMap>
 <resultMap id="DatasetVersionLocation" type="com.imageaiplatform.dataset.domain.DatasetVersionLocation"><constructor>
   <arg column="original_filename" javaType="java.lang.String"/>
@@ -138,13 +142,29 @@
     FROM dataset_file WHERE dataset_id=#{datasetId} AND is_deleted=FALSE
   </insert>
   <select id="entries" resultMap="DatasetVersionEntry" useCache="false" flushCache="true">
-    SELECT 'images' AS kind, image_id AS entry_id, original_filename, description, media_type, size_bytes, version_count, source_created_at, source_created_by
+    SELECT 'images' AS kind, image_id AS entry_id, original_filename, description, media_type, size_bytes, version_count, source_created_at, source_created_by,
+      additional_description, updated_at, updated_by
     FROM dataset_version_image WHERE version_id=#{versionId}
     UNION ALL
-    SELECT 'files' AS kind, file_id AS entry_id, original_filename, description, media_type, size_bytes, version_count, source_created_at, source_created_by
+    SELECT 'files' AS kind, file_id AS entry_id, original_filename, description, media_type, size_bytes, version_count, source_created_at, source_created_by,
+      additional_description, updated_at, updated_by
     FROM dataset_version_file WHERE version_id=#{versionId}
     ORDER BY kind, original_filename, entry_id
   </select>
+  <update id="updateDescription">
+    <choose>
+      <when test="kind == 'images'">UPDATE dataset_version_image</when>
+      <when test="kind == 'files'">UPDATE dataset_version_file</when>
+      <otherwise>UPDATE dataset_version</otherwise>
+    </choose>
+    SET additional_description=#{value.additionalDescription,jdbcType=VARCHAR}, updated_at=#{value.updatedAt}, updated_by=#{value.updatedBy}
+    WHERE version_id=#{versionId} AND updated_at=#{expectedUpdatedAt}
+    <choose>
+      <when test="kind == 'images'">AND image_id=#{entryId}</when>
+      <when test="kind == 'files'">AND file_id=#{entryId}</when>
+      <otherwise>AND is_deleted=FALSE</otherwise>
+    </choose>
+  </update>
   <select id="imageLocation" resultMap="DatasetVersionLocation" useCache="false" flushCache="true">
     SELECT snap.original_filename, source.storage_path, source.thumbnail_path FROM dataset_version_image snap JOIN dataset_image source ON source.image_id=snap.image_id
     WHERE snap.version_id=#{versionId} AND snap.image_id=#{entryId}

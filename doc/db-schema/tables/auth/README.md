@@ -5,6 +5,7 @@
 | 테이블 | 상태 | 책임 |
 |---|---|---|
 | [auth_user](auth-user.md) | 구현됨 | 기존 로그인 계정 |
+| [user_preferences](user-preferences.md) | 구현됨 | 계정별 화면 테마 |
 | [auth_refresh_token](auth-refresh-token.md) | 구현됨 | 세션별 갱신 및 폐기 |
 | [auth_role](auth-role.md) | 구현됨 | 역할 정의 |
 | [auth_permission](auth-permission.md) | 구현됨 | 부여 가능한 권한 정의 |
@@ -15,6 +16,7 @@
 
 ```mermaid
 erDiagram
+    auth_user ||--o| user_preferences : chooses
     auth_user ||--o{ auth_refresh_token : owns
     auth_user ||--o{ auth_user_role : has
     auth_role ||--o{ auth_user_role : assigned

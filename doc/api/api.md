@@ -26,6 +26,13 @@ API 프로세스가 요청을 처리할 수 있는지 확인합니다.
 
 이 엔드포인트는 인프라 및 외부 의존성의 상태까지 보장하지 않습니다.
 
+## 개인 설정
+
+두 API 모두 Bearer 인증이 필요합니다. 활성 계정을 확인할 수 없으면 401입니다. 대상은 인증된 본인으로 고정하며 역할이나 워크스페이스에 의존하지 않습니다.
+
+- `GET /api/auth/preferences`는 200과 `{"theme":"DARK"}` 또는 `{"theme":"LIGHT"}`를 반환합니다. 저장된 값이 없으면 DARK입니다.
+- `PUT /api/auth/preferences`는 같은 형식의 JSON을 받아 설정을 저장하고 본문 없이 204를 반환합니다. 필수 필드 `theme`이 없거나 DARK, LIGHT 외의 값이면 400입니다.
+
 ## 인증
 
 `GET /api/auth/developer`는 활성 계정의 현재 `developer` 역할 여부를 `{"developer":true}` 또는 `{"developer":false}`로 반환합니다. Bearer 인증이 필요하며 유효한 활성 계정을 확인할 수 없으면 401입니다.
@@ -391,6 +398,17 @@ POST는 file과 선택 description(최대 2,000자)을 받습니다. 정상 201�
 영구 버전 삭제 후 목록·상세·다운로드에서 제외됩니다. 기존 편집본의 구성과 기준 버전 번호(`baseVersionNumber`)는 유지되며 영구 버전으로 확정할 수 있습니다. 원본 바이트와 버전 구성은 보존합니다. 버전 행이 있는 데이터셋의 삭제 보호는 유지합니다. [ADR-056](../decisions/ADR-056-dataset-version-deletion.md)
 
 버전 생성은 자동 재시도하지 않습니다. 통신 장애·새로고침 중단으로 결과를 확인하지 못한 경우 목록을 먼저 조회합니다. 별도 멱등 요청 키는 도입하지 않았으므로 사용자가 다시 생성하면 새 번호의 독립 버전이 생길 수 있습니다.
+
+## 영구 버전 추가 설명
+
+버전 목록·상세와 구성 항목 응답에 `additionalDescription`을 포함합니다. 각 구성 항목에도 해당 행의 `updatedAt`, `updatedBy`를 반환합니다. 확정 당시의 `description`과 `changeNote`는 유지합니다.
+
+- 버전 전체는 `PUT /api/datasets/{datasetId}/versions/{versionId}/additional-description`으로 저장합니다.
+- 각 파일은 `PUT /api/datasets/{datasetId}/versions/{versionId}/{kind}/{entryId}/additional-description`으로 저장합니다. `kind`는 `images` 또는 `files`입니다.
+
+활성 계정과 공간 멤버십, `dataset:version:read`, `dataset:version:create` 및 데이터셋 관리 권한이 필요합니다. 요청은 `{"additionalDescription":"검토 완료","updatedAt":"2026-12-17T04:20:00.123456Z"}` 형식입니다. 대상 행을 읽었을 때의 ISO 시각을 정밀도 손실 없이 그대로 보냅니다. 두 값은 필수이며 설명은 최대 2,000자입니다. 빈 문자열 또는 공백만 보내면 설명을 지웁니다.
+
+성공 시 200과 `additionalDescription`(삭제 시 null), 새 `updatedAt`, `updatedBy`를 반환합니다. 유효하지 않은 입력은 400, 인증 실패는 401, 권한 부족은 403, 대상 부재는 404입니다. 수정 시각이 다르면 저장하지 않고 409를 반환합니다. 새로고침 후 최신 내용을 확인해야 합니다.
 
 ## 데이터셋 라벨 버전
 

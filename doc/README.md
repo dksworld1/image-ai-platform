@@ -4,6 +4,10 @@
 
 ## 문서 분류
 
+- [영구 버전과 파일별 추가 설명](decisions/ADR-073-version-additional-descriptions.md)
+
+- [계정별 화면 테마 저장](decisions/ADR-072-user-preferences.md)
+
 - [최초 데이터셋 편집본](decisions/ADR-071-initial-dataset-draft.md)
 
 - [7일 고정 로그인 세션과 토큰 회전](decisions/ADR-070-fixed-refresh-session.md)

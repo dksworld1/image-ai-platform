@@ -17,6 +17,26 @@ export async function fetchDeveloperRole(accessToken: string, signal: AbortSigna
   return result.developer === true
 }
 
+export type Theme = 'DARK' | 'LIGHT'
+
+export async function fetchTheme(accessToken: string, signal: AbortSignal): Promise<Theme> {
+  const response = await authFetch('/api/auth/preferences', { headers: { Authorization: `Bearer ${accessToken}` }, signal })
+  if (!response.ok) throw new Error('개인 설정 조회 실패')
+  const { theme } = await response.json()
+  if (theme !== 'DARK' && theme !== 'LIGHT') throw new Error('지원하지 않는 화면 테마')
+  return theme
+}
+
+export async function saveTheme(accessToken: string, theme: Theme) {
+  const response = await authFetch('/api/auth/preferences', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme }),
+    keepalive: true,
+  })
+  if (!response.ok) throw new Error('개인 설정 저장 실패')
+}
+
 export async function login(userId: string, password: string): Promise<AuthToken> {
   let response: Response
   try {

@@ -1,8 +1,60 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { fetchTheme, saveTheme, type Theme } from '../api/auth'
 import { fetchWorkspaces, type Workspace } from '../api/workspaces'
+import { applyTheme, loginThemeKey } from '../theme'
 
 const WorkspaceContext = createContext('')
 export const useWorkspaceId = () => useContext(WorkspaceContext)
+
+function PersonalSettings({ accessToken }: { accessToken: string }) {
+  const [saved, setSaved] = useState<Theme | null>(null)
+  const [pending, setPending] = useState<Theme | null>(null)
+  const [error, setError] = useState('')
+  const theme = pending ?? saved
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchTheme(accessToken, controller.signal).then(value => {
+      if (!controller.signal.aborted) setSaved(value)
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('테마를 불러오지 못했습니다.')
+    })
+    return () => controller.abort()
+  }, [accessToken])
+
+  useLayoutEffect(() => {
+    applyTheme(theme ?? 'DARK')
+  }, [theme])
+
+  useEffect(() => {
+    if (saved) localStorage.setItem(loginThemeKey, saved.toLowerCase())
+  }, [saved])
+
+  async function chooseTheme(value: Theme) {
+    setError('')
+    setPending(value)
+    try {
+      await saveTheme(accessToken, value)
+      setSaved(value)
+    } catch {
+      setError('테마를 저장하지 못했습니다.')
+    } finally {
+      setPending(null)
+    }
+  }
+
+  return (
+    <details className="navigation-group">
+      <summary><h2>개인 설정</h2></summary>
+      <fieldset className="theme-picker" disabled={pending !== null || (saved === null && !error)}>
+        <legend>화면 테마</legend>
+        <label><input type="radio" name="theme" value="DARK" checked={theme === 'DARK'} onChange={() => chooseTheme('DARK')} />다크</label>
+        <label><input type="radio" name="theme" value="LIGHT" checked={theme === 'LIGHT'} onChange={() => chooseTheme('LIGHT')} />라이트</label>
+      </fieldset>
+      {error && <p className="login-error" role="alert">{error}</p>}
+    </details>
+  )
+}
 
 export default function AppLayout({ children, accessToken, userKey, userId, username, onLogout, currentPath, developer }: {
   children: ReactNode
@@ -100,6 +152,7 @@ export default function AppLayout({ children, accessToken, userKey, userId, user
         <a className="navigation-link" href="/model-inference" aria-current={currentPath.startsWith('/model-inference') ? 'page' : undefined}>모델 추론</a>
         <a className="navigation-link" href="/pipelines" aria-current={currentPath === '/pipelines' ? 'page' : undefined}>파이프라인 편집</a>
         {developer && <a className="navigation-link" href="/developer" aria-current={currentPath === '/developer' ? 'page' : undefined}>개발자 도구</a>}
+        <PersonalSettings key={userKey} accessToken={accessToken} />
       </nav>
       <main className="app-main">
         {error && <p role="alert">{error} <button onClick={() => window.location.reload()}>다시 불러오기</button></p>}

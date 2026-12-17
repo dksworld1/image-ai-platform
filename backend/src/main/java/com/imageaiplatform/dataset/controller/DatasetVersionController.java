@@ -5,8 +5,10 @@ import com.imageaiplatform.dataset.domain.DatasetVersion;
 import com.imageaiplatform.dataset.domain.DatasetVersionDraft;
 import com.imageaiplatform.dataset.domain.DatasetVersionConflictException;
 import com.imageaiplatform.dataset.domain.DatasetVersionEntry;
+import com.imageaiplatform.dataset.domain.VersionDescription;
 import com.imageaiplatform.dataset.domain.DatasetListItem;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
 import org.springframework.core.io.InputStreamResource;
@@ -84,6 +86,14 @@ public class DatasetVersionController {
     public DatasetVersion restore(@PathVariable String datasetId,@PathVariable String versionId) { return service.restore(datasetId,versionId); }
     @GetMapping("/{datasetId}/versions/{versionId}/entries")
     public List<DatasetVersionEntry> entries(@PathVariable String datasetId,@PathVariable String versionId) { return service.entries(datasetId,versionId); }
+    public record DescriptionRequest(String additionalDescription, OffsetDateTime updatedAt) {}
+    @PutMapping({"/{datasetId}/versions/{versionId}/additional-description",
+            "/{datasetId}/versions/{versionId}/{kind:images|files}/{entryId}/additional-description"})
+    public VersionDescription saveDescription(@PathVariable String datasetId, @PathVariable String versionId,
+            @PathVariable(required = false) String kind, @PathVariable(required = false) String entryId,
+            @RequestBody DescriptionRequest request) {
+        return service.saveDescription(datasetId, versionId, kind, entryId, request.additionalDescription(), request.updatedAt());
+    }
     @GetMapping("/{datasetId}/versions/{versionId}/images/{imageId}/thumbnail")
     public ResponseEntity<InputStreamResource> thumbnail(@PathVariable String datasetId, @PathVariable String versionId,
                                                           @PathVariable String imageId) {

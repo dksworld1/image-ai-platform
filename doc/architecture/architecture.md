@@ -10,7 +10,9 @@ DatasetVersionService는 원본 데이터셋 행을 잠그고 공개 목록에 �
 
 DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블을 기존 dataset 모듈에 추가했습니다. 현재 활성 파일 구성과 당시 이름·설명을 dataset 행 잠금 안에서 일괄 캡처하며 파일 바이트는 재사용합니다. 기존 이미지·데이터 파일의 추가·교체·논리 삭제·설명 변경도 동일 행을 먼저 잠그므로 캡처와 직렬화됩니다. 실패 시 전체 롤백하며 같은 데이터셋의 버전 번호는 고유합니다.
 
-버전 read/create 기능 권한과 활성 공간 멤버십을 검사하고 생성에는 기존 관리 범위를 추가 적용합니다. 과거 파일 읽기는 현재 is_deleted 필터를 사용하지 않고 버전 구성에서 파일 위치를 확인합니다. DatasetService.delete는 확정 버전이 있으면 409로 거부하고 DB FK도 부모·참조 파일 삭제를 보호합니다. 확정 버전 변경·삭제·자동 정리는 제공하지 않습니다. 과거 버전으로 현재 편집본을 준비하는 restore는 별도 권한과 데이터셋 잠금 안에서 기존 파일 ID를 재활성화하며, 모든 확정 스냅샷은 그대로 보존합니다. [ADR-053](../decisions/ADR-053-edit-from-dataset-version.md)을 따릅니다. [ADR-052](../decisions/ADR-052-dataset-version-snapshots.md), [API](../api/api.md#데이터셋-전체-목록-버전--2026-11-23)를 따릅니다.
+버전 read/create 기능 권한과 활성 공간 멤버십을 검사하고 생성에는 기존 관리 범위를 추가 적용합니다. 과거 파일 읽기는 현재 is_deleted 필터를 사용하지 않고 버전 구성에서 파일 위치를 확인합니다. DatasetService.delete는 확정 버전이 있으면 409로 거부하고 DB FK도 부모·참조 파일 삭제를 보호합니다. 확정 당시의 내용은 보존합니다. 삭제 시에는 [ADR-056](../decisions/ADR-056-dataset-version-deletion.md)에 따라 삭제 표시만 갱신합니다. 과거 버전으로 현재 편집본을 준비하는 restore는 별도 권한과 데이터셋 잠금 안에서 기존 파일 ID를 재활성화하며, 모든 확정 스냅샷은 그대로 보존합니다. [ADR-053](../decisions/ADR-053-edit-from-dataset-version.md)을 따릅니다. [ADR-052](../decisions/ADR-052-dataset-version-snapshots.md), [API](../api/api.md#데이터셋-전체-목록-버전--2026-11-23)를 따릅니다.
+
+[ADR-073](../decisions/ADR-073-version-additional-descriptions.md)에 따라 버전 전체와 각 이미지·데이터 파일의 추가 설명을 별도로 관리합니다. DatasetVersionService가 데이터셋을 잠그고 대상 버전을 확인한 뒤, MyBatis의 조건부 UPDATE로 해당 행의 수정 시각을 비교하면서 추가 설명과 수정 감사 정보만 저장합니다.
 
 
 ## 데이터셋 라벨 스냅샷 — 2026-12-13
@@ -155,6 +157,8 @@ Spring 초기화 전 필요한 런타임 설정은 클래스패스 `config/runti
 - 현재는 Java 패키지 경계만 사용합니다. Maven 서브모듈이나 별도 배포 단위는 도입하지 않습니다.
 
 ## 인증
+
+[ADR-072](../decisions/ADR-072-user-preferences.md)에 따라 개인 설정은 app DB에서 계정별로 관리합니다. AuthService가 활성 계정을 확인하고 인증 주체의 내부 키로 AuthUserDao를 호출합니다. 프런트는 로그인 후 공통 레이아웃에서 테마를 조회하고 로그인 화면에만 브라우저 캐시를 사용합니다.
 
 [ADR-070](../decisions/ADR-070-fixed-refresh-session.md)에 따라 액세스 JWT 검증은 무상태로 유지하고 갱신 세션은 app DB에 둡니다. AuthService는 app 트랜잭션 안에서 JdbcRefreshTokenDao의 조건부 갱신과 활성 계정 확인을 처리합니다. 브라우저는 탭별 세션 ID와 액세스 토큰을 저장하고 리프레시 토큰은 HttpOnly 쿠키로 전송합니다.
 
