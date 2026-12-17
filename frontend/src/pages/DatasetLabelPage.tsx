@@ -1,24 +1,16 @@
 import { useWorkspaceId } from '../layout/AppLayout'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { fetchDatasetVersions, fetchVersionEntries, fetchVersionTargets, type DatasetVersion, type DatasetVersionEntry } from '../api/datasetVersions'
 import { createLabelSnapshot, fetchLabelSnapshot, fetchLabelVersions, overwriteLabelSnapshot, type LabelImage, type LabelSnapshot, type LabelVersion } from '../api/datasetLabels'
 import type { ImageDatasetTarget } from '../api/images'
 import { VersionTable, VersionThumbnail } from './DatasetVersionPanel'
 import DatasetLabelSetDialog from './DatasetLabelSetDialog'
 import ImageDetailModal from './ImageDetailModal'
+import { downloadLabels, parseAttributes, uploadLabels } from './labelWorkbook'
 
 type Target = { datasetId: string; versionId: string; accessToken: string }
 const emptyImage = (imageId: string): LabelImage => ({ imageId, attributesJson: null, labels: [] })
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '라벨 요청을 완료하지 못했습니다.'
-
-function parseAttributes(text: string): Record<string, unknown> | null {
-  try {
-    const value = JSON.parse(text)
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
-  } catch {
-    return null
-  }
-}
 
 export default function DatasetLabelPage({ accessToken, sample = false }: { accessToken: string; sample?: boolean }) {
   const workspaceId = useWorkspaceId()
@@ -211,6 +203,7 @@ function LabelEditor({ datasetId, versionId, accessToken, entries, snapshot, bus
   const [error, setError] = useState('')
   const entry = entries.find(item => item.entryId === picked)
   const [saveMessage, setSaveMessage] = useState('')
+  const workbookInput = useRef<HTMLInputElement>(null)
   const image = images.get(picked) ?? emptyImage(picked)
 
   function updateImage(value: LabelImage) {
@@ -306,6 +299,29 @@ function LabelEditor({ datasetId, versionId, accessToken, entries, snapshot, bus
     })
   }
 
+  async function handleWorkbook(file?: File) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setSaveMessage('')
+    setBulkFeedback(null)
+    try {
+      if (!file) {
+        await downloadLabels(versionId, entries, images)
+        setSaveMessage('B열에 라벨, C열에 라벨 속성, D열에 이미지 속성을 입력하세요. 속성은 JSON 객체로 입력하며 빈칸은 기존 값을 유지합니다.')
+        return
+      }
+      const result = await uploadLabels(file, versionId, entries, images, names)
+      setNames(result.names)
+      setImages(result.images)
+      setSaveMessage(`이미지 ${result.count}장에 엑셀 입력값을 적용했습니다. 확인 후 라벨 버전을 저장해 주세요.`)
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save(mode: 'new' | 'current') {
     if (busy || (mode === 'current' && !snapshot)) return
     setError('')
@@ -335,11 +351,22 @@ function LabelEditor({ datasetId, versionId, accessToken, entries, snapshot, bus
   }
 
   return <div className="label-workspace">
-    {sourceControl}
+    <div className="label-inline">
+      {sourceControl}
+      <button type="button" className="secondary-action" disabled={busy || !entries.length}
+        onClick={() => { void handleWorkbook() }}>엑셀 다운로드</button>
+      <button type="button" className="secondary-action" disabled={busy || !entries.length}
+        onClick={() => workbookInput.current?.click()}>엑셀 업로드</button>
+      <input hidden ref={workbookInput} type="file" accept=".xlsx" aria-label="라벨 엑셀 파일" onChange={event => {
+        const file = event.currentTarget.files?.[0]
+        event.currentTarget.value = ''
+        if (file) void handleWorkbook(file)
+      }} />
+    </div>
     <form className="dataset-form label-inline" onSubmit={event => { event.preventDefault(); void save('new') }}>
       <label>새 라벨 버전 이름<input value={name} maxLength={200} required disabled={busy}
         onChange={event => setName(event.target.value)} /></label>
-      <button className="primary-action" disabled={busy || !name.trim()}>{busy ? '저장 중…' : '새 라벨 버전 저장'}</button>
+      <button className="primary-action" disabled={busy || !name.trim()}>{busy ? '처리 중…' : '새 라벨 버전 저장'}</button>
       {snapshot && <button type="button" className="secondary-action" disabled={busy}
         onClick={() => { void save('current') }}>현재 버전 저장 (v{snapshot.version.versionNumber})</button>}
     </form>

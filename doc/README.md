@@ -4,6 +4,8 @@
 
 ## 문서 분류
 
+- [이미지 라벨 엑셀 일괄 편집](decisions/ADR-074-label-workbook.md)
+
 - [영구 버전과 파일별 추가 설명](decisions/ADR-073-version-additional-descriptions.md)
 
 - [계정별 화면 테마 저장](decisions/ADR-072-user-preferences.md)

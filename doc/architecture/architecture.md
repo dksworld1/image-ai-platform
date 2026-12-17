@@ -17,6 +17,8 @@ DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블
 
 ## 데이터셋 라벨 스냅샷 — 2026-12-13
 
+라벨 관리 화면은 `write-excel-file`과 `read-excel-file`을 필요할 때 불러와 브라우저에서 엑셀을 생성하고 읽습니다. 업로드한 입력값은 검증 후 편집 상태에 적용하고, 사용자가 저장할 때 기존 라벨 스냅샷 API로 전송합니다. [ADR-074](../decisions/ADR-074-label-workbook.md)
+
 `dataset` 모듈의 DatasetLabelService는 영구 데이터셋 버전에 속하는 라벨 스냅샷을 관리합니다. JdbcDatasetLabelDao는 app 데이터소스를 명시적으로 사용합니다. 기존 데이터셋 잠금으로 라벨 버전 번호 발급과 부모 버전의 삭제를 직렬화하고, 정의·전체 이미지·다중 라벨 매핑을 app 트랜잭션에서 확정합니다. 데이터셋 이미지 바이트는 기존 버전과 공유합니다. [ADR-063](../decisions/ADR-063-dataset-label-snapshots.md), [테이블 정의](../db-schema/tables/dataset/dataset-label-version.md)
 
 데이터셋의 재사용 라벨셋은 V38의 `dataset_label_set`에 저장합니다. 확정된 라벨 스냅샷은 정의를 자체 보존하므로 라벨셋 편집은 이후에 불러오는 목록에만 반영됩니다. [ADR-064](../decisions/ADR-064-dataset-label-sets.md)

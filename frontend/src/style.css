@@ -270,7 +270,7 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .label-workspace { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .label-inline { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .label-workspace .label-inline { display: flex; }
-.label-inline > label { flex: 1 1 240px; min-width: 0; }
+.label-inline > label, .label-inline > .label-version-controls { flex: 1 1 240px; min-width: 0; }
 .label-version-controls label, .label-workspace label { display: grid; gap: 6px; }
 .label-version-controls select, .label-workspace :is(input:not([type=checkbox]), textarea) {
   box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--control-border);
@@ -313,7 +313,7 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 }
 @media (width >= 800px) and (height >= 720px) {
   .dataset-list-layout .dataset-list > .label-workspace { flex: 1 1 0; min-height: 0; }
-  .label-images { flex: 1 0 240px; }
+  .label-images { flex: 1 0 240px; grid-template-rows: minmax(0, 1fr); }
   .label-images > .dataset-file-grid, .label-image-editor { max-height: 100%; box-sizing: border-box; }
 }
 @media (width < 800px) {
