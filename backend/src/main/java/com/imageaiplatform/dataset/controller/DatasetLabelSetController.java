@@ -1,8 +1,10 @@
 package com.imageaiplatform.dataset.controller;
 
 import com.imageaiplatform.dataset.domain.DatasetLabelSet;
+import com.imageaiplatform.dataset.domain.LabelSettings;
 import com.imageaiplatform.dataset.service.DatasetLabelService;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -25,7 +27,7 @@ public class DatasetLabelSetController {
         this.service = service;
     }
 
-    public record SaveRequest(String name, List<String> labels) {}
+    public record SaveRequest(String name, List<String> labels, Map<String, LabelSettings> settings) {}
 
     @GetMapping
     public List<DatasetLabelSet> list(@PathVariable String datasetId) {
@@ -35,13 +37,13 @@ public class DatasetLabelSetController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public DatasetLabelSet create(@PathVariable String datasetId, @RequestBody SaveRequest request) {
-        return service.saveSet(datasetId, null, request.name(), request.labels());
+        return service.saveSet(datasetId, null, request.name(), request.labels(), request.settings());
     }
 
     @PutMapping("/{labelSetId}")
     public DatasetLabelSet update(@PathVariable String datasetId, @PathVariable String labelSetId,
                                   @RequestBody SaveRequest request) {
-        return service.saveSet(datasetId, labelSetId, request.name(), request.labels());
+        return service.saveSet(datasetId, labelSetId, request.name(), request.labels(), request.settings());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

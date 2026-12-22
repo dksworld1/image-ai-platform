@@ -21,9 +21,13 @@ DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블
 
 `dataset` 모듈의 DatasetLabelService는 영구 데이터셋 버전에 속하는 라벨 스냅샷을 관리합니다. JdbcDatasetLabelDao는 app 데이터소스를 명시적으로 사용합니다. 기존 데이터셋 잠금으로 라벨 버전 번호 발급과 부모 버전의 삭제를 직렬화하고, 정의·전체 이미지·다중 라벨 매핑을 app 트랜잭션에서 확정합니다. 데이터셋 이미지 바이트는 기존 버전과 공유합니다. [ADR-063](../decisions/ADR-063-dataset-label-snapshots.md), [테이블 정의](../db-schema/tables/dataset/dataset-label-version.md)
 
-데이터셋의 재사용 라벨셋은 V38의 `dataset_label_set`에 저장합니다. 확정된 라벨 스냅샷은 정의를 자체 보존하므로 라벨셋 편집은 이후에 불러오는 목록에만 반영됩니다. [ADR-064](../decisions/ADR-064-dataset-label-sets.md)
+데이터셋의 재사용 라벨셋은 V38의 `dataset_label_set`에 저장합니다. V46부터 라벨 버전마다 마지막으로 저장한 `label_set_id`를 참조해 편집 화면에서 최신 라벨셋을 불러옵니다. 저장된 스냅샷은 버전을 저장할 때만 갱신합니다. [ADR-064](../decisions/ADR-064-dataset-label-sets.md), [ADR-076](../decisions/ADR-076-label-set-selection.md), [ADR-077](../decisions/ADR-077-remember-label-set.md)
+
+V45부터 라벨셋과 버전별 라벨 정의가 표시 설정과 속성 정의를 보관합니다. DatasetLabelService가 라벨별 속성 타입과 필수 입력을 검증합니다. 기존 학습 파일에는 라벨명과 이미지별 실제 속성값을 전달합니다. [ADR-075](../decisions/ADR-075-label-settings.md)
 
 라벨 버전 덮어쓰기는 같은 데이터셋 행 잠금 아래서 버전 헤더의 수정 감사 정보와 정의·매핑·속성을 갱신합니다. 상세 조회는 반복 읽기 트랜잭션에서 스냅샷을 조립합니다. [ADR-066](../decisions/ADR-066-overwrite-label-version.md)
+
+라벨 버전 삭제는 V47의 삭제 표시로 처리합니다. 관리 및 신규 학습 조회에서 제외하고 기존 학습 이력의 버전 참조와 접수 시 생성한 라벨 매핑 아티팩트를 보존합니다. [ADR-078](../decisions/ADR-078-label-version-deletion.md)
 
 ## 아티팩트와 파일 — 2026-11-21
 

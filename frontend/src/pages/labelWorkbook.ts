@@ -20,7 +20,7 @@ export async function downloadLabels(versionId: string, entries: DatasetVersionE
   const { default: writeXlsxFile } = await import('write-excel-file/browser')
   const guide = [
     ['이미지 라벨 작성법', '초록색 제목의 B~D열만 입력하세요. 빈칸은 기존 값을 유지합니다. 업로드 후 라벨 버전을 저장하세요.'],
-    ['B열  라벨', '한 행에 라벨 하나를 입력하면 E열의 라벨을 교체합니다. 새 이름은 라벨 정의에 추가됩니다.'],
+    ['B열  라벨', '불러온 라벨셋의 라벨명을 입력하면 E열의 라벨을 교체합니다. 목록 밖 라벨은 화면에서 개별 또는 일괄 해제하세요.'],
     ['C열  라벨 속성', '예시  {"심각도":"높음"}   B열의 라벨에 적용합니다. B열이 비어 있으면 E열의 라벨에 적용합니다.'],
     ['D열  이미지 속성', '예시  {"split":"train"}   이미지당 한 번만 입력하세요. C열과 D열은 각각 기존 속성 전체를 교체합니다.'],
     ['여러 라벨 추가', '빈 행에 같은 이미지의 A열과 H~I열을 복사하고 B열에 다른 라벨을 입력하세요. 속성이 필요하면 C열도 채우세요.'],
@@ -94,7 +94,12 @@ export async function uploadLabels(file: File, versionId: string, entries: Datas
     if (name || labelJson) {
       const oldName = String(previous ?? '')
       const target = name || oldName
+      if (!definitions.size) throw new Error('라벨셋을 먼저 불러온 뒤 엑셀을 업로드해 주세요.')
+      if (oldName && !definitions.has(oldName)) {
+        throw new Error(`${row}의 기존 라벨 ‘${oldName}’은 현재 라벨셋에 없습니다. 라벨 관리 화면에서 직접 해제해 주세요.`)
+      }
       if (!target) throw new Error(`${row}에 속성을 적용할 라벨을 입력해 주세요.`)
+      if (!definitions.has(target)) throw new Error(`${row}의 라벨 ‘${target}’이 현재 라벨셋에 없습니다.`)
       if (target.length > 200 || (name && typeof input !== 'string' && typeof input !== 'number')) {
         throw new Error(`${row}의 라벨은 200자 이내의 문자나 숫자로 입력해 주세요.`)
       }
@@ -104,7 +109,6 @@ export async function uploadLabels(file: File, versionId: string, entries: Datas
       if (!name && !existing) throw new Error(`${row}의 현재 라벨이 화면과 다릅니다. 엑셀을 다시 다운로드해 주세요.`)
       if (oldName) edit.replaced.add(oldName)
       edit.labels.set(target, labelJson || existing?.attributesJson || null)
-      definitions.add(target)
     }
     edits.set(id, edit)
   }
@@ -118,5 +122,5 @@ export async function uploadLabels(file: File, versionId: string, entries: Datas
     const labels = Array.from(assignments, ([name, attributesJson]) => ({ name, attributesJson }))
     updated.set(imageId, { imageId, labels, attributesJson: edit.attributesJson ?? image?.attributesJson ?? null })
   }
-  return { images: updated, names: [...definitions], count: edits.size }
+  return { images: updated, count: edits.size }
 }

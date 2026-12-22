@@ -6,12 +6,14 @@ import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot;
 import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Assignment;
 import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Image;
 import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Version;
+import com.imageaiplatform.dataset.domain.LabelSettings;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,47 +39,68 @@ public class JdbcDatasetLabelDao implements DatasetLabelDao {
     @Override
     public List<DatasetLabelSet> listSets(String datasetId) {
         return jdbc.query("""
-                SELECT label_set_id, name, labels_json
+                SELECT label_set_id, name, labels_json, settings_json
                 FROM dataset_label_set WHERE dataset_id = ? ORDER BY name
-                """, (row, index) -> new DatasetLabelSet(row.getString("label_set_id"), row.getString("name"),
-                json.readValue(row.getString("labels_json"), new TypeReference<List<String>>() {})), datasetId);
+                """, (row, index) -> {
+            var settings = row.getString("settings_json");
+            return new DatasetLabelSet(row.getString("label_set_id"), row.getString("name"),
+                    json.readValue(row.getString("labels_json"), new TypeReference<List<String>>() {}),
+                    settings == null ? Map.of() : json.readValue(settings, new TypeReference<Map<String, LabelSettings>>() {}));
+        }, datasetId);
+    }
+
+    @Override
+    public boolean hasSet(String datasetId, String labelSetId) {
+        return !jdbc.queryForList("""
+                SELECT label_set_id FROM dataset_label_set WHERE dataset_id = ? AND label_set_id = ?
+                """, String.class, datasetId, labelSetId).isEmpty();
     }
 
     @Override
     public void insertSet(String datasetId, DatasetLabelSet set, OffsetDateTime now, String actor) {
         jdbc.update("""
-                INSERT INTO dataset_label_set (label_set_id, dataset_id, name, labels_json,
-                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, set.labelSetId(), datasetId, set.name(), json.writeValueAsString(set.labels()), now, now, actor, actor);
+                INSERT INTO dataset_label_set (label_set_id, dataset_id, name, labels_json, settings_json,
+                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, set.labelSetId(), datasetId, set.name(), json.writeValueAsString(set.labels()),
+                json.writeValueAsString(set.settings()), now, now, actor, actor);
     }
 
     @Override
     public boolean updateSet(String datasetId, DatasetLabelSet set, OffsetDateTime now, String actor) {
         return jdbc.update("""
-                UPDATE dataset_label_set SET name = ?, labels_json = ?, updated_at = ?, updated_by = ?
+                UPDATE dataset_label_set SET name = ?, labels_json = ?, settings_json = ?, updated_at = ?, updated_by = ?
                 WHERE dataset_id = ? AND label_set_id = ?
-                """, set.name(), json.writeValueAsString(set.labels()), now, actor, datasetId, set.labelSetId()) == 1;
+                """, set.name(), json.writeValueAsString(set.labels()), json.writeValueAsString(set.settings()),
+                now, actor, datasetId, set.labelSetId()) == 1;
     }
 
     @Override
     public List<Version> list(String versionId) {
         return jdbc.query("""
                 SELECT label_version_id, version_number, name, created_at
-                FROM dataset_label_version WHERE version_id = ? ORDER BY version_number DESC
+                FROM dataset_label_version WHERE version_id = ? AND is_deleted = FALSE ORDER BY version_number DESC
                 """, VERSION, versionId);
     }
 
     @Override
     public DatasetLabelSnapshot find(String versionId, String labelVersionId) {
-        var version = jdbc.query("""
-                SELECT label_version_id, version_number, name, created_at
-                FROM dataset_label_version WHERE version_id = ? AND label_version_id = ?
-                """, VERSION, versionId, labelVersionId).stream().findFirst().orElse(null);
-        if (version == null) return null;
+        record Header(Version version, String labelSetId) {}
+        var header = jdbc.query("""
+                SELECT label_version_id, version_number, name, created_at, label_set_id
+                FROM dataset_label_version WHERE version_id = ? AND label_version_id = ? AND is_deleted = FALSE
+                """, (row, index) -> new Header(VERSION.mapRow(row, index), row.getString("label_set_id")),
+                versionId, labelVersionId).stream().findFirst().orElse(null);
+        if (header == null) return null;
 
-        var labels = jdbc.queryForList("""
-                SELECT name FROM dataset_label_definition WHERE label_version_id = ? ORDER BY name
-                """, String.class, labelVersionId);
+        var settings = new HashMap<String, LabelSettings>();
+        var labels = jdbc.query("""
+                SELECT name, settings_json FROM dataset_label_definition WHERE label_version_id = ? ORDER BY name
+                """, (row, index) -> {
+            var name = row.getString("name");
+            var value = row.getString("settings_json");
+            if (value != null) settings.put(name, json.readValue(value, LabelSettings.class));
+            return name;
+        }, labelVersionId);
         var images = new LinkedHashMap<String, Image>();
         jdbc.query("""
                 SELECT image_id, attributes_json FROM dataset_label_image
@@ -93,7 +116,7 @@ public class JdbcDatasetLabelDao implements DatasetLabelDao {
             images.get(row.getString("image_id")).labels().add(
                     new Assignment(row.getString("label_name"), row.getString("attributes_json")));
         }, labelVersionId);
-        return new DatasetLabelSnapshot(version, labels, List.copyOf(images.values()));
+        return new DatasetLabelSnapshot(header.version(), labels, List.copyOf(images.values()), settings, header.labelSetId());
     }
 
     @Override
@@ -109,10 +132,10 @@ public class JdbcDatasetLabelDao implements DatasetLabelDao {
         var id = version.labelVersionId();
         var now = version.createdAt();
         jdbc.update("""
-                INSERT INTO dataset_label_version (label_version_id, version_id, version_number, name,
-                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, versionId, version.versionNumber(), version.name(), now, now, actor, actor);
-        insertDefinitions(id, snapshot.labels(), now, actor);
+                INSERT INTO dataset_label_version (label_version_id, version_id, version_number, name, label_set_id,
+                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, versionId, version.versionNumber(), version.name(), snapshot.labelSetId(), now, now, actor, actor);
+        insertDefinitions(id, snapshot.labels(), snapshot.settings(), now, actor);
         jdbc.batchUpdate("""
                 INSERT INTO dataset_label_image (label_version_id, version_id, image_id, attributes_json,
                     created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -126,12 +149,19 @@ public class JdbcDatasetLabelDao implements DatasetLabelDao {
     public void overwrite(String versionId, DatasetLabelSnapshot before, DatasetLabelSnapshot after, OffsetDateTime now, String actor) {
         var id = after.version().labelVersionId();
         jdbc.update("""
-                UPDATE dataset_label_version SET updated_at = ?, updated_by = ?
+                UPDATE dataset_label_version SET label_set_id = ?, updated_at = ?, updated_by = ?
                 WHERE version_id = ? AND label_version_id = ?
-                """, now, actor, versionId, id);
+                """, after.labelSetId(), now, actor, versionId, id);
         var previousNames = new HashSet<>(before.labels());
         var nextNames = new HashSet<>(after.labels());
-        insertDefinitions(id, after.labels().stream().filter(name -> !previousNames.contains(name)).toList(), now, actor);
+        insertDefinitions(id, after.labels().stream().filter(name -> !previousNames.contains(name)).toList(),
+                after.settings(), now, actor);
+        jdbc.batchUpdate("""
+                UPDATE dataset_label_definition SET settings_json = ?, updated_at = ?, updated_by = ?
+                WHERE label_version_id = ? AND name = ?
+                """, after.labels().stream().filter(previousNames::contains)
+                .filter(name -> !Objects.equals(before.settings().get(name), after.settings().get(name)))
+                .map(name -> new Object[]{settingsJson(after.settings().get(name)), now, actor, id, name}).toList());
         var previousImages = new HashMap<String, Image>();
         before.images().forEach(image -> previousImages.put(image.imageId(), image));
         var removed = new ArrayList<Object[]>();
@@ -172,11 +202,25 @@ public class JdbcDatasetLabelDao implements DatasetLabelDao {
                 """, before.labels().stream().filter(name -> !nextNames.contains(name)).map(name -> new Object[]{id, name}).toList());
     }
 
-    private void insertDefinitions(String id, List<String> names, OffsetDateTime now, String actor) {
+    @Override
+    public boolean markDeleted(String versionId, String labelVersionId, OffsetDateTime now, String actor) {
+        return jdbc.update("""
+                UPDATE dataset_label_version SET is_deleted = TRUE, updated_at = ?, updated_by = ?
+                WHERE version_id = ? AND label_version_id = ? AND is_deleted = FALSE
+                """, now, actor, versionId, labelVersionId) == 1;
+    }
+
+    private String settingsJson(LabelSettings settings) {
+        return settings == null ? null : json.writeValueAsString(settings);
+    }
+
+    private void insertDefinitions(String id, List<String> names, Map<String, LabelSettings> settings,
+                                   OffsetDateTime now, String actor) {
         jdbc.batchUpdate("""
-                INSERT INTO dataset_label_definition (label_version_id, name,
-                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?)
-                """, names.stream().map(name -> new Object[]{id, name, now, now, actor, actor}).toList());
+                INSERT INTO dataset_label_definition (label_version_id, name, settings_json,
+                    created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, names.stream().map(name -> new Object[]{id, name, settingsJson(settings.get(name)),
+                        now, now, actor, actor}).toList());
     }
 
     private void insertAssignments(List<Object[]> rows) {

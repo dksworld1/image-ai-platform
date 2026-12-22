@@ -4,6 +4,12 @@
 
 ## 문서 분류
 
+- [라벨 버전 논리 삭제](decisions/ADR-078-label-version-deletion.md)
+- [라벨 버전별 라벨셋 자동 복원](decisions/ADR-077-remember-label-set.md)
+- [라벨셋 기반 이미지 라벨 선택](decisions/ADR-076-label-set-selection.md)
+
+- [라벨셋의 표시 설정과 속성 정의](decisions/ADR-075-label-settings.md)
+
 - [이미지 라벨 엑셀 일괄 편집](decisions/ADR-074-label-workbook.md)
 
 - [영구 버전과 파일별 추가 설명](decisions/ADR-073-version-additional-descriptions.md)

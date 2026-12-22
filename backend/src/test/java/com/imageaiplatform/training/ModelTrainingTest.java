@@ -49,7 +49,8 @@ class ModelTrainingTest {
             """);
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('training fixture failed')\n");
         r.add("app.stage-execution.deployments[0].code-ref",()->"training-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
-        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
+        r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows") ? "python" : "python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT10S");
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("images").toString());r.add("app.storage.files.directory",()->ROOT.resolve("files").toString());
     }
@@ -106,7 +107,13 @@ class ModelTrainingTest {
         assertThat(Files.exists(barrier.resolve("started"))).isTrue();var second=start();String secondId=second.at("/run/runId").asText();assertThat(second.at("/run/status").asText()).isEqualTo("QUEUED");
         mvc.perform(get("/api/model-training/runs?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         mvc.perform(put("/api/datasets/d/versions/"+version+"/label-versions/"+label).header("Authorization",token("owner")).contentType("application/json").content("{\"labels\":[\"new\"],\"images\":"+imagesJson.replace("old,label","new")+"}")).andExpect(status().isOk());
+        mvc.perform(delete("/api/datasets/d/versions/"+version+"/label-versions/"+label)
+                .header("Authorization",token("owner"))).andExpect(status().isNoContent());
+        mvc.perform(get("/api/datasets/d/versions/"+version+"/label-versions/"+label)
+                .header("Authorization",token("owner"))).andExpect(status().isNotFound());
         Files.writeString(barrier.resolve("release"),"ready");var result=completed(id);assertThat(result.at("/item/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(completed(secondId).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(result.at("/item/run/labelVersionId").asText()).isEqualTo(label);
+        assertThat(result.at("/item/labelVersionNumber").asInt()).isEqualTo(1);
         var file=result.at("/files/0");var path="/api/model-training/runs/"+id+"/artifacts/"+file.get("artifactId").asText()+"/files/"+file.get("fileId").asText();
         var bytes=mvc.perform(get(path).header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();assertThat(new String(bytes)).contains("old,label","verified","wafer");
         assertThat(result.at("/execution/attempts/0/stdoutText").asText()).contains("training stage executed");

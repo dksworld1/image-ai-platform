@@ -70,8 +70,10 @@ export function VersionThumbnail({ datasetId, versionId, entry, accessToken }: {
     : <span className="thumbnail-state">불러오는 중…</span>
 }
 
-export function VersionTable({ labels, children, caption, className = '', selectionHeader }: { labels: string[]; children: ReactNode; caption: string; className?: string; selectionHeader?: ReactNode }) {
-  const [widths, setWidths] = useState(() => labels.map((_, index) => selectionHeader ? index === 0 ? 7 : 93 / (labels.length - 1) : 100 / labels.length))
+export function VersionTable({ labels, children, caption, className = '', selectionHeader, initialWidths }: {
+  labels: string[]; children: ReactNode; caption: string; className?: string; selectionHeader?: ReactNode; initialWidths?: number[]
+}) {
+  const [widths, setWidths] = useState(() => initialWidths ?? labels.map((_, index) => selectionHeader ? index === 0 ? 7 : 93 / (labels.length - 1) : 100 / labels.length))
   const drag = useRef<{ index: number; x: number; widths: number[] } | null>(null)
   function resize(index: number, delta: number, current: number[]) {
     const change = Math.max(Math.min(80, current[index]) - current[index], Math.min(delta, current[index + 1] - Math.min(80, current[index + 1])))

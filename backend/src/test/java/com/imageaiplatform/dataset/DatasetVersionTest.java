@@ -128,44 +128,119 @@ class DatasetVersionTest {
         var id = created.get("labelSetId").asText();
         mvc.perform(post(path).header("Authorization", creator).contentType("application/json").content(body))
                 .andExpect(status().isConflict());
-        var revised = "{\"name\":\"정밀 검사\",\"labels\":[\"오염\"]}";
+        var revised = """
+                {"name":"정밀 검사","labels":["오염"],"settings":{"오염":{"displayName":"표면 오염","color":"#1080fa",
+                "description":"이물질","attributes":[{"name":"등급","type":"SELECT","options":["A","B"],
+                "defaultValue":"B","required":true}]}}}
+                """;
+        for (var invalid : List.of(revised.replace("#1080fa", "blue"), revised.replace("\"A\",\"B\"", "\"A\""))) {
+            mvc.perform(put(path + "/{id}", id).header("Authorization", creator)
+                    .contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
         mvc.perform(put("/api/datasets/empty/label-sets/{id}", id).header("Authorization", creator)
                 .contentType("application/json").content(revised)).andExpect(status().isNotFound());
         mvc.perform(put(path + "/{id}", id).header("Authorization", creator).contentType("application/json")
                 .content(revised)).andExpect(status().isOk()).andExpect(jsonPath("$.labelSetId").value(id));
         mvc.perform(get(path).header("Authorization", member)).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].name").value("정밀 검사")).andExpect(jsonPath("$[0].labels[0]").value("오염"));
+                .andExpect(jsonPath("$[0].name").value("정밀 검사")).andExpect(jsonPath("$[0].labels[0]").value("오염"))
+                .andExpect(jsonPath("$[0].settings.오염.displayName").value("표면 오염"))
+                .andExpect(jsonPath("$[0].settings.오염.color").value("#1080fa"))
+                .andExpect(jsonPath("$[0].settings.오염.attributes[0].defaultValue").value("B"));
         mvc.perform(get(path).header("Authorization", bearer("outsider"))).andExpect(status().isForbidden());
     }
 
     @Test void overwritesOnlyTheSelectedLabelVersion() throws Exception {
+        jdbc.update("""
+                INSERT INTO dataset_label_set (label_set_id, dataset_id, name, labels_json, created_at, updated_at, created_by, updated_by)
+                VALUES ('set1','d','첫 세트','["기존","유지"]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'creator','creator'),
+                       ('set2','d','새 세트','["신규","유지"]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'creator','creator'),
+                       ('outside','empty','다른 데이터셋','["신규"]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'creator','creator')
+                """);
         var imageId = upload("images", "overwrite.png", png, false, "").get("imageId").asText();
         var path = "/api/datasets/d/versions/" + version("d").get("versionId").asText() + "/label-versions";
         var creator = bearer("creator");
         var initial = """
-                {"name":"초기 검사","labels":["기존","유지"],"images":[{"imageId":"%s","labels":[{"name":"기존"},{"name":"유지"}]}]}
+                {"name":"초기 검사","labelSetId":"set1","labels":["기존","유지"],"images":[{"imageId":"%s","labels":[{"name":"기존"},{"name":"유지"}]}]}
                 """.formatted(imageId);
         var created = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
-                .content(initial)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+                .content(initial.replace("\"labelSetId\":\"set1\",", ""))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
         var other = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
                 .content(initial)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         var currentPath = path + "/" + created.get("labelVersionId").asText();
+        var beforeSave = parse(mvc.perform(get(currentPath).header("Authorization", creator))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(beforeSave.path("labelSetId").isNull()).isTrue();
         var edited = """
-                {"labels":["신규","유지"],"images":[{"imageId":"%s","labels":[{"name":"신규"},
+                {"labelSetId":"set2","labels":["신규","유지"],"settings":{"유지":{"color":"#fedcba","attributes":[
+                {"name":"level","type":"NUMBER","required":true,"options":[]}]},"신규":{"color":"#abcdef","attributes":[]}},
+                "images":[{"imageId":"%s","labels":[{"name":"신규"},
                 {"name":"유지","attributesJson":%s}]}]}
                 """.formatted(imageId, json.writeValueAsString("{\"level\":2}"));
         mvc.perform(put(currentPath).header("Authorization", bearer("member")).contentType("application/json")
                 .content(edited)).andExpect(status().isForbidden());
         mvc.perform(put(currentPath).header("Authorization", creator).contentType("application/json")
+                .content(edited.replace("set2", "outside"))).andExpect(status().isBadRequest());
+        mvc.perform(put(currentPath).header("Authorization", creator).contentType("application/json")
+                .content(edited.replace("\"name\":\"level\"", "\"name\":\"other\""))).andExpect(status().isBadRequest());
+        var rejected = parse(mvc.perform(get(currentPath).header("Authorization", creator))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(rejected).isEqualTo(beforeSave);
+        mvc.perform(put(currentPath).header("Authorization", creator).contentType("application/json")
                 .content(edited)).andExpect(status().isOk()).andExpect(jsonPath("$.versionNumber").value(1))
                 .andExpect(jsonPath("$.createdAt").value(created.get("createdAt").asText()));
-        mvc.perform(get(currentPath).header("Authorization", creator)).andExpect(status().isOk())
+        var savedMapping = parse(mvc.perform(get(currentPath).header("Authorization", creator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.labelSetId").value("set2"))
                 .andExpect(jsonPath("$.labels[0]").value("신규"))
-                .andExpect(jsonPath("$.images[0].labels[1].attributesJson").value("{\"level\":2}"));
+                .andExpect(jsonPath("$.settings.유지.attributes[0].required").value(true))
+                .andExpect(jsonPath("$.settings.신규.color").value("#abcdef"))
+                .andExpect(jsonPath("$.images[0].labels[1].attributesJson").value("{\"level\":2}"))
+                .andReturn().getResponse().getContentAsString());
+        mvc.perform(put(currentPath).header("Authorization", creator).contentType("application/json")
+                .content(edited.replace("set2", "set1"))).andExpect(status().isOk());
+        var changedSelection = parse(mvc.perform(get(currentPath).header("Authorization", creator))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.labelSetId").value("set1"))
+                .andReturn().getResponse().getContentAsString());
+        for (var field : List.of("version", "labels", "settings", "images")) {
+            assertThat(changedSelection.get(field)).isEqualTo(savedMapping.get(field));
+        }
         mvc.perform(get(path + "/" + other.get("labelVersionId").asText()).header("Authorization", creator))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.labels[0]").value("기존"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.labels[0]").value("기존"))
+                .andExpect(jsonPath("$.labelSetId").value("set1"));
         mvc.perform(get(path).header("Authorization", creator)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test void deletesOnlySelectedLabelVersionAndPreservesItsHistory() throws Exception {
+        var imageId = upload("images", "delete-label.png", png, false, "").get("imageId").asText();
+        var path = "/api/datasets/d/versions/" + version("d").get("versionId").asText() + "/label-versions";
+        var creator = bearer("creator");
+        var request = """
+                {"name":"검사","labels":["양호"],"images":[{"imageId":"%s","labels":[{"name":"양호"}]}]}
+                """.formatted(imageId);
+        var kept = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var removed = parse(mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var id = removed.get("labelVersionId").asText();
+        var selectedPath = path + "/" + id;
+        mvc.perform(delete(selectedPath).header("Authorization", bearer("member"))).andExpect(status().isForbidden());
+        mvc.perform(delete(selectedPath).header("Authorization", creator)).andExpect(status().isNoContent());
+        mvc.perform(delete(selectedPath).header("Authorization", creator)).andExpect(status().isNotFound());
+        mvc.perform(get(selectedPath).header("Authorization", creator)).andExpect(status().isNotFound());
+        mvc.perform(put(selectedPath).header("Authorization", creator).contentType("application/json")
+                .content(request.replace("\"name\":\"검사\",", ""))).andExpect(status().isNotFound());
+        mvc.perform(get(path).header("Authorization", creator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].labelVersionId").value(kept.get("labelVersionId").asText()));
+        assertThat(jdbc.queryForObject("SELECT is_deleted FROM dataset_label_version WHERE label_version_id = ?", Boolean.class, id))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT updated_by FROM dataset_label_version WHERE label_version_id = ?", String.class, id))
+                .isEqualTo("creator");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dataset_image_label WHERE label_version_id = ?", Integer.class, id))
+                .isEqualTo(1);
+        mvc.perform(post(path).header("Authorization", creator).contentType("application/json")
+                .content(request)).andExpect(status().isCreated()).andExpect(jsonPath("$.versionNumber").value(3));
     }
 
     @Test void labelVersionsPreserveAllImagesAndIndependentAssignments() throws Exception {

@@ -417,13 +417,20 @@ POST는 file과 선택 description(최대 2,000자)을 받습니다. 정상 201�
 | 메서드 | 경로 | 성공 응답 |
 |---|---|---|
 | GET | 기본 경로 | 200, `{labelVersionId, versionNumber, name, createdAt}` 목록 (최신 순) |
-| GET | 기본 경로 + `/{labelVersionId}` | 200, `{version, labels, images}` |
+| GET | 기본 경로 + `/{labelVersionId}` | 200, `{version, labels, images, settings, labelSetId}` |
 | POST | 기본 경로 | 201, 새 버전 헤더 |
 | PUT | 기본 경로 + `/{labelVersionId}` | 200, 덮어쓴 버전의 기존 헤더 |
+| DELETE | 기본 경로 + `/{labelVersionId}` | 204 |
 
-생성 요청은 `{name, labels, images}`입니다. `labels`는 라벨 이름 배열이며, `images`는 `{imageId, attributesJson, labels}` 배열입니다. 이미지 안의 `labels`는 `{name, attributesJson}` 배열입니다. 버전 및 라벨 이름은 앞뒤 공백 없이 1~200자이며, 라벨 정의와 이미지별 부여 라벨에는 중복을 허용하지 않습니다. 두 수준의 `attributesJson`에는 JSON 객체를 담은 문자열 또는 null을 사용합니다. 요청에 생략된 기준 버전 이미지는 속성 null과 빈 라벨 배열로 보존됩니다.
+생성 요청은 `{name, labels, images, settings, labelSetId}`입니다. `labels`는 라벨 이름 배열이며, `images`는 `{imageId, attributesJson, labels}` 배열입니다. 이미지 안의 `labels`는 `{name, attributesJson}` 배열입니다. 버전 및 라벨 이름은 앞뒤 공백 없이 1~200자이며, 라벨 정의와 이미지별 부여 라벨에는 중복을 허용하지 않습니다. 두 수준의 `attributesJson`에는 JSON 객체를 담은 문자열 또는 null을 사용합니다. 요청에 생략된 기준 버전 이미지는 속성 null과 빈 라벨 배열로 보존됩니다.
 
-PUT은 `{labels, images}`로 같은 버전의 전체 편집 결과를 덮어쓰며 생성과 같은 권한이 필요합니다. ID, 번호, 이름과 생성 시각을 유지합니다. 잘못된 이름·속성·매핑이나 기준 버전 외 이미지는 400, 권한 부족은 403, 접근 가능한 데이터셋의 버전이 없거나 삭제된 경우와 라벨 버전이 없으면 404입니다. [ADR-066](../decisions/ADR-066-overwrite-label-version.md)
+PUT은 `{labels, images, settings, labelSetId}`로 같은 버전의 전체 편집 결과를 덮어쓰며 생성과 같은 권한이 필요합니다. ID, 번호, 이름과 생성 시각을 유지합니다. 잘못된 이름·속성·매핑이나 기준 버전 외 이미지는 400, 권한 부족은 403, 접근 가능한 데이터셋의 버전이 없거나 삭제된 경우와 라벨 버전이 없으면 404입니다. [ADR-066](../decisions/ADR-066-overwrite-label-version.md)
+
+DELETE는 `dataset:item:delete`와 데이터셋 관리 권한으로 해당 라벨 버전에 삭제 표시를 적용합니다. 이미 삭제했거나 존재하지 않는 라벨 버전은 404입니다. 삭제된 버전은 조회·저장·신규 학습 대상에서 제외되며 기존 학습 실행과 접수 시점의 라벨 복사본은 보존됩니다. [ADR-078](../decisions/ADR-078-label-version-deletion.md)
+
+`labelSetId`는 마지막으로 불러온 라벨셋 ID입니다. 같은 데이터셋에 해당 ID가 없으면 400입니다. 생략하거나 null을 보내면 POST는 연결 없이 생성하고 PUT은 기존 연결을 유지합니다. 상세 조회는 저장된 매핑과 설정을 그대로 반환합니다. [ADR-077](../decisions/ADR-077-remember-label-set.md)
+
+상세 응답과 저장 요청의 `settings`는 [라벨셋](#데이터셋-라벨셋)과 같은 구조입니다. 기본값은 화면에서 채워 전송합니다. 부여된 라벨마다 필수값 누락, 타입 불일치, 선택지 밖의 값은 400입니다. 정의에 없는 기존 속성 키는 허용합니다.
 
 ## 데이터셋 라벨셋
 
@@ -431,11 +438,13 @@ PUT은 `{labels, images}`로 같은 버전의 전체 편집 결과를 덮어쓰�
 
 | 메서드 | 경로 | 성공 응답 |
 |---|---|---|
-| GET | 기본 경로 | 200, `{labelSetId, name, labels}` 목록 |
+| GET | 기본 경로 | 200, `{labelSetId, name, labels, settings}` 목록 |
 | POST | 기본 경로 | 201, 생성한 라벨셋 |
 | PUT | 기본 경로 + `/{labelSetId}` | 200, 수정한 라벨셋 |
 
-생성·수정 요청은 `{name, labels}`를 받습니다. 각 이름은 앞뒤 공백 없이 1~200자이며 라벨 목록은 중복 없는 하나 이상의 이름을 담습니다. 잘못된 요청은 400, 권한 부족은 403, 해당 데이터셋의 수정 대상이 없으면 404, 데이터셋 내 라벨셋 이름 중복은 409입니다.
+생성·수정 요청은 `{name, labels, settings}`를 받습니다. 각 이름은 앞뒤 공백 없이 1~200자이며 라벨 목록은 중복 없는 하나 이상의 이름을 담습니다. 잘못된 요청은 400, 권한 부족은 403, 해당 데이터셋의 수정 대상이 없으면 404, 데이터셋 내 라벨셋 이름 중복은 409입니다.
+
+`settings`는 라벨명을 키로 갖는 객체이며 생략하면 빈 설정으로 저장합니다. 각 값은 `{displayName, color, description, attributes}`입니다. 색상은 `#RRGGBB`, 표시 이름은 최대 200자입니다. 속성 정의 배열은 `{name, type, options, defaultValue, required}`로 구성합니다. 이름은 라벨 안에서 고유하며 타입은 `TEXT`, `NUMBER`, `SELECT`, `BOOLEAN`입니다. 단일 선택은 중복 없는 선택지 배열이 필요하며 다른 타입은 빈 배열입니다. 기본값은 해당 타입을 표현하는 문자열 또는 null이고 필수 여부는 불리언입니다. [ADR-075](../decisions/ADR-075-label-settings.md)
 
 ## 과거 버전으로 편집 시작 — 2026-11-23
 
