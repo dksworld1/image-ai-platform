@@ -2,7 +2,9 @@
 import argparse
 import importlib.util
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -57,6 +59,19 @@ def execute(entry, request, work_directory):
     return {"outputs": result}
 
 
+def write_result(result_file, result):
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=result_file.parent,
+                                         prefix=result_file.name + ".", suffix=".tmp", delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(result, temporary, ensure_ascii=False, allow_nan=False)
+        os.replace(temporary_path, result_file)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--entry", required=True)
@@ -67,7 +82,7 @@ def main():
     result_file.unlink(missing_ok=True)
     request = json.loads(Path(args.request).read_text(encoding="utf-8"))
     result = execute(Path(args.entry).resolve(), request, Path.cwd())
-    result_file.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    write_result(result_file, result)
 
 
 if __name__ == "__main__":

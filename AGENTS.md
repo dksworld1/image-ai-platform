@@ -14,7 +14,7 @@
 - 로컬 서버 포트와 프런트엔드 빌드 동작은 `bin/local.settings.ps1`에서 관리합니다. 시작 스크립트 실행 인자로 중복 설정하지 않습니다.
 - 백엔드 서버 소스코드를 수정한 경우에만 구현 완료 후 기존 8080 바인딩 프로세스를 종료하고 `bin/start-local-backend.ps1`을 재실행합니다. 프런트엔드·문서만 수정한 경우에는 재시작하지 않습니다. 숨김 창으로 실행하고 `GET /api/health`의 정상 응답을 확인한 뒤 사용자에게 재시작 완료를 알립니다.
 - 프런트엔드와 백엔드는 각각 독립 실행할 수 있게 유지하고, 공통 실행 환경이 추가되면 문서에 기록합니다.
-- 백엔드의 DB 외 일반 설정은 `application.yaml`에 직접 작성하고 주제별 YAML import로 분리하지 않습니다. 프로파일별 차이만 `application-{profile}.yaml`에서 재정의합니다. DB 접속 설정은 기존 별도 YAML과 `spring.config.import` 방식을 유지합니다. 프로젝트 코드와 실행 스크립트에서 환경 변수를 읽거나 설정하는 방식을 금지합니다. 비밀값 등 외부 YAML은 Spring 표준 `spring.config.additional-location`으로 지정합니다. ADR-037을 따릅니다.
+- 백엔드의 DB 외 일반 설정은 `application.yaml`에 직접 작성하고 주제별 YAML import로 분리하지 않습니다. 프로파일별 차이만 `application-{profile}.yaml`에서 재정의합니다. DB 접속 설정은 기존 별도 YAML과 `spring.config.import` 방식을 유지합니다. 프로젝트 코드와 실행 스크립트에서 환경 변수를 읽거나 설정하는 방식을 금지합니다. 예외로 Python 공통 실행기는 DB 임대 결과에 따라 CUDA 초기화 전에 자신의 프로세스에만 `CUDA_VISIBLE_DEVICES`를 설정할 수 있습니다. 머신 전역과 Java 프로세스의 환경 변수는 변경하지 않습니다. 비밀값 등 외부 YAML은 Spring 표준 `spring.config.additional-location`으로 지정합니다. ADR-037을 따릅니다.
 - 비밀 정보는 저장소에 커밋하지 않습니다. 비밀값이 필요한 YAML은 저장소 밖에서 관리합니다.
 - Spring 초기화 전 필요한 런타임 설정은 별도 주제별 UTF-8 `.properties`로 관리합니다. 중앙 로더가 불변 설정 객체를 만들고 클래스 초기화 기반 정적 접근점으로 제공합니다. `main()`의 명시적 초기화는 사용하지 않습니다. 상세 설계는 `doc/decisions/ADR-014-static-runtime-settings.md`를 따르며 비밀값이 포함된 파일은 저장소 밖에서 관리합니다.
 - API를 변경하면 필요한 경우 백엔드 구현과 대응하는 프런트엔드 호출 코드 및 타입을 함께 갱신합니다.

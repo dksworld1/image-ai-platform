@@ -4,6 +4,10 @@
 
 ## 문서 분류
 
+- [JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리](decisions/ADR-081-python-execution-lifetime.md)
+- [GPU 임대 추적 키에 실행 호스트 포함](decisions/ADR-080-gpu-lease-host-trace.md)
+- [GPU UUID별 DB 임대 잠금](decisions/ADR-079-gpu-lease-lock.md): GPU 장치 행 단위 동시 할당 제어
+
 - [라벨 버전 논리 삭제](decisions/ADR-078-label-version-deletion.md)
 - [라벨 버전별 라벨셋 자동 복원](decisions/ADR-077-remember-label-set.md)
 - [라벨셋 기반 이미지 라벨 선택](decisions/ADR-076-label-set-selection.md)

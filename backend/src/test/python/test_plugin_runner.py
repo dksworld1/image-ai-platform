@@ -1,15 +1,34 @@
 """실제 자식 프로세스로 공통 실행 계약의 성공·실패를 확인합니다."""
 import json
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 RUNNER = Path(__file__).resolve().parents[2] / "main/resources/python/plugin_runner.py"
+SPEC = importlib.util.spec_from_file_location("plugin_runner", RUNNER)
+plugin_runner = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(plugin_runner)
 
 
 class PluginRunnerTest(unittest.TestCase):
+    def test_result_is_replaced_atomically_and_temporary_file_is_removed_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = root / "result.json"
+            result.write_text('{"old": true}', encoding="utf-8")
+            with patch.object(plugin_runner.os, "replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    plugin_runner.write_result(result, {"outputs": {}})
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"old": True})
+            self.assertEqual(list(root.iterdir()), [result])
+            plugin_runner.write_result(result, {"outputs": {}})
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"outputs": {}})
+            self.assertEqual(list(root.iterdir()), [result])
+
     def invoke(self, source, inputs=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

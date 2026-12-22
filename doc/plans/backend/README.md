@@ -8,6 +8,8 @@
 
 ## 문서 목록
 
+- [DB 기반 GPU 메모리 임대](gpu-lease-design.md)에서 GPU별 복수 작업 예약, JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리를 다룹니다.
+
 - [실행 파이프라인 설계 데이터 모델링](../execution-pipeline-data-modeling.md): 아티팩트·파일 테이블과 내부 서비스 구현. 스테이지·입출력·실행·프로비넌스는 설계 제안
 
 - [애플리케이션 설정](stage-application-settings.md)
