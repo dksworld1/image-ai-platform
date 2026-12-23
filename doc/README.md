@@ -4,6 +4,7 @@
 
 ## 문서 분류
 
+- [GPU 자동 등록과 임대 승인 및 Python 실행 시작 제어](decisions/ADR-082-gpu-admission-and-start.md)
 - [JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리](decisions/ADR-081-python-execution-lifetime.md)
 - [GPU 임대 추적 키에 실행 호스트 포함](decisions/ADR-080-gpu-lease-host-trace.md)
 - [GPU UUID별 DB 임대 잠금](decisions/ADR-079-gpu-lease-lock.md): GPU 장치 행 단위 동시 할당 제어
