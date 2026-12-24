@@ -176,7 +176,8 @@ public class GpuExecutionService {
     }
 
     private OffsetDateTime checkedTime(Job job) {
-        if (!"RUNNING".equals(job.run().status()) || job.attempt().gpu().terminationRequestedAt() != null) {
+        if (!"RUNNING".equals(job.run().status()) || !admission.pipelineAllowsStart(job.run().runId())
+                || job.attempt().gpu().terminationRequestedAt() != null) {
             release(job, dao.now(), "START_CANCELLED");
             return null;
         }

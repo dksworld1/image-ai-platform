@@ -45,7 +45,7 @@ public class ProcessorAccessService {
         }
     }
 
-    void checkRead(String actor, String workspaceId) {
+    public void checkRead(String actor, String workspaceId) {
         if (!permissions(actor).contains("stage:execution:read")) {
             throw new AccessDeniedException("실행을 조회할 권한이 없습니다.");
         }

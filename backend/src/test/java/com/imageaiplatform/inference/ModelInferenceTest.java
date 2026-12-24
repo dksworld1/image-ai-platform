@@ -56,7 +56,8 @@ class ModelInferenceTest {
             """);
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('inference fixture failed')\n");
         r.add("app.stage-execution.deployments[0].code-ref",()->"inference-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
-        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
+        r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT15S");
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
@@ -64,6 +65,9 @@ class ModelInferenceTest {
     @Autowired WebApplicationContext context; @Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source; @Autowired JwtTokenService tokens; @Autowired ArtifactService artifacts;
     @Autowired ModelInferenceDao inference; @Autowired JavaInstanceRegistry instances;
+    @Autowired com.imageaiplatform.stage.dao.GpuLeaseDao leases;
+    @Autowired com.imageaiplatform.stage.service.DatasetInputArtifactService datasetArtifacts;
+    @Autowired com.imageaiplatform.inference.service.ModelInferenceService inferenceService;
     JdbcTemplate jdbc; MockMvc mvc; ObjectMapper json=new ObjectMapper(); String version,model,foreignModel; Path barrier;
     String token(String user) { return "Bearer "+tokens.issue(user).value(); }
     @BeforeEach void setup()throws Exception {
@@ -110,6 +114,42 @@ class ModelInferenceTest {
         long deadline=System.nanoTime()+18_000_000_000L;JsonNode value;
         do { value=json.readTree(mvc.perform(get("/api/model-inference/runs/"+id).header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText())) return value;Thread.sleep(30); } while(System.nanoTime()<deadline);
         throw new AssertionError("Inference did not complete: "+value);
+    }
+    @Test void resumesPartialPreparationAndRejectsStaleOwner()throws Exception {
+        var now=OffsetDateTime.now();
+        var current=instances.current();
+        leases.insertInstance(new com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance(
+                "dead-preparer",current.hostId(),current.bootId(),current.pidNamespace(),2147483646L,
+                now,now,now,"0","0"));
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated("owner",null,List.of()));
+        String resolved;
+        try { resolved=datasetArtifacts.create("space","d",version,"images"); }
+        finally { SecurityContextHolder.clearContext(); }
+        jdbc.update("""
+            INSERT INTO model_inference_run(run_id,workspace_id,name,stage_version_id,status,
+                preparing_instance_id,preparation_id,preparation_deadline_at,created_at,updated_at,created_by,updated_by)
+            VALUES('partial','space','Partial','sv','PREPARING','dead-preparer','new-claim',?,?,?, 'owner','owner')
+            """,now.plusMinutes(5),now,now);
+        jdbc.update("""
+            INSERT INTO model_inference_input(run_id,port_name,dataset_id,version_id,kind,display_name,
+                resolved_artifact_id,created_at,updated_at,created_by,updated_by)
+            VALUES('partial','source','d',?,'images','Source',?,?,?,'owner','owner')
+            """,version,resolved,now,now);
+        jdbc.update("""
+            INSERT INTO model_inference_input(run_id,port_name,artifact_id,display_name,created_at,updated_at,created_by,updated_by)
+            VALUES('partial','weights',?,'Weights',?,?,'owner','owner')
+            """,model,now,now);
+        assertThat(inference.resolveInput(Map.of("id","partial","port","weights","artifact",model,
+                "preparation","old-claim","now",now,"actor","owner"))).isZero();
+        long count=jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class);
+        Files.writeString(barrier.resolve("release"),"ready");
+        inferenceService.recoverPending();
+        var result=completed("partial");
+        assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(inference.inputs("partial")).filteredOn(i->i.portName().equals("source"))
+                .extracting(Input::resolvedArtifactId).containsExactly(resolved);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class)).isEqualTo(count);
     }
     @Test void preparingHistoryKeepsSourceReferencesAndResolvedInputs()throws Exception {
         var created=OffsetDateTime.parse("2026-12-17T10:15:30.123456+09:00");

@@ -16,6 +16,18 @@ export type Definition = {
   outputs: { name: string; sourceStageNodeKey: string; sourcePort: string; position: Position }[]
 }
 export type Detail = { pipeline: Pipeline; version: Version; versions: Version[]; canManage: boolean; definition: Definition }
+export type PipelineRunDetail = {
+  run: { pipelineRunId: string; pipelineVersionId: string; workspaceId: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; error: string | null; startedAt: string; finishedAt: string | null }
+  inputs: { pipelineRunInputId: string; pipelineInputId: string; artifactId: string }[]
+  stages: { stageNodeId: string; runId: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; error: string | null }[]
+  outputs: { pipelineRunOutputId: string; pipelineOutputId: string; artifactId: string }[]
+}
+export function startPipelineRun(token: string, pipelineId: string, versionId: string, inputs: Record<string, string>) {
+  return pipelineRequest<PipelineRunDetail>(token, `/${encodeURIComponent(pipelineId)}/versions/${encodeURIComponent(versionId)}/runs`, 'POST', { inputs })
+}
+export function getPipelineRun(token: string, runId: string, signal?: AbortSignal) {
+  return pipelineRequest<PipelineRunDetail>(token, `/runs/${encodeURIComponent(runId)}`, 'GET', undefined, signal)
+}
 export async function pipelineRequest<T>(token: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {

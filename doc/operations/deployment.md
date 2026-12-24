@@ -688,3 +688,7 @@ node frontend/test/classification-workflow.e2e.cjs /path/to/node_modules/playwri
 - Cloud 검증에는 기본 DB를 유지한 채 외부 YAML(`/tmp/ml-preview.yaml`)로 별도의 `backend/data/ml-classification-preview/` DB·파일·실행 경로를 지정했다. 표준 Linux 시작 스크립트와 spring.config.additional-location을 사용했으며 프로젝트에 환경 변수 설정을 추가하지 않았다. 브라우저 산출물은 backend/target/ml-*.png와 ml-workflow-result.json에 저장했다.
 
 최종 코드로 Linux 표준 백엔드 시작 스크립트를 재실행하고 `/api/health`의 UP을 확인했다. 재시작 뒤 기존 추론 100행·원본 이미지 디코딩·모달 이전/다음·Escape 닫기·평가 지표 조회도 headless Chromium에서 다시 확인했다.
+
+## V53 파이프라인 실행 저장 구조
+
+app DB 마이그레이션 V53은 파이프라인 실행·입력·출력 테이블과 stage_run 연결 컬럼을 추가합니다. 새 서버 시작 전에 기존 Flyway 적용 상태와 백업을 확인합니다. 기존 독립 스테이지 행의 연결 컬럼은 NULL로 유지합니다. 별도 설정값은 추가하지 않습니다.

@@ -7,6 +7,7 @@ public interface StageExecutionDao {
     PluginRow plugin(String id);
     String outputConstraints(String id);
     RunRow run(String id);
+    Boolean pipelineAllowsStart(String id);
     List<RunRow> runs(String id);
     List<ProcessorRunRow> processors(String id);
     List<AttemptRow> attempts(String id);

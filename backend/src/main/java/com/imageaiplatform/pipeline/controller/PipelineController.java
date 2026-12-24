@@ -1,6 +1,8 @@
 package com.imageaiplatform.pipeline.controller;
 
 import com.imageaiplatform.pipeline.service.PipelineService;
+import com.imageaiplatform.pipeline.service.PipelineExecutionService;
+import com.imageaiplatform.pipeline.domain.PipelineExecution;
 import com.imageaiplatform.pipeline.domain.PipelineDefinition;
 import com.imageaiplatform.pipeline.domain.PipelineDefinition.*;
 import com.imageaiplatform.pipeline.domain.PipelineRows.PipelineRow;
@@ -16,7 +18,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/pipelines")
 public class PipelineController {
     private final PipelineService service;
-    public PipelineController(PipelineService service){this.service=service;}
+    private final PipelineExecutionService execution;
+    public PipelineController(PipelineService service,PipelineExecutionService execution){this.service=service;this.execution=execution;}
     public record CreateRequest(String workspaceId,String name,String description) {}
     public record RevisionRequest(Long expectedRevision) {}
     public record DraftRequest(String baseVersionId) {}
@@ -30,6 +33,14 @@ public class PipelineController {
     @PostMapping("/{pipelineId}/versions/{versionId}/publish") public Detail publish(@PathVariable String pipelineId,@PathVariable String versionId,@RequestBody RevisionRequest r){return service.publish(pipelineId,versionId,r.expectedRevision());}
     @PostMapping("/{pipelineId}/versions") @ResponseStatus(HttpStatus.CREATED)
     public Detail draft(@PathVariable String pipelineId,@RequestBody DraftRequest r){return service.nextDraft(pipelineId,r.baseVersionId());}
+    @PostMapping("/{pipelineId}/versions/{versionId}/runs")
+    public ResponseEntity<PipelineExecution.Detail> run(@PathVariable String pipelineId,@PathVariable String versionId,
+            @RequestBody PipelineExecution.Request request) {
+        var result=execution.start(pipelineId,versionId,request);
+        return ResponseEntity.accepted().location(java.net.URI.create("/api/pipelines/runs/"+result.run().pipelineRunId())).body(result);
+    }
+    @GetMapping("/runs/{runId}")
+    public PipelineExecution.Detail runDetail(@PathVariable String runId) { return execution.get(runId); }
     @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<Map<String,String>> invalid(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",e.getMessage()));}
     @ExceptionHandler(PipelineConflictException.class) public ResponseEntity<Map<String,String>> conflict(PipelineConflictException e){return ResponseEntity.status(409).body(Map.of("message",e.getMessage()));}
     @ExceptionHandler(NoSuchElementException.class) public ResponseEntity<Map<String,String>> missing(NoSuchElementException e){return ResponseEntity.status(404).body(Map.of("message",e.getMessage()));}

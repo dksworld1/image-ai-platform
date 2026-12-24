@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="stageExecution">
+<select id="pipelineAllowsStart" resultType="java.lang.Boolean" useCache="false" flushCache="true">
+    SELECT COUNT(*)=0 FROM stage_run s JOIN pipeline_run p ON p.pipeline_run_id=s.pipeline_run_id
+    WHERE s.run_id=#{value} AND p.status&lt;&gt;'RUNNING'
+</select>
 <resultMap id="RunRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$RunRow"><constructor>
 <arg column="run_id" javaType="java.lang.String"/>
 <arg column="stage_version_id" javaType="java.lang.String"/>

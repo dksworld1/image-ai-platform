@@ -264,3 +264,7 @@ app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자�
 학습·추론·독립 평가를 별도 Python 모듈/스테이지로 제공한다. 학습의 model 출력은 기존 아티팩트로 보관하고 모델 카탈로그는 기존 실행 관계의 조회로 구성한다. 신규 DB 엔티티나 별도 실행 서버를 추가하지 않았다. JSON 모델이 클래스·전처리·계수·분할·지표를 보존한다.
 
 LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬을 생성한다. InferenceResultService는 완료된 표준 결과 아티팩트를 접수 입력의 원본 이미지와 연결하고 동일 공간/권한 경계 안에서 제공한다. 프런트는 분류 결과 표·이미지 상세 모달·지표를 표시하며 기존 실행엔진과 파일·로그 다운로드를 유지한다. [ADR-069](../decisions/ADR-069-image-classification-workflow.md)을 따른다.
+
+## 파이프라인 실행 — 2026-12-24
+
+PipelineExecutionService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지는 기존 실행 서비스로 접수하며 커밋 후 제출합니다. GPU 복구 스케줄러도 같은 대조를 수행합니다. 실행 계약과 저장 구조는 [ADR-113](../decisions/ADR-113-pipeline-execution.md), [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.

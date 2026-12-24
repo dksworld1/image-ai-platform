@@ -98,7 +98,8 @@ class StageExecutionTest {
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
         r.add("app.stage-execution.gpu-wait-timeout",()->"PT1S");
         r.add("app.stage-execution.deployments[0].code-ref",()->"test-plugin");r.add("app.stage-execution.deployments[0].directory",()->PLUGINS.toString());
-        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");
+        r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("work").toString());
         r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
@@ -112,11 +113,12 @@ class StageExecutionTest {
     @Autowired StageExecutionService execution;
     @Autowired GpuDeviceRegistry devices;
     @Autowired GpuInputPreparation preparation;
+    @Autowired com.imageaiplatform.pipeline.service.PipelineExecutionService pipelineExecution;
     @MockitoBean GpuDiscovery discovery;
     JdbcTemplate jdbc;MockMvc mvc;final ObjectMapper json=new ObjectMapper();String input;
     @BeforeEach void setup(){
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"gpu_lease","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"pipeline_run_output","pipeline_run_input","gpu_lease","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('executor','Executor')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'executor',permission_code FROM auth_permission");
         for(var user:new String[]{"owner","outsider","unprivileged"}){
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -159,6 +161,73 @@ class StageExecutionTest {
             Thread.sleep(50);
         }
         throw new AssertionError("스테이지 실행이 종료되지 않았습니다.");
+    }
+    void createBranchPipeline() {
+        jdbc.update("INSERT INTO pipeline(pipeline_id,workspace_id,name) VALUES('pipe','a','Pipeline')");
+        jdbc.update("INSERT INTO pipeline_version(pipeline_version_id,pipeline_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom) VALUES('v','pipe',1,'PUBLISHED',1,0,0,1)");
+        jdbc.update("INSERT INTO stage_input(stage_input_id,stage_version_id,input_name,position_x,position_y) VALUES('si2','sv','second',0,0)");
+        for(var node:new String[]{"A","B","C","D"})
+            jdbc.update("INSERT INTO pipeline_stage_node(stage_node_id,pipeline_version_id,client_key,stage_version_id,label,position_x,position_y) VALUES(?,'v',?,'sv',?,0,0)",node,node,node);
+        jdbc.update("INSERT INTO pipeline_input(pipeline_input_id,pipeline_version_id,input_name,position_x,position_y) VALUES('in','v','source',0,0)");
+        jdbc.update("INSERT INTO pipeline_input_binding(binding_id,pipeline_input_id,target_stage_node_id,target_stage_input_id) VALUES('bind','in','A','si')");
+        for(var e:new String[][]{{"A","B","si"},{"A","C","si"},{"B","D","si"},{"C","D","si2"}})
+            jdbc.update("INSERT INTO pipeline_stage_edge(edge_id,pipeline_version_id,source_stage_node_id,source_stage_output_id,target_stage_node_id,target_stage_input_id) VALUES(?,'v',?,'so',?,?)",
+                    e[0]+e[1],e[0],e[1],e[2]);
+        jdbc.update("INSERT INTO pipeline_output(pipeline_output_id,pipeline_version_id,output_name,source_stage_node_id,source_stage_output_id,position_x,position_y) VALUES('out','v','result','D','so',0,0)");
+    }
+    String startPipeline() throws Exception {
+        var response=mvc.perform(post("/api/pipelines/pipe/versions/v/runs").header("Authorization",bearer("owner"))
+                .contentType("application/json").content("{\"inputs\":{\"source\":\""+input+"\"}}"))
+                .andExpect(status().isAccepted()).andReturn().getResponse();
+        return json.readTree(response.getContentAsString()).at("/run/pipelineRunId").asText();
+    }
+    @Test void resumesPipelineBranchesWithoutDuplicatingTheJoin() throws Exception {
+        createBranchPipeline();
+        var id=startPipeline();
+        try(var pool=Executors.newFixedThreadPool(2)) {
+            for(int i=0;i<400;i++) {
+                var a=pool.submit(pipelineExecution::recoverPending);
+                var b=pool.submit(pipelineExecution::recoverPending);
+                a.get(10,TimeUnit.SECONDS);b.get(10,TimeUnit.SECONDS);
+                if(!"RUNNING".equals(jdbc.queryForObject("SELECT status FROM pipeline_run WHERE pipeline_run_id=?",String.class,id)))break;
+                Thread.sleep(50);
+            }
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM pipeline_run WHERE pipeline_run_id=?",String.class,id))
+                .as("pipeline=%s stages=%s",jdbc.queryForList("SELECT status,error FROM pipeline_run"),
+                        jdbc.queryForList("SELECT stage_node_id,status,error FROM stage_run")).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=?",Integer.class,id)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=? AND stage_node_id='D'",Integer.class,id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run_output WHERE pipeline_run_id=?",Integer.class,id)).isOne();
+        mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("owner"))).andExpect(status().isOk());
+        mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("outsider"))).andExpect(status().isForbidden());
+        pipelineExecution.recoverPending();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=?",Integer.class,id)).isEqualTo(4);
+    }
+    @Test void failedPipelineDoesNotStartDependentStages() throws Exception {
+        createBranchPipeline();
+        entry("fail.py");
+        var id=startPipeline();
+        String state="RUNNING";
+        for(int i=0;i<400&&"RUNNING".equals(state);i++) {
+            pipelineExecution.recoverPending();
+            state=jdbc.queryForObject("SELECT status FROM pipeline_run WHERE pipeline_run_id=?",String.class,id);
+            if("RUNNING".equals(state))Thread.sleep(50);
+        }
+        assertThat(state).isEqualTo("FAILED");
+        pipelineExecution.recoverPending();
+        assertThat(jdbc.queryForList("SELECT stage_node_id FROM stage_run WHERE pipeline_run_id=?",String.class,id))
+                .containsExactly("A");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run_output WHERE pipeline_run_id=?",Integer.class,id)).isZero();
+    }
+    @Test void failedPipelineSkipsWaitingProcessorsInOtherBranches() {
+        createBranchPipeline();
+        jdbc.update("INSERT INTO pipeline_run(pipeline_run_id,pipeline_version_id,workspace_id,status,started_at,created_at,updated_at,created_by,updated_by) VALUES('pr','v','a','RUNNING',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'owner','owner')");
+        jdbc.update("INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,started_at,pipeline_run_id,stage_node_id,created_by) VALUES('b-run','sv','a','FAILED',CURRENT_TIMESTAMP,'pr','B','owner'),('c-run','sv','a','RUNNING',CURRENT_TIMESTAMP,'pr','C','owner')");
+        jdbc.update("INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,created_by) VALUES('waiting','c-run','n1','pv','WAITING','{}','owner')");
+        pipelineExecution.recoverPending();
+        assertThat(jdbc.queryForObject("SELECT status FROM pipeline_run WHERE pipeline_run_id='pr'",String.class)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT status FROM processor_run WHERE processor_run_id='waiting'",String.class)).isEqualTo("SKIPPED");
     }
     String request(){return "{\"inputs\":{\"source\":{\"artifactId\":\""+input+"\"}}}";}
     void entry(String name){jdbc.update("UPDATE processor_version SET entry_point=? WHERE processor_version_id='pv'",name);}

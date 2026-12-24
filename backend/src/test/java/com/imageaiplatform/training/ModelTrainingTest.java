@@ -62,6 +62,10 @@ class ModelTrainingTest {
     @Autowired WebApplicationContext context;@Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source;@Autowired JwtTokenService tokens;
     @Autowired ModelTrainingDao training;@Autowired JavaInstanceRegistry instances;
+    @Autowired com.imageaiplatform.stage.dao.GpuLeaseDao leases;
+    @Autowired com.imageaiplatform.stage.service.DatasetInputArtifactService datasetArtifacts;
+    @Autowired com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts;
+    @Autowired com.imageaiplatform.training.service.ModelTrainingService trainingService;
     JdbcTemplate jdbc;MockMvc mvc;ObjectMapper json=new ObjectMapper();String version,label,otherLabel,imagesJson;Path barrier;
     String token(String user){return "Bearer "+tokens.issue(user).value();}
     @BeforeEach void setup()throws Exception{
@@ -105,6 +109,31 @@ class ModelTrainingTest {
         long deadline=System.nanoTime()+12_000_000_000L;JsonNode value;
         do{value=detail(id);if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText()))return value;Thread.sleep(30);}while(System.nanoTime()<deadline);
         throw new AssertionError("Training did not complete: "+value);
+    }
+    @Test void resumesPreparedImagesWithoutRecreatingThem()throws Exception {
+        var now=OffsetDateTime.now();
+        var current=instances.current();
+        leases.insertInstance(new com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance(
+                "dead-preparer",current.hostId(),current.bootId(),current.pidNamespace(),2147483646L,
+                now,now,now,"0","0"));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("owner",null,List.of()));
+        String images,labels;
+        try {
+            images=datasetArtifacts.create("space","d",version,"images");
+            labels=labelArtifacts.create("space","d",version,label).artifactId();
+        } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+        training.insert(new Run("partial","space","Learning","d",version,label,labels,images,"sv",null,"PREPARING",
+                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner"));
+        assertThat(training.setImage(Map.of("id","partial","artifact",images,"preparation","old-claim",
+                "now",now,"actor","owner"))).isZero();
+        long count=jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class);
+        Files.writeString(barrier.resolve("release"),"ready");
+        trainingService.recoverPending();
+        var result=completed("partial");
+        assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(training.run("partial").imageArtifactId()).isEqualTo(images);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class)).isEqualTo(count);
     }
     @Test void preparingHistoryKeepsResolvedImagesAndTimezone()throws Exception{
         var created=OffsetDateTime.parse("2026-12-17T10:15:30.123456+09:00");

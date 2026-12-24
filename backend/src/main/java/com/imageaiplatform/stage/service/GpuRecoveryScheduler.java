@@ -5,6 +5,7 @@ import com.imageaiplatform.stage.dao.StageExecutionDao;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
 import com.imageaiplatform.training.service.ModelTrainingService;
 import com.imageaiplatform.inference.service.ModelInferenceService;
+import com.imageaiplatform.pipeline.service.PipelineExecutionService;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.concurrent.Executors;
@@ -30,6 +31,7 @@ public class GpuRecoveryScheduler {
     private final StageExecutionService stages;
     private final ModelTrainingService training;
     private final ModelInferenceService inference;
+    private final PipelineExecutionService pipelines;
     private final StageExecutionProperties settings;
     private final Duration interval;
     private final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor(
@@ -38,10 +40,11 @@ public class GpuRecoveryScheduler {
     public GpuRecoveryScheduler(JavaInstanceRegistry instances,JavaInstanceLiveness liveness,GpuLeaseDao leases,
             StageExecutionDao runs,GpuExecutionService execution,GpuCompletionService completion,
             StageExecutionService stages,StageExecutionProperties settings,ModelTrainingService training,ModelInferenceService inference,
+            PipelineExecutionService pipelines,
             @Value("${app.stage-execution.recovery-interval}") Duration interval) {
         this.instances=instances;this.liveness=liveness;this.leases=leases;this.runs=runs;
         this.execution=execution;this.completion=completion;this.stages=stages;this.settings=settings;
-        this.training=training;this.inference=inference;
+        this.training=training;this.inference=inference;this.pipelines=pipelines;
         if(!interval.isPositive()) throw new IllegalArgumentException("복구 주기는 양수여야 합니다.");
         this.interval=interval;
     }
@@ -83,6 +86,7 @@ public class GpuRecoveryScheduler {
             }
             training.recoverPending();
             inference.recoverPending();
+            pipelines.recoverPending();
         } catch(RuntimeException failure) {
             log.warn("GPU 복구 주기를 완료할 수 없습니다.",failure);
         }

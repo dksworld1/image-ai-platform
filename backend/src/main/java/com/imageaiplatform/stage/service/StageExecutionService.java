@@ -82,6 +82,12 @@ public class StageExecutionService {
         return admit(stageId,versionId,request,true,id->{});
     }
 
+    /** 상위 실행 행을 잠근 트랜잭션에서 스테이지 실행과 연결을 함께 저장한다. */
+    @org.springframework.transaction.annotation.Transactional("appTransactionManager")
+    public Detail acceptPipeline(String stageId,String versionId,Request request,java.util.function.Consumer<String> link) {
+        return admit(stageId,versionId,request,true,link);
+    }
+
     private Detail admit(String stageId,String versionId,Request request,boolean asynchronous,java.util.function.Consumer<String> link) {
         require(settings.workDirectory()!=null&&settings.timeout()!=null&&!settings.timeout().isNegative()&&!settings.timeout().isZero()&&settings.maxLogBytes()!=null&&settings.maxLogBytes()>0&&settings.maxLogBytes()<=1048576,"실행 작업 경로·제한 시간·로그 설정을 확인해 주세요.");
         var definition=stages.get(stageId,versionId);
@@ -126,7 +132,13 @@ public class StageExecutionService {
         });
         if(asynchronous) {
             var accepted=admittedDetail(run);
-            coordinator.dispatch(()->runAdmitted(run,d,plans,prepared));
+            Runnable dispatch=()->coordinator.dispatch(()->runAdmitted(run,d,plans,prepared));
+            if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { dispatch.run(); }
+                    });
+            } else dispatch.run();
             return accepted;
         }
         runAdmitted(run,d,plans,prepared);
@@ -210,6 +222,9 @@ public class StageExecutionService {
         try {
             var ports=definitions.processorInputs(plan.plugin().processorVersionId());
             tx(()->{
+                var locked=leases.lockRun(runId);
+                if(locked==null||!"RUNNING".equals(locked.status())||!Boolean.TRUE.equals(dao.pipelineAllowsStart(runId)))
+                    throw new AccessDeniedException("상위 실행이 종료되었습니다.");
                 checkRunAccess(run);
                 var at=now();dao.processorStatus(values(plan.processorRunId(),"RUNNING",null));
                 dao.insertAttemptRow(new AttemptRow(attemptId,plan.processorRunId(),1,"RUNNING",null,"","",null,at,null,null,at,at,actor,actor));
@@ -241,7 +256,8 @@ public class StageExecutionService {
                 if(result==null)result=new PythonScriptRunner.Result("FAILED",null,"","",message,Map.of());
                 fail(plan.processorRunId(),attemptId,result,message);
             }else{
-                tx(()->{dao.processorStatus(values(plan.processorRunId(),"FAILED",message));return null;});
+                tx(()->{dao.processorStatus(values(plan.processorRunId(),
+                        Boolean.TRUE.equals(dao.pipelineAllowsStart(runId))?"FAILED":"SKIPPED",message));return null;});
             }
             return new NodeResult(Map.of(),message);
         }

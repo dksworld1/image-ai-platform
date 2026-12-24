@@ -95,6 +95,11 @@ public class GpuLeaseService {
         var p = leases.lockProcessor(processorRunId);
         if (p == null || !runId.equals(p.runId()) || !"WAITING".equals(p.status())
                 || (p.waitingInstanceId() != null && !instanceId.equals(p.waitingInstanceId()))) return null;
+        if (!pipelineAllowsStart(runId)) {
+            runs.processorStatus(java.util.Map.of("id",processorRunId,"status","SKIPPED",
+                    "now",leases.now(),"actor","0"));
+            return null;
+        }
         var plugin = runs.plugin(p.processorVersionId());
         if (plugin == null || !Boolean.TRUE.equals(plugin.gpuRequired()) || leases.leaseForAttempt(attemptId) != null)
             return null;
@@ -117,6 +122,8 @@ public class GpuLeaseService {
                 access.checkDataset(run.createdBy(), run.workspaceId(), input.datasetId(), input.datasetVersionId());
         }
     }
+
+    boolean pipelineAllowsStart(String runId) { return Boolean.TRUE.equals(runs.pipelineAllowsStart(runId)); }
 
     private Lease insertReservation(Waiting job, JavaInstance owner, Device device,
             StageExecutionProperties.ExecutionGroup group, String attemptId, String root) {

@@ -1,7 +1,7 @@
 # 설계 제안: 후속 스테이지 중복 실행 방지
 
 - 종류: 백엔드 설계 제안
-- 상태: 스테이지·업무 입력 준비 구현. 상위 파이프라인 실행 스키마는 검토 중
+- 상태: ADR-113 채택 및 V53 구현
 - 작성일: 2026-12-24
 - 관련 문서: [파이프라인 모델](../execution-pipeline-data-modeling.md), [실행 복구](gpu-lease-design.md), [권한 재검사](../../decisions/ADR-093-attempt-authorization.md)
 
@@ -118,4 +118,4 @@ WHERE processor_run_id = :processorRunId AND status = 'WAITING'
 
 ## 결정 및 결과
 
-접수와 실패 전파는 ADR-105로 채택했습니다. 기존 실행 테이블 확장과 상위 실행 행 잠금의 상세 스키마는 검토 중입니다. 코드·스키마 변경과 동시 실행 검증은 진행하지 않았습니다.
+접수와 실패 전파는 ADR-105, 상위 실행은 [ADR-113](../../decisions/ADR-113-pipeline-execution.md)으로 채택했습니다. V53과 실행 API, 상위 행 잠금 및 스케줄러 대조를 구현했습니다. A → B·C → D의 실제 Python 실행과 동시 복구에서 D 한 건 및 출력 한 건을 통합 검증합니다. 운영 호스트의 DB 적용 여부는 배포 시 확인합니다.

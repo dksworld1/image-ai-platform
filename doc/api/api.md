@@ -646,3 +646,12 @@ Detail은 item, execution(기존 StageExecution.Detail 또는 아직 실행 결�
 추론 접수 InputRef에 평가 라벨용 `{datasetId,versionId,kind:"labels",labelVersionId}`를 추가한다. 공개 입력 포트의 필수/선택 규칙은 동일하다. 같은 이미지 버전의 라벨만 조회하고 업무 접수에서 labels.json/csv 아티팩트로 복사·고정한 뒤 기존 artifactId 참조로 저장한다. 기존 `{artifactId}`와 `{datasetId,versionId,kind:"images"|"files"}`는 유지한다. 직접 스테이지 실행 API에서 labelVersionId를 지정하면 400이며 업무 API를 사용해야 한다.
 
 labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한다. 모델/예측/지표의 세부 JSON 규약은 [이미지 분류 구현 기록](../plans/backend/model-classification-workflow.md#예측평가-규약)을 따른다. 기본 플러그인의 형식 검증을 범용 포트 타입 검증으로 해석하지 않는다.
+
+## 파이프라인 실행 API — 2026-12-24
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수, 202와 Location 반환 |
+| GET | /api/pipelines/runs/{runId} | 실행 상태, 고정 입력, 스테이지와 확정 출력 조회 |
+
+POST 본문은 `{"inputs":{"입력 이름":"AVAILABLE 아티팩트 ID"}}` 형식입니다. 실행에는 파이프라인 정의 조회와 기존 스테이지 실행 권한 및 활성 공간 멤버십이 필요합니다. 조회에는 스테이지 실행 조회 권한과 공간 멤버십이 필요합니다. [실행 결정](../decisions/ADR-113-pipeline-execution.md)을 따릅니다.

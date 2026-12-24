@@ -4,6 +4,8 @@
 
 ## 문서 분류
 
+- [파이프라인 실행과 후속 스테이지 중복 방지](decisions/ADR-113-pipeline-execution.md)
+
 - [GPU 스테이지 실행 소유권과 업무 연결](decisions/ADR-112-stage-execution-ownership.md)
 
 - [GPU 임대 및 실행 복구 구현 계획과 인수인계](plans/gpu-execution-implementation-plan.md) · 다음 작업, 단계별 완료 기준, 검증 이력

@@ -33,6 +33,7 @@ class ClassificationWorkflowTest {
             r.add("app.stage-execution.deployments["+n+"].code-ref",()->"local-image-classification-"+value+"-v1");r.add("app.stage-execution.deployments["+n+"].directory",()->Path.of("plugins/local/image-classification-"+value+"-v1").toAbsolutePath().toString());
         }
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"local-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
+        r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
     }
     @Autowired WebApplicationContext context;@Autowired @Qualifier("springSecurityFilterChain") Filter security;

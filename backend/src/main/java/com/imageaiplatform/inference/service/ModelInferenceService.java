@@ -152,6 +152,8 @@ public class ModelInferenceService {
                 transaction.executeWithoutResult(tx->{
                     String artifact=input.artifactId()!=null?input.artifactId():
                             datasetArtifacts.create(run.workspaceId(),input.datasetId(),input.versionId(),input.kind());
+                    // 입력 행 갱신과 재선점이 같은 요청 행 잠금으로 직렬화되도록 한다.
+                    dao.lockRun(run.runId());
                     var values=preparation.values(run.runId(),run.createdBy(),claim);
                     values.put("port",input.portName());values.put("artifact",artifact);
                     if(dao.resolveInput(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");

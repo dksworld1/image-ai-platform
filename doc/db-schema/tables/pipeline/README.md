@@ -14,5 +14,6 @@
 | [pipeline_stage_edge](pipeline-stage-edge.md) | 스테이지 출력에서 다른 스테이지 입력으로 전달하는 연결 |
 | [pipeline_input_binding](pipeline-input-binding.md) | 외부 입력을 스테이지 노드에 전달하는 연결 |
 | [pipeline_output](pipeline-output.md) | 실행 결과로 노출할 스테이지 출력의 이름 |
+| [파이프라인 실행](pipeline-execution.md) | V53 실행·입력·출력 및 스테이지 연결 |
 
 정의는 실제 아티팩트·실행 상태를 저장하지 않습니다. pipeline_output은 중간 또는 마지막 스테이지 출력의 이름을 노출하며 실파일을 복제하지 않습니다. 모든 FK는 NO ACTION이고 공개 스테이지는 기존 서비스에서 불변으로 유지됩니다.

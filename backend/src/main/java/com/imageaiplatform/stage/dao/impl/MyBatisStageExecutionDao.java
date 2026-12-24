@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Repository;
 @Repository
 public class MyBatisStageExecutionDao implements StageExecutionDao {
+    @Override public Boolean pipelineAllowsStart(String id) { return session.selectOne("stageExecution.pipelineAllowsStart",id); }
     private final SqlSession session;
     public MyBatisStageExecutionDao(@Qualifier("appSqlSessionTemplate") SqlSession session) { this.session=session; }
     @Override public String outputConstraints(String id) { return session.selectOne("stageExecution.outputConstraints", id); }
