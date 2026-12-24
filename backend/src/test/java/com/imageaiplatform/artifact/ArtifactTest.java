@@ -49,6 +49,23 @@ class ArtifactTest {
         registry.add("app.storage.artifacts.roots.local", () -> ROOT.toString());
         registry.add("app.storage.artifacts.max-file-size", () -> "1KB");
     }
+    @Autowired com.imageaiplatform.storage.domain.ArtifactStorage storage;
+
+    @Test void publishesOutputWithoutOverwritingAndRejectsChangedContent() throws Exception {
+        String sourcePath = UUID.randomUUID() + "/source";
+        String targetPath = UUID.randomUUID() + "/port/" + UUID.randomUUID();
+        byte[] original = "original".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        storage.write(storage.defaultRoot(), sourcePath, new ByteArrayInputStream(original), original.length);
+        var first = storage.publishOutput(storage.defaultRoot(), targetPath, storage.defaultRoot(), sourcePath);
+        assertThat(storage.publishOutput(storage.defaultRoot(), targetPath, storage.defaultRoot(), sourcePath)).isEqualTo(first);
+        String changed = UUID.randomUUID() + "/source";
+        storage.write(storage.defaultRoot(), changed, new ByteArrayInputStream(new byte[]{1}), 1);
+        assertThatThrownBy(() -> storage.publishOutput(storage.defaultRoot(), targetPath, storage.defaultRoot(), changed))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(storage.inspect(storage.defaultRoot(), targetPath)).isEqualTo(first);
+        assertThatThrownBy(() -> storage.publishOutput(storage.defaultRoot(), "../escape", storage.defaultRoot(), sourcePath))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
     @Autowired @Qualifier("appDataSource") DataSource source;
     @Autowired @Qualifier("appTransactionManager") PlatformTransactionManager transactions;
     @Autowired ArtifactService service;
@@ -74,6 +91,39 @@ class ArtifactTest {
 
     ArtifactFile upload(String id, String name, byte[] bytes) throws Exception {
         return asMember(() -> service.addFile(id, name, null, new ByteArrayInputStream(bytes), bytes.length));
+    }
+
+    @Test void reconcilesMissingFilesWithoutDuplicatingExistingRows() throws Exception {
+        String sourcePath = UUID.randomUUID() + "/source";
+        byte[] bytes = {1, 2, 3};
+        storage.write(storage.defaultRoot(), sourcePath, new ByteArrayInputStream(bytes), bytes.length);
+        String id = artifact("w");
+        var expected = java.util.Map.of("weights.bin", sourcePath);
+        var prepared=asMember(()->service.prepareOutput("attempt","port",storage.defaultRoot(),expected,false,null));
+        asMember(()->{service.commitOutput(id,prepared);return null;});
+        var again=asMember(()->service.prepareOutput("attempt","port",storage.defaultRoot(),expected,false,id));
+        asMember(()->{service.commitOutput(id,again);return null;});
+        assertThat(asMember(() -> service.files(id))).hasSize(1);
+        assertThatThrownBy(() -> asMember(() -> {
+            service.prepareOutput("attempt","port",storage.defaultRoot(),java.util.Map.of(),false,id);
+            return null;
+        })).isInstanceOf(ArtifactConflictException.class);
+    }
+
+    @Test void preparesProtectedFilesBeforeCommitAndRestoresMissingCopies() throws Exception {
+        String sourcePath=UUID.randomUUID()+"/source";
+        storage.write(storage.defaultRoot(),sourcePath,new ByteArrayInputStream(new byte[]{1,2,3}),3);
+        var artifact=asMember(()->service.createArtifact("w","files",null,null,null,null,true));
+        var expected=java.util.Map.of("model.bin",sourcePath);
+        var prepared=asMember(()->service.prepareOutput("attempt","port",storage.defaultRoot(),expected,true,null));
+        assertThat(asMember(()->service.files(artifact.artifactId()))).isEmpty();
+        asMember(()->{service.commitOutput(artifact.artifactId(),prepared);return null;});
+        var original=asMember(()->service.files(artifact.artifactId())).getFirst();
+        storage.remove(original.rootKey(),original.relativePath());
+        var restored=asMember(()->service.prepareOutput("attempt","port",storage.defaultRoot(),expected,true,artifact.artifactId()));
+        asMember(()->{service.commitOutput(artifact.artifactId(),restored);return null;});
+        assertThat(asMember(()->service.files(artifact.artifactId()))).containsExactly(original);
+        assertThat(storage.inspect(original.rootKey(),original.relativePath())).isEqualTo(storage.inspect(storage.defaultRoot(),sourcePath));
     }
 
     @Test void storesMultipleFilesChecksumsAndMakesAvailableContentImmutable() throws Exception {

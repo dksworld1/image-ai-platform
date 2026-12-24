@@ -2,10 +2,24 @@
 import argparse
 import importlib.util
 import json
+import logging
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
+
+
+def configure_logging(level_name):
+    if level_name not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+        raise ValueError("execution.logging.level 값이 잘못되었습니다.")
+    level = getattr(logging, level_name)
+    stdout = logging.StreamHandler(sys.stdout)
+    stdout.setLevel(level)
+    stdout.addFilter(lambda record: record.levelno <= logging.WARNING)
+    stderr = logging.StreamHandler(sys.stderr)
+    stderr.setLevel(max(level, logging.ERROR))
+    logging.basicConfig(level=level, handlers=(stdout, stderr), force=True)
 
 
 def execute(entry, request, work_directory):
@@ -23,6 +37,17 @@ def execute(entry, request, work_directory):
         if not isinstance(files, list) or (port["required"] and not files):
             raise ValueError(f"입력 포트 {name}: 필수 파일 누락 또는 목록 형식 오류")
         inputs[name] = files
+
+    logging_options = request.get("execution", {}).get("logging", {})
+    if "level" in logging_options:
+        configure_logging(logging_options["level"])
+    if "gpu" in request:
+        gpu = request["gpu"]
+        device_uuid = gpu.get("deviceUuid") if isinstance(gpu, dict) else None
+        if not isinstance(device_uuid, str) or not re.fullmatch(
+                r"GPU-[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", device_uuid):
+            raise ValueError("gpu.deviceUuid 값이 잘못되었습니다.")
+        os.environ["CUDA_VISIBLE_DEVICES"] = device_uuid
 
     # 플러그인과 같은 폴더의 보조 모듈도 import할 수 있습니다.
     sys.path.insert(0, str(entry.parent))

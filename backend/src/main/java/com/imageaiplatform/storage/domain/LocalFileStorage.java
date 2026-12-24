@@ -42,6 +42,51 @@ public class LocalFileStorage implements ArtifactStorage {
         }
     }
 
+    @Override
+    public Facts writeOutput(String rootKey, String relativePath, InputStream input, long declaredSize) {
+        try {
+            long maxSize = properties.maxOutputFileSize().toBytes();
+            if (declaredSize < 0 || declaredSize > maxSize) {
+                throw new IllegalArgumentException("OUTPUT_FILE_TOO_LARGE");
+            }
+            return writeFile(resolve(rootKey, relativePath, true), input, declaredSize, maxSize);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @Override
+    public Facts publishOutput(String rootKey, String relativePath, String sourceRoot, String sourcePath) {
+        Path temporary = null;
+        try {
+            long limit = properties.maxOutputFileSize().toBytes();
+            Path target = resolve(rootKey, relativePath, true);
+            Path source = resolve(sourceRoot, sourcePath, false);
+            if (Files.size(source) > limit) throw new IllegalArgumentException("OUTPUT_FILE_TOO_LARGE");
+            temporary = Files.createTempFile(target.getParent(), "output-", ".tmp");
+            Facts facts;
+            try (var input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS);
+                 var output = Files.newOutputStream(temporary)) {
+                facts = measure(input, output, limit);
+            }
+            try {
+                // 같은 파일시스템의 링크 생성으로 완성 파일을 덮어쓰기 없이 게시한다.
+                Files.createLink(target, temporary);
+            } catch (java.nio.file.FileAlreadyExistsException existing) {
+                Facts prior = inspect(rootKey, relativePath);
+                if (!facts.equals(prior)) throw new IllegalStateException("OUTPUT_CONTENT_MISMATCH");
+            }
+            return facts;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        } finally {
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); }
+                catch (IOException failure) { throw new UncheckedIOException(failure); }
+            }
+        }
+    }
+
     private Facts writeFile(Path target, InputStream input, long declaredSize, long maxSize) throws IOException {
         var output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
                 LinkOption.NOFOLLOW_LINKS);
@@ -95,7 +140,10 @@ public class LocalFileStorage implements ArtifactStorage {
         if (configuredRoot == null) {
             throw new IllegalStateException("Artifact root is not configured: " + rootKey);
         }
-        if (!relativePath.matches("[a-zA-Z0-9-]+/[a-zA-Z0-9-]+")) {
+        if (relativePath == null || relativePath.length() > 2048 || !relativePath.contains("/")
+                || relativePath.chars().anyMatch(c -> c < 32 || c == 127 || c == ':' || c == '\\')
+                || java.util.Arrays.stream(relativePath.split("/", -1))
+                    .anyMatch(p -> p.isBlank() || p.equals(".") || p.equals(".."))) {
             throw new IllegalArgumentException("Invalid storage path.");
         }
         Path root = configuredRoot.toAbsolutePath().normalize();
@@ -103,8 +151,10 @@ public class LocalFileStorage implements ArtifactStorage {
         root = root.toRealPath();
         Path target = root.resolve(relativePath);
         Path parent = target.getParent();
-        if (Files.isSymbolicLink(parent)) {
-            throw new IllegalArgumentException("Symbolic link storage is not allowed.");
+        Path current = root;
+        for (Path part : root.relativize(target)) {
+            current = current.resolve(part);
+            if (Files.isSymbolicLink(current)) throw new IllegalArgumentException("Symbolic link storage is not allowed.");
         }
         if (create) Files.createDirectories(parent);
         if (Files.isSymbolicLink(target)) {

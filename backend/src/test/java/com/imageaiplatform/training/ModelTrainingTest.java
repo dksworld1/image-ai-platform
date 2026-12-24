@@ -1,10 +1,14 @@
 package com.imageaiplatform.training;
 
 import com.imageaiplatform.auth.service.JwtTokenService;
+import com.imageaiplatform.stage.service.JavaInstanceRegistry;
+import com.imageaiplatform.training.dao.ModelTrainingDao;
+import com.imageaiplatform.training.domain.ModelTraining.Run;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import java.nio.file.*;
+import java.time.OffsetDateTime;
 import java.util.*;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
@@ -52,10 +56,12 @@ class ModelTrainingTest {
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
         r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows") ? "python" : "python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT10S");
+        r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("images").toString());r.add("app.storage.files.directory",()->ROOT.resolve("files").toString());
     }
     @Autowired WebApplicationContext context;@Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source;@Autowired JwtTokenService tokens;
+    @Autowired ModelTrainingDao training;@Autowired JavaInstanceRegistry instances;
     JdbcTemplate jdbc;MockMvc mvc;ObjectMapper json=new ObjectMapper();String version,label,otherLabel,imagesJson;Path barrier;
     String token(String user){return "Bearer "+tokens.issue(user).value();}
     @BeforeEach void setup()throws Exception{
@@ -100,6 +106,27 @@ class ModelTrainingTest {
         do{value=detail(id);if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText()))return value;Thread.sleep(30);}while(System.nanoTime()<deadline);
         throw new AssertionError("Training did not complete: "+value);
     }
+    @Test void preparingHistoryKeepsResolvedImagesAndTimezone()throws Exception{
+        var created=OffsetDateTime.parse("2026-12-17T10:15:30.123456+09:00");
+        var deadline=created.plusMinutes(2);
+        jdbc.update("""
+            INSERT INTO artifact(artifact_id,workspace_id,data_type,status,protected_flag,created_at,updated_at,created_by,updated_by)
+            VALUES('label-snapshot','space','labels','AVAILABLE',FALSE,?,?,'owner','owner'),
+                  ('image-snapshot','space','images','AVAILABLE',FALSE,?,?,'owner','owner')
+            """,created,created,created,created);
+        var run=new Run("preparing","space","Learning","d",version,label,"label-snapshot","image-snapshot","sv",null,"PREPARING",
+                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner");
+        training.insert(run);
+
+        assertThat(training.run(run.runId())).isEqualTo(run);
+        assertThat(training.item(run.runId()).run()).isEqualTo(run);
+        var response=detail(run.runId()).at("/item/run");
+        assertThat(response.get("status").asText()).isEqualTo("PREPARING");
+        assertThat(response.get("labelArtifactId").asText()).isEqualTo("label-snapshot");
+        for(var field:List.of("imageArtifactId","preparingInstanceId","preparationId","preparationDeadlineAt")) {
+            assertThat(response.has(field)).isFalse();
+        }
+    }
     @Test void queuesRunsFreezesOverwrittenLabelsAndReusesStageEngine()throws Exception{
         mvc.perform(get("/api/model-training/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$[0].stageVersionId").value("sv"));
         var first=start();String id=first.at("/run/runId").asText();long deadline=System.nanoTime()+5_000_000_000L;
@@ -111,7 +138,10 @@ class ModelTrainingTest {
                 .header("Authorization",token("owner"))).andExpect(status().isNoContent());
         mvc.perform(get("/api/datasets/d/versions/"+version+"/label-versions/"+label)
                 .header("Authorization",token("owner"))).andExpect(status().isNotFound());
-        Files.writeString(barrier.resolve("release"),"ready");var result=completed(id);assertThat(result.at("/item/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(completed(secondId).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        Files.writeString(barrier.resolve("release"),"ready");var result=completed(id);assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");assertThat(completed(secondId).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(training.run(id).imageArtifactId()).isNotNull();
+        assertThat(training.run(id)).extracting(Run::preparingInstanceId,Run::preparationId,Run::preparationDeadlineAt)
+                .containsExactly(null,null,null);
         assertThat(result.at("/item/run/labelVersionId").asText()).isEqualTo(label);
         assertThat(result.at("/item/labelVersionNumber").asInt()).isEqualTo(1);
         var file=result.at("/files/0");var path="/api/model-training/runs/"+id+"/artifacts/"+file.get("artifactId").asText()+"/files/"+file.get("fileId").asText();

@@ -12,8 +12,8 @@
   </insert>
   <update id="updateProcessor">UPDATE processor SET name=#{manifest.name},description=#{manifest.description,jdbcType=VARCHAR},updated_at=#{now},updated_by=#{actor} WHERE processor_id=#{processorId}</update>
   <insert id="insertVersion">
-    INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,module_id,module_version,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json,created_at,updated_at,created_by,updated_by)
-    VALUES(#{registration.processorVersionId},#{registration.processorId},#{registration.versionNo},'PUBLISHED',#{registration.manifest.id},#{registration.manifest.version},#{registration.manifest.executionType},#{registration.codeRef},#{registration.manifest.entryPoint},#{registration.runtimeRef},#{registration.manifest.contractVersion},#{defaultsJson,jdbcType=CLOB},#{registration.now},#{registration.now},#{registration.actor},#{registration.actor})
+    INSERT INTO processor_version(processor_version_id,processor_id,version_no,status,module_id,module_version,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json,gpu_required,created_at,updated_at,created_by,updated_by)
+    VALUES(#{registration.processorVersionId},#{registration.processorId},#{registration.versionNo},'PUBLISHED',#{registration.manifest.id},#{registration.manifest.version},#{registration.manifest.executionType},#{registration.codeRef},#{registration.manifest.entryPoint},#{registration.runtimeRef},#{registration.manifest.contractVersion},#{defaultsJson,jdbcType=CLOB},#{registration.manifest.gpuRequired},#{registration.now},#{registration.now},#{registration.actor},#{registration.actor})
   </insert>
   <insert id="insertInput">
     INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,description,required,constraints_json,created_at,updated_at,created_by,updated_by)

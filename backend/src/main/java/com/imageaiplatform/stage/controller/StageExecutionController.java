@@ -16,8 +16,11 @@ import org.springframework.web.bind.annotation.*;
 public class StageExecutionController {
     private final StageExecutionService service;
     public StageExecutionController(StageExecutionService service){this.service=service;}
-    @PostMapping("/{stageId}/versions/{versionId}/runs") @ResponseStatus(HttpStatus.CREATED)
-    public Detail execute(@PathVariable String stageId,@PathVariable String versionId,@RequestBody Request request){return service.execute(stageId,versionId,request);}
+    @PostMapping("/{stageId}/versions/{versionId}/runs")
+    public ResponseEntity<Detail> execute(@PathVariable String stageId,@PathVariable String versionId,@RequestBody Request request){
+        var detail=service.accept(stageId,versionId,request);
+        return ResponseEntity.accepted().location(java.net.URI.create("/api/stages/runs/"+detail.run().runId())).body(detail);
+    }
     @GetMapping("/{stageId}/runs") public List<RunRow> list(@PathVariable String stageId){return service.list(stageId);}
     @GetMapping("/runs/{runId}") public Detail get(@PathVariable String runId){return service.get(runId);}
     @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<Map<String,String>> invalid(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",e.getMessage()));}

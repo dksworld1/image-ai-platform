@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:processor-manifest;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:manifest-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:manifest-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:manifest-archive;DB_CLOSE_DELAY=-1"})
 @ActiveProfiles("test")
 class ProcessorManifestTest {
+    @Autowired com.imageaiplatform.stage.dao.StageExecutionDao execution;
     static final Path ROOT=Path.of("target","manifest-"+UUID.randomUUID()).toAbsolutePath();
     @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(ROOT);
@@ -41,6 +42,7 @@ class ProcessorManifestTest {
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"db-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
         r.add("app.stage-execution.runtimes[1].runtime-ref",()->"manifest-python");r.add("app.stage-execution.runtimes[1].executable",()->ROOT.resolve("must-not-run-python").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
+        r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
     }
     @Autowired WebApplicationContext context;@Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source;@Autowired JwtTokenService tokens;@Autowired ArtifactService artifacts;
@@ -85,8 +87,16 @@ class ProcessorManifestTest {
         mvc.perform(post(path+"/publish").header("Authorization",token("owner")).contentType("application/json").content("{\"expectedRevision\":1}")).andExpect(status().isOk());
         // Registered DB values are used even if the deployed manifest changes afterwards.
         Files.writeString(ROOT.resolve("manifest.yaml"),"runtimeRef: nonexistent\n");
-        var result=json.readTree(mvc.perform(post(path+"/runs").header("Authorization",token("owner")).contentType("application/json").content("{\"inputs\":{\"source\":{\"artifactId\":\""+input.artifactId()+"\"}}}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.run.status").value("SUCCEEDED")).andReturn().getResponse().getContentAsString());
+        var accepted=json.readTree(mvc.perform(post(path+"/runs").header("Authorization",token("owner")).contentType("application/json").content("{\"inputs\":{\"source\":{\"artifactId\":\""+input.artifactId()+"\"}}}"))
+            .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString());
+        String runId=accepted.at("/run/runId").asText();
+        com.fasterxml.jackson.databind.JsonNode result=accepted;
+        for(int i=0;i<200 && "RUNNING".equals(result.at("/run/status").asText());i++) {
+            Thread.sleep(50);
+            result=json.readTree(mvc.perform(get("/api/stages/runs/"+runId).header("Authorization",token("owner")))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        }
+        assertThat(result.at("/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated("owner",null,List.of()));
         var output=result.at("/outputs/0/artifactId").asText();var file=artifacts.files(output).getFirst();
         try(var stream=artifacts.content(output,file.fileId()).contents()){
@@ -94,6 +104,14 @@ class ProcessorManifestTest {
             assertThat(rotated.getRGB(0,2)&0xffffff).isEqualTo(0xff0000);
         }
         SecurityContextHolder.clearContext();
+    }
+    @Test void pinsGpuRequirementPerVersion()throws Exception{
+        var cpu=register().get("processorVersionId").asText();
+        manifest("image.rotate.v2","2.0.0");
+        Files.writeString(ROOT.resolve("manifest.yaml"),"gpuRequired: true\n",java.nio.file.StandardOpenOption.APPEND);
+        var gpu=register().get("processorVersionId").asText();
+        assertThat(execution.plugin(cpu).gpuRequired()).isFalse();
+        assertThat(execution.plugin(gpu).gpuRequired()).isTrue();
     }
     @Test void createsDistinctVersionIdsAndRejectsDuplicateModuleOrVersion()throws Exception{
         var first=register();String body="{\"workspaceId\":\"space\",\"codeRef\":\"manifest-test\",\"runtimeRef\":\"db-python\"}";
@@ -106,7 +124,7 @@ class ProcessorManifestTest {
         for(var runtime:List.of("","unknown"))mvc.perform(post("/api/processors/register").header("Authorization",token("owner")).contentType("application/json").content("{\"workspaceId\":\"space\",\"codeRef\":\"manifest-test\",\"runtimeRef\":\""+runtime+"\"}")).andExpect(status().isBadRequest());
         var body="{\"workspaceId\":\"space\",\"codeRef\":\"manifest-test\",\"runtimeRef\":\"db-python\"}";
         var text=Files.readString(ROOT.resolve("manifest.yaml"));
-        for(var invalid:List.of(text.replace("familyId: image.rotate",""),text.replace("entryPoint: processor.py","entryPoint: ../outside.py"),text+"id: duplicate.id\n",text.replace("required: true","required: maybe"))){
+        for(var invalid:List.of(text.replace("familyId: image.rotate",""),text.replace("entryPoint: processor.py","entryPoint: ../outside.py"),text+"id: duplicate.id\n",text.replace("required: true","required: maybe"),text+"gpuRequired: 'true'\n",text+"gpuRequired: null\n")){
             Files.writeString(ROOT.resolve("manifest.yaml"),invalid);mvc.perform(post("/api/processors/register").header("Authorization",token("owner")).contentType("application/json").content(body)).andExpect(status().isBadRequest());
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor",Integer.class)).isZero();assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_version",Integer.class)).isZero();

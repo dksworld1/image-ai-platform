@@ -5,6 +5,9 @@ import com.imageaiplatform.training.domain.ModelTraining.*;
 import com.imageaiplatform.stage.dao.StageDao;
 import com.imageaiplatform.stage.service.StageService;
 import com.imageaiplatform.stage.service.StageExecutionService;
+import com.imageaiplatform.stage.service.ModelPreparation;
+import com.imageaiplatform.stage.service.DatasetInputArtifactService;
+import com.imageaiplatform.stage.dao.StageExecutionDao;
 import com.imageaiplatform.stage.domain.StageExecution;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.imageaiplatform.auth.service.AuthorizationService;
@@ -30,10 +33,15 @@ public class ModelTrainingService {
     private final StageExecutionService engine;private final AuthorizationService authorization;private final TransactionTemplate transaction;
     private final com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts;
     private final ExecutorService executor;
+    private final ModelPreparation preparation;
+    private final DatasetInputArtifactService datasetArtifacts;
+    private final StageExecutionDao executionDao;
     public ModelTrainingService(ModelTrainingDao dao,StageDao stageDao,StageService stages,
             ArtifactService artifacts,com.imageaiplatform.dataset.service.LabelArtifactService labelArtifacts,StageExecutionService engine,AuthorizationService authorization,
+            ModelPreparation preparation,DatasetInputArtifactService datasetArtifacts,StageExecutionDao executionDao,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager,@Value("${app.training.max-concurrent-runs}") Integer parallelism){
         this.labelArtifacts=labelArtifacts;this.dao=dao;this.stageDao=stageDao;this.stages=stages;this.artifacts=artifacts;this.engine=engine;this.authorization=authorization;
+        this.preparation=preparation;this.datasetArtifacts=datasetArtifacts;this.executionDao=executionDao;
         transaction=new TransactionTemplate(manager);transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         executor=Executors.newFixedThreadPool(parallelism,Thread.ofPlatform().daemon().name("model-training-",0).factory());
     }
@@ -60,7 +68,10 @@ public class ModelTrainingService {
             if(!stage.stage().workspaceId().equals(request.workspaceId()))throw new AccessDeniedException("다른 공간의 스테이지는 사용할 수 없습니다.");
             require("PUBLISHED".equals(stage.version().status())&&compatible(stageVersion.stageVersionId()),"images·labels 입력과 model 출력이 있는 공개 스테이지를 선택해 주세요.");
             var artifact=labelArtifacts.create(request.workspaceId(),request.datasetId(),request.datasetVersionId(),request.labelVersionId());
-            var now=now();var value=new Run(UUID.randomUUID().toString(),request.workspaceId(),name,request.datasetId(),request.datasetVersionId(),request.labelVersionId(),artifact.artifactId(),request.stageVersionId(),null,"QUEUED",null,null,null,now,now,actor,actor);
+            var now=now();
+            var value=new Run(UUID.randomUUID().toString(),request.workspaceId(),name,request.datasetId(),request.datasetVersionId(),
+                    request.labelVersionId(),artifact.artifactId(),null,request.stageVersionId(),null,"QUEUED",
+                    null,null,null, null,null,null, now,now,actor,actor);
             dao.insert(value);return value;
         });
         var context=SecurityContextHolder.createEmptyContext();context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
@@ -69,15 +80,56 @@ public class ModelTrainingService {
         return dao.item(run.runId());
     }
     private void execute(Run run){
-        var start=now();
+        String claim=transaction.execute(tx->{
+            var current=dao.lockRun(run.runId());
+            return current==null?null:preparation.claim(current.runId(),current.createdBy(),current.status(),
+                    current.preparingInstanceId(),current.preparationId(),current.preparationDeadlineAt(),
+                    dao::claimPreparation,dao::failPreparation);
+        });
+        if(claim==null)return;
+        while(true) {
         try{
-            update(run,"RUNNING",null,null,start,null);
+            var image=transaction.execute(tx->{
+                var current=dao.run(run.runId());
+                if(current.imageArtifactId()!=null)return current.imageArtifactId();
+                var artifact=datasetArtifacts.create(run.workspaceId(),run.datasetId(),run.datasetVersionId(),"images");
+                var values=preparation.values(run.runId(),run.createdBy(),claim);values.put("artifact",artifact);
+                if(dao.setImage(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
+                return artifact;
+            });
             var stage=stageDao.version(run.stageVersionId());
-            var result=engine.execute(stage.stageId(),run.stageVersionId(),new StageExecution.Request(Map.of(
-                "images",new StageExecution.InputRef(null,run.datasetId(),run.datasetVersionId(),"images"),
-                "labels",new StageExecution.InputRef(run.labelArtifactId(),null,null,null))));
-            update(run,"SUCCEEDED".equals(result.run().status())?"SUCCEEDED":"FAILED",result.run().runId(),result.run().error(),start,now());
-        }catch(RuntimeException error){update(run,"FAILED",null,error.getMessage()==null?"학습 실행에 실패했습니다.":error.getMessage(),start,now());}
+            var result=engine.executeLinked(stage.stageId(),run.stageVersionId(),new StageExecution.Request(Map.of(
+                "images",new StageExecution.InputRef(image,null,null,null),
+                "labels",new StageExecution.InputRef(run.labelArtifactId(),null,null,null))),stageId->{
+                    var values=preparation.values(run.runId(),run.createdBy(),claim);values.put("stage",stageId);
+                    if(dao.linkStage(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
+                });
+            update(run,"SUCCEEDED".equals(result.run().status())?"SUCCEEDED":"FAILED",result.run().runId(),result.run().error(),null,now());
+            return;
+        }catch(RuntimeException error){
+            if(preparation.retryable(error) && preparation.waitForRetry(dao.run(run.runId()).preparationDeadlineAt())) continue;
+            var values=preparation.values(run.runId(),run.createdBy(),claim);
+            values.put("error",error.getMessage()==null?"학습 실행에 실패했습니다.":error.getMessage().substring(0,Math.min(2000,error.getMessage().length())));
+            dao.failPreparation(values);
+            return;
+        }
+        }
+    }
+
+    /** 기동 및 주기 복구에서 호출한다. 실제 선점은 행 잠금 후 한 번만 성공한다. */
+    public void recoverPending() {
+        for(var run:dao.pending()) {
+            if("RUNNING".equals(run.status())&&run.stageRunId()!=null) {
+                var stage=executionDao.run(run.stageRunId());
+                if(stage!=null && ("SUCCEEDED".equals(stage.status())||"FAILED".equals(stage.status())))
+                    update(run,stage.status(),stage.runId(),stage.error(),null,now());
+            } else if(preparation.resumable(run.status(),run.preparingInstanceId(),run.preparationDeadlineAt())) {
+                var context=SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                        .authenticated(run.createdBy(),null,List.of()));
+                executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));
+            }
+        }
     }
     @PreAuthorize("@authorizationService.hasPermission('model:training:read')")
     public List<Item> list(String workspaceId){member(workspaceId);return dao.list(workspaceId);}

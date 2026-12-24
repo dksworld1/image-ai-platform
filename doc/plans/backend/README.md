@@ -8,7 +8,11 @@
 
 ## 문서 목록
 
-- [DB 기반 GPU 메모리 임대](gpu-lease-design.md)에서 GPU별 복수 작업 예약, JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리를 다룹니다.
+- [GPU 임대 및 실행 복구 구현 계획과 인수인계](../gpu-execution-implementation-plan.md) · 작업 순서, 검증과 재개 기록
+
+- [후속 스테이지 중복 실행 방지](pipeline-stage-dispatch.md) · 입력 준비와 실패 전파 채택, 상위 실행 스키마 검토 중
+
+- [DB 기반 GPU 메모리 임대](gpu-lease-design.md)에서 GPU별 단일 임대, JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리를 다룹니다.
 
 - [실행 파이프라인 설계 데이터 모델링](../execution-pipeline-data-modeling.md): 아티팩트·파일 테이블과 내부 서비스 구현. 스테이지·입출력·실행·프로비넌스는 설계 제안
 

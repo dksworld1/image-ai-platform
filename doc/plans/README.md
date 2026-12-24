@@ -29,8 +29,10 @@
 | [불변 데이터셋과 파생 저장 설계](backend/dataset-version-design.md) | 불변·상속 정책 결정 · 구현 검토 중 | 부모 데이터셋 상속, 변경 파일 저장, 파이프라인 입력 연동 |
 | [실행 파이프라인 설계 데이터 모델링](execution-pipeline-data-modeling.md) | 설계 제안 · 부분 채택·구현 | 아티팩트·파일·셋·버전·구성의 백엔드 구현. 프로세서·스테이지·파이프라인·실행·프로비넌스는 제안 상태 |
 | [플로우 편집 정의의 관계형 저장](backend/pipeline-flow-persistence-design.md) | 스테이지·파이프라인 편집·저장 구현 | React Flow·V33/V34·정의 저장/공개, 스테이지 실행 V35 구현·파이프라인 실행 후속 |
-| [파이썬 플러그인 프로세서 설계](backend/python-plugin-stage-design.md) | 공통 실행기 구현 | 한 서버 내 제한 병렬 스테이지·Python 계약 2·V35/V36·매니페스트 등록·DB 환경 우선·회전 샘플 |
-| [DB 기반 GPU 메모리 임대](backend/gpu-lease-design.md) | 핵심 설계 채택 · 미구현 | GPU 자동 등록·이중 용량 확인·시작 경합 제어·실행 그룹 추적·스케줄러 복구 |
+| [파이썬 플러그인 프로세서 설계](backend/python-plugin-stage-design.md) | 공통 실행기 구현·Supervisor 로그 설계 채택 | 제한 병렬 스테이지·Python 계약 2·매니페스트 등록·로그 수집과 분할 |
+| [GPU 임대 및 실행 복구 구현 계획과 인수인계](gpu-execution-implementation-plan.md) | 작업계획 · 진척 기록 | GPU-01~16, 중단 시 재개 위치, 장애 검증표 |
+| [후속 스테이지 중복 실행 방지](backend/pipeline-stage-dispatch.md) | 일부 채택 · 미구현 | 업무 입력 준비·실패 전파와 후속 노드 복구. 상위 실행 스키마 검토 중 |
+| [DB 기반 GPU 메모리 임대](backend/gpu-lease-design.md) | 핵심 설계 채택 · 미구현 | JVM 실행 여력·GPU별 단일 임대·지연 시작 차단·동일 호스트 스케줄러 복구 |
 | [권한 시스템 설계 제안](authorization-design-proposal.md) | 설계 제안 | RBAC·서비스 권한 정책, 검토 사항과 부분 채택·대체 이력 |
 | [권한 시스템 설계 제안](authorization-design-proposal.md) | 설계 제안 | RBAC·서비스 권한 정책, ALLOW/DENY 역할 확장 설계(미구현), 부분 채택·대체 이력 |
 | [워크스페이스 설계 제안](workspace-design-proposal.md) | 설계 제안 · 검토 중 | 다중 가입·관리자 승인·멤버십·데이터셋 접근 경계와 기존 데이터 전환 |
@@ -104,6 +106,8 @@
 local/test에서 app·audit 데이터소스별 Flyway를 실행합니다. 다중 SQL 위치, 테스트 seed와 빈 목록의 적용 건너뛰기를 구현했습니다. dev/prod는 기본 비활성화이며 외부 YAML로 설정합니다. [설정 방법과 검증 기록](../operations/database-migration.md)을 참고합니다.
 
 ## 개발 진척도 현황판
+
+GPU 임대 및 실행 복구는 [다음 작업과 인수인계](gpu-execution-implementation-plan.md#다음-세션에서-시작할-곳)에서 이어갑니다. [진행표](gpu-execution-implementation-plan.md#진행표)에서 작업별 검증 상태를 관리합니다.
 
 2026-11-10 최신 데이터셋 진행: 생성 백엔드와 화면 저장을 구현했습니다. DS-04 완료, DS-07은 저장 연동까지 구현했고 목록·상세 이동을 남겨 두었습니다. [작업계획서](dataset-development-plan.md)와 [3단계 기록](backend/stage-03-datasets.md)을 따릅니다. 아래 2026-11-08 집계는 당시 기준이며 현재 기능 수 완료율로 재해석하지 않습니다.
 

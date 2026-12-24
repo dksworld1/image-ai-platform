@@ -7,6 +7,12 @@ public interface ModelTrainingDao {
     void insert(Run run);
     void update(Map<String,Object> values);
     Run run(String runId);
+    Run lockRun(String runId);
+    List<Run> pending();
+    Integer claimPreparation(Map<String,Object> values);
+    Integer setImage(Map<String,Object> values);
+    Integer linkStage(Map<String,Object> values);
+    Integer failPreparation(Map<String,Object> values);
     Item item(String runId);
     List<Item> list(String workspaceId);
 }

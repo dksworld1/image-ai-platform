@@ -1,9 +1,9 @@
 # `processor_attempt` 테이블 정의
 
 - 목적: 파이썬 실행 시도·종료 코드·제한된 로그
-- 상태: V35 구현·테스트 및 local DB 적용. 운영 미적용
+- 상태: V35 구현·테스트 및 local DB 적용. V49에서 GPU 실행 식별 정보·기한과 `FINALIZING` 추가
 - 데이터소스: app
-- 기준일: 2026-12-01
+- 기준일: 2026-12-24
 
 ## 컬럼
 
@@ -19,6 +19,19 @@
 | `error` | `VARCHAR(2000)` | 허용 | `없음` |
 | `started_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `없음` |
 | `finished_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `host_id` | `VARCHAR(255)` | 허용 | `없음` |
+| `owner_instance_id` | `VARCHAR(36)` | 허용 | `없음` |
+| `work_root_key` | `VARCHAR(100)` | 허용 | `없음` |
+| `work_relative_path` | `VARCHAR(1024)` | 허용 | `없음` |
+| `prepared_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `execution_os` | `VARCHAR(20)` | 허용 | `없음` |
+| `execution_group_type` | `VARCHAR(20)` | 허용 | `없음` |
+| `execution_group_id` | `VARCHAR(36)` | 허용 | `없음` |
+| `process_id` | `BIGINT` | 허용 | `없음` |
+| `process_started_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `execution_deadline_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `termination_requested_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `execution_finished_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `created_by` | `VARCHAR(100)` | 불가 | `'0'` |
@@ -28,10 +41,16 @@
 
 - `PRIMARY KEY (attempt_id)`
 - `FOREIGN KEY (processor_run_id) REFERENCES processor_run(processor_run_id) ON DELETE NO ACTION ON UPDATE NO ACTION`
+- `FOREIGN KEY (owner_instance_id) REFERENCES java_instance(instance_id)`
 - `UNIQUE(processor_run_id,attempt_number)`
+- `UNIQUE(execution_group_id)`
 - `CHECK(attempt_number > 0)`
-- `CHECK(status IN ('RUNNING','SUCCEEDED','FAILED','TIMED_OUT'))`
+- `ck_processor_attempt_status`는 `RUNNING`, `FINALIZING`, `SUCCEEDED`, `FAILED`, `TIMED_OUT`을 허용합니다.
+- `ck_processor_attempt_group`은 `execution_os`와 `execution_group_type`이 함께 `NULL`이거나 `LINUX`·`SYSTEMD` 또는 `WINDOWS`·`WINDOWS_JOB` 조합이도록 제한합니다.
+- 인덱스 `idx_processor_attempt_deadline(status, execution_deadline_at)`
 
 공통 감사 정보는 [공통 규칙](../../schema-rules.md)을 따릅니다. 실행 요청자·작업자는 서버가 확인한 user_key입니다. 공개 스테이지·프로세서 버전과 실제 아티팩트를 참조하고 부모 삭제에 연쇄 삭제하지 않습니다. 소속과 바인딩 대응은 실행 서비스가 검사합니다.
 
-초기는 시도 번호 1만 생성하며 자동 재시도하지 않습니다. stdout_text·stderr_text는 각각 설정된 바이트 수까지 캡처한 UTF-8 로그이며 기본 한도는 65,536바이트입니다. 상태와 출력 바인딩은 성공 확정 트랜잭션에서 함께 저장합니다.
+기존 CPU 실행은 시도 번호 `1`을 사용합니다. `stdout_text`·`stderr_text`는 각각 설정된 바이트 수까지 캡처한 UTF-8 로그이며 기본 한도는 65,536바이트입니다. 상태와 출력 바인딩은 성공 확정 트랜잭션에서 함께 저장합니다.
+
+V49의 실행 이력 컬럼은 기존 시도의 `NULL`을 허용합니다. `work_root_key`와 `work_relative_path`는 작업 디렉터리의 저장 루트와 상대 경로를 식별합니다. `prepared_at`은 준비 완료, `execution_deadline_at`은 절대 실행 기한, `termination_requested_at`은 종료 요청, `execution_finished_at`은 실제 실행 종료 시각입니다. `finished_at`은 시도 상태 확정 시각으로 별도 보존합니다. `FINALIZING`과 반납 후 복구 기준은 [GPU 실행 설계](../../../plans/backend/gpu-lease-design.md#결과-확정과-gpu-반납)를 참조합니다.

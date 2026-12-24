@@ -14,6 +14,12 @@ public class MyBatisModelInferenceDao implements ModelInferenceDao {
     @Override public void insertInput(Input input) { session.insert("modelInference.insertInput",input); }
     @Override public void update(Map<String,Object> values) { session.update("modelInference.update",values); }
     @Override public Run run(String id) { return session.selectOne("modelInference.run",id); }
+    @Override public Run lockRun(String id) { return session.selectOne("modelInference.lockRun",id); }
+    @Override public List<Run> pending() { return session.selectList("modelInference.pending"); }
+    @Override public Integer claimPreparation(Map<String,Object> v) { return session.update("modelInference.claimPreparation",v); }
+    @Override public Integer resolveInput(Map<String,Object> v) { return session.update("modelInference.resolveInput",v); }
+    @Override public Integer linkStage(Map<String,Object> v) { return session.update("modelInference.linkStage",v); }
+    @Override public Integer failPreparation(Map<String,Object> v) { return session.update("modelInference.failPreparation",v); }
     @Override public Item item(String id) { return session.selectOne("modelInference.item",id); }
     @Override public List<Item> list(String id) { return session.selectList("modelInference.list",id); }
     @Override public List<Input> inputs(String id) { return session.selectList("modelInference.inputs",id); }

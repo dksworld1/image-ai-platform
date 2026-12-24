@@ -54,6 +54,14 @@ public class StageService {
         return detail(stage,version);
     }
 
+    /** 저장된 실행의 고정 정의를 복구할 때 사용한다. 실행 권한은 각 노드에서 다시 확인한다. */
+    StageDefinition executionDefinition(String versionId) {
+        var version=dao.version(versionId);
+        if(version==null || !"PUBLISHED".equals(version.status()))
+            throw new IllegalStateException("공개된 실행 정의를 찾을 수 없습니다.");
+        return definition(version);
+    }
+
     @PreAuthorize("@authorizationService.hasPermission('stage:definition:update')")
     public Detail save(String stageId, String versionId, StageDefinition definition) {
         var stage=stage(stageId); manage(stage);

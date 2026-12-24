@@ -1,2 +1,7 @@
+app:
+  stage-execution:
+    process-group:
+      mode: SYSTEMD
+
 logging:
   config: classpath:config/logger/logback-prod.xml

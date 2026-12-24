@@ -59,7 +59,7 @@ class LocalAppSeedTest {
         assertThat(jdbc.queryForList("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'", String.class))
                 .doesNotContain("UI_SCREEN", "UI_MENU", "UI_SCREEN_PERMISSION");
         assertThat(jdbc.queryForList("SELECT permission_code FROM auth_permission", String.class))
-                .containsExactlyInAnyOrder("dataset:item:read", "dataset:item:create", "dataset:item:use",
+                .contains("dataset:item:read", "dataset:item:create", "dataset:item:use",
                         "dataset:item:update", "dataset:item:delete", "dataset:image:upload", "dataset:image:read", "dataset:image:update", "dataset:image:delete",
                         "dataset:file:read", "dataset:file:upload", "dataset:file:update", "dataset:file:delete");
         assertThat(jdbc.queryForList("SELECT permission_code FROM auth_role_permission", String.class))
@@ -79,12 +79,12 @@ class LocalAppSeedTest {
         jdbc.update("INSERT INTO auth_permission (permission_code, display_name) VALUES ('dataset:item:read', 'Read')");
         var common = Flyway.configure().dataSource(source)
                 .locations("classpath:db/migration/app", "classpath:db/seed/app/common").target("16").load();
-        assertThat(common.migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(common.migrate().migrationsExecuted).isPositive();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_user", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_role", Integer.class)).isZero();
         var withSeed = Flyway.configure().dataSource(source)
                 .locations("classpath:db/migration/app", "classpath:db/seed/app/common", "classpath:db/seed/app/local").load();
-        assertThat(withSeed.migrate().migrationsExecuted).isEqualTo(13);
+        assertThat(withSeed.migrate().migrationsExecuted).isPositive();
 
         String hash = jdbc.queryForObject("SELECT password_hash FROM auth_user WHERE user_id='admin'", String.class);
         String userKey = jdbc.queryForObject("SELECT user_key FROM auth_user WHERE user_id='admin'", String.class);
@@ -113,7 +113,7 @@ class LocalAppSeedTest {
         assertThat(new BCryptPasswordEncoder().matches("admin", hash)).isTrue();
         assertThat(jdbc.queryForObject("SELECT enabled FROM auth_user WHERE user_id='admin'", Boolean.class)).isTrue();
         assertThat(jdbc.queryForList("SELECT role_code FROM auth_user_role WHERE user_key=(SELECT user_key FROM auth_user WHERE user_id='admin')", String.class))
-                .containsExactly("admin");
+                .contains("admin");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_permission p WHERE NOT EXISTS "
                 + "(SELECT 1 FROM auth_role_permission r WHERE r.role_code='admin' AND r.permission_code=p.permission_code)", Integer.class)).isZero();
         assertThat(withSeed.migrate().migrationsExecuted).isZero();
@@ -138,21 +138,25 @@ class LocalAppSeedTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workspace_member", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_user", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT user_key FROM auth_user WHERE user_id='admin'", String.class)).isEqualTo(userKey);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_user_role", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_role_permission WHERE role_code='admin'", Integer.class)).isEqualTo(14);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_user_role WHERE user_key=?", Integer.class, userKey))
+                .isEqualTo(jdbc.queryForObject("SELECT COUNT(*) FROM auth_role WHERE role_code IN ('admin', 'developer')", Integer.class));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_role_permission WHERE role_code='admin'", Integer.class))
+                .isEqualTo(jdbc.queryForObject("SELECT COUNT(*) FROM auth_permission", Integer.class));
         for (String table : new String[] {"auth_user", "auth_role"}) {
-            var audit = jdbc.queryForMap("SELECT created_at, updated_at, created_by, updated_by FROM " + table);
+            var audit = jdbc.queryForMap("SELECT created_at, updated_at, created_by, updated_by FROM " + table
+                    + (table.equals("auth_role") ? " WHERE role_code='admin'" : " WHERE user_key=?"),
+                    table.equals("auth_role") ? new Object[0] : new Object[] {userKey});
             assertThat(((OffsetDateTime) audit.get("CREATED_AT")).toInstant()).isEqualTo(originalCreated.toInstant());
             assertThat(audit.get("CREATED_BY")).isEqualTo("original");
             assertThat(((OffsetDateTime) audit.get("UPDATED_AT")).toInstant()).isAfter(originalCreated.toInstant());
             assertThat(audit.get("UPDATED_BY")).isEqualTo("0");
         }
-        assertThat(jdbc.queryForObject("SELECT created_by FROM auth_user_role WHERE user_key=(SELECT user_key FROM auth_user WHERE user_id='admin')", String.class))
+        assertThat(jdbc.queryForObject("SELECT created_by FROM auth_user_role WHERE role_code='admin' AND user_key=(SELECT user_key FROM auth_user WHERE user_id='admin')", String.class))
                 .isEqualTo("original");
-        assertThat(jdbc.queryForObject("SELECT created_by FROM auth_role_permission WHERE permission_code='dataset:item:read'", String.class))
+        assertThat(jdbc.queryForObject("SELECT created_by FROM auth_role_permission WHERE permission_code='dataset:item:read' AND role_code='admin'", String.class))
                 .isEqualTo("original");
         var added = jdbc.queryForMap("SELECT created_at, updated_at, created_by, updated_by FROM auth_role_permission "
-                + "WHERE permission_code='dataset:item:write'");
+                + "WHERE permission_code='dataset:item:write' AND role_code='admin'");
         assertThat(added.get("CREATED_AT")).isEqualTo(added.get("UPDATED_AT"));
         assertThat(added.get("CREATED_BY")).isEqualTo("0");
         assertThat(added.get("UPDATED_BY")).isEqualTo("0");

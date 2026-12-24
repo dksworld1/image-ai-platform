@@ -1,8 +1,8 @@
 # 프로세서·스테이지 테이블 정의
 
-- 상태: 구현. V33, app 데이터소스, H2 통합 테스트 및 local DB 적용
-- 기준일: 2026-11-30
-- 구조: 프로세서 → 스테이지 → 파이프라인. 이번 구현은 앞의 두 계층 11개 테이블이며 상위 파이프라인은 미구현입니다.
+- 상태: app 데이터소스에 정의·실행 이력·GPU 임대 구조 구현
+- 기준일: 2026-12-24
+- 구조: V33 정의 11개, V35 실행 7개, V48 JVM·장치·임대 3개 테이블입니다.
 - [설계와 저장 정책](../../../plans/backend/pipeline-flow-persistence-design.md), [공통 감사 규칙](../../schema-rules.md)
 
 | 테이블 | 목적 |
@@ -38,3 +38,15 @@ constraints_json은 후속 포트 제약 계약을 위한 선택 컬럼이며 �
 ## 매니페스트 식별자 — V36
 
 processor.family_id와 processor_version.module_id/module_version을 추가했습니다. 기존 UUID·version_no·실행 환경은 유지합니다. 새 등록은 버전마다 새 모듈 ID를 요구하며 실제 DB 실행 선택은 runtime_ref를 따릅니다. [등록 계약](../../../plans/backend/python-plugin-stage-design.md#모듈-매니페스트-등록--2026-12-04)을 참조합니다.
+
+## GPU 임대와 실행 이력 — V48·V49·V51
+
+[V51](../../../../backend/src/main/resources/db/migration/app/V51__add_gpu_clock.sql)은 DB에서 `java.time.Instant.now`를 실행하는 H2 함수 `gpu_clock()`을 추가합니다. 상태 전이에서는 행 잠금을 획득한 후 이 값을 마이크로초 정밀도로 읽고 기한 비교와 감사 시각에 함께 사용합니다.
+
+2026-12-24 기준 app 데이터소스의 [V48](../../../../backend/src/main/resources/db/migration/app/V48__create_gpu_leases.sql)은 JVM 등록과 장치·임대를 추가하고 [processor_version](processor-version.md)에 GPU 필요 여부를 저장합니다. [V49](../../../../backend/src/main/resources/db/migration/app/V49__extend_processor_executions.sql)는 [processor_run](processor-run.md)과 [processor_attempt](processor-attempt.md)에 대기·준비·실행 이력과 `FINALIZING`을 추가합니다. GPU 승인·실행·복구의 구현 및 DB 검증 상태는 [단계별 작업 이력](../../../plans/gpu-execution-implementation-plan.md#작업-이력)을 참조합니다.
+
+| 테이블 | 목적 |
+|---|---|
+| [java_instance](java-instance.md) | JVM 기동별 호스트와 OS 프로세스 식별 정보 |
+| [gpu_device](gpu-device.md) | GPU UUID별 장치 정보와 임대 승인 시 잠금 대상 |
+| [gpu_lease](gpu-lease.md) | 프로세서 시도별 GPU 예약·반납과 소유 JVM 이력 |

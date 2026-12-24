@@ -1,0 +1,50 @@
+package com.imageaiplatform.stage.dao;
+
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Device;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Claim;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Transition;
+import com.imageaiplatform.stage.domain.StageExecutionRows.AttemptRow;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Input;
+import com.imageaiplatform.stage.domain.StageExecutionRows.RunRow;
+import com.imageaiplatform.stage.domain.StageExecutionRows.ProcessorRunRow;
+import java.time.OffsetDateTime;
+import java.util.List;
+
+public interface GpuLeaseDao {
+    OffsetDateTime now();
+    RunRow lockRun(String runId);
+    ProcessorRunRow lockProcessor(String processorRunId);
+    List<Input> inputs(String processorRunId);
+    Integer startWaiting(Claim claim);
+    Integer claim(Claim claim);
+    Integer nextAttempt(String processorRunId);
+    AttemptRow lockAttempt(String attemptId);
+    Integer expireWaiting(Claim value);
+    Integer startPreparing(Transition value);
+    Integer markPrepared(Transition value);
+    Integer startRunning(Transition value);
+    Integer assignGroup(Transition value);
+    Integer releaseUnstarted(Transition value);
+    Integer failUnstarted(Transition value);
+    Integer endProcessor(Transition value);
+    Integer releaseRunning(Transition value);
+    Integer finalizeAttempt(Transition value);
+    Integer finalizeProcessor(Transition value);
+    Integer failRunning(Transition value);
+    Integer requestTermination(Transition value);
+    Integer recordProcess(java.util.Map<String,Object> values);
+    void insertInstance(JavaInstance instance);
+    JavaInstance instance(String instanceId);
+    JavaInstance lockInstance(String instanceId);
+    void insertDevice(Device device);
+    Device device(String gpuUuid);
+    Device lockDevice(String gpuUuid);
+    Device lockLeasedDevice(String gpuUuid);
+    void insertLease(Lease lease);
+    Lease lockLease(String leaseId);
+    Lease leaseForAttempt(String attemptId);
+    List<Lease> unreleasedLeases(String gpuUuid);
+    Integer unreleasedCount(String instanceId);
+}

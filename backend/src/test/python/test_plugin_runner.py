@@ -29,7 +29,7 @@ class PluginRunnerTest(unittest.TestCase):
             self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"outputs": {}})
             self.assertEqual(list(root.iterdir()), [result])
 
-    def invoke(self, source, inputs=None):
+    def invoke(self, source, inputs=None, **execution_options):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "plugin.py").write_text(source, encoding="utf-8")
@@ -42,11 +42,12 @@ class PluginRunnerTest(unittest.TestCase):
                 },
                 "inputs": inputs if inputs is not None else {"images": {"files": [{"path": "source.png"}]}},
                 "outputs": {"files": "outputs/files", "report": "outputs/report"},
+                **execution_options,
             }
             (root / "request.json").write_text(json.dumps(request), encoding="utf-8")
-            process = subprocess.run([sys.executable, str(RUNNER), "--entry", str(root / "plugin.py"),
+            process = subprocess.run([sys.executable, "-X", "utf8", str(RUNNER), "--entry", str(root / "plugin.py"),
                                       "--request", "request.json", "--result", "result.json"],
-                                     cwd=root, capture_output=True, text=True, timeout=5)
+                                     cwd=root, capture_output=True, encoding="utf-8", timeout=5)
             result = json.loads((root / "result.json").read_text()) if (root / "result.json").exists() else None
             return process, result
 
@@ -62,6 +63,65 @@ def run(inputs, parameters, work_directory):
 ''')
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(result, {"outputs": {"files": [{"path": "outputs/files/result.txt"}], "report": []}})
+
+    def test_binds_gpu_before_import(self):
+        device_uuid = "GPU-a167a559-2481-49e6-aa78-65e6123522bf"
+        process, _ = self.invoke('''import os
+from pathlib import Path
+
+print(os.environ["CUDA_VISIBLE_DEVICES"])
+
+def run(inputs, parameters, work_directory):
+    Path("outputs/files/result.txt").write_text("result")
+    return {"files": [{"path": "outputs/files/result.txt"}], "report": []}
+''', gpu={"deviceUuid": device_uuid})
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(process.stdout.splitlines(), [device_uuid])
+
+    def test_applies_log_level_and_routes_import_logs_and_prints(self):
+        plugin = '''import logging
+import sys
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+logger.debug("debug message")
+logger.info("info message")
+logger.warning("warning message")
+logger.error("error message")
+logger.critical("critical message")
+print("stdout print")
+print("stderr print", file=sys.stderr)
+
+def run(inputs, parameters, work_directory):
+    Path("outputs/files/result.txt").write_text("result")
+    return {"files": [{"path": "outputs/files/result.txt"}], "report": []}
+'''
+        levels = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+        for threshold_index, threshold in enumerate(levels):
+            with self.subTest(threshold=threshold):
+                process, _ = self.invoke(plugin, execution={"logging": {"level": threshold}})
+                self.assertEqual(process.returncode, 0, process.stderr)
+                self.assertEqual(process.stdout.splitlines(), [
+                    *(f"{level}:processor_plugin:{level.lower()} message" for level in levels[threshold_index:3]),
+                    "stdout print",
+                ])
+                self.assertEqual(process.stderr.splitlines(), [
+                    *(f"{level}:processor_plugin:{level.lower()} message" for level in levels[max(3, threshold_index):]),
+                    "stderr print",
+                ])
+
+    def test_rejects_invalid_execution_options_before_import(self):
+        cases = [
+            ({"gpu": {"deviceUuid": "0,1"}}, "gpu.deviceUuid"),
+            ({"execution": {"logging": {"level": "TRACE"}}}, "execution.logging.level"),
+        ]
+        for options, error in cases:
+            with self.subTest(options=options):
+                process, result = self.invoke("raise AssertionError('must not import')", **options)
+                self.assertNotEqual(process.returncode, 0)
+                self.assertIn(error, process.stderr)
+                self.assertNotIn("must not import", process.stderr)
+                self.assertIsNone(result)
 
     def test_rejects_missing_extra_null_wrong_type_and_empty_required_outputs(self):
         cases = [

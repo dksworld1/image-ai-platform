@@ -1,5 +1,61 @@
 # 파이썬 플러그인 프로세서 설계
 
+Java는 [시도 ID로 원 실행자와 공간을 조회](gpu-lease-design.md#복구-시-사용자-식별과-다음-스테이지-권한-확인)하고 권한을 재검사합니다. 요청 JSON에는 인증·권한 정보를 추가하지 않습니다. ADR-093 채택·미구현입니다.
+
+## 플러그인 로그 처리
+
+2026-12-23 [ADR-083](../../decisions/ADR-083-python-plugin-logging.md)과 [ADR-084](../../decisions/ADR-084-supervisor-log-rotation.md)에서 역할 분담과 세 설정 지원을 채택했습니다. Java 설정과 GPU 요청 파일 전달을 구현했습니다. Python 로그 수집·분할은 GPU-06에서 구현합니다.
+
+### 설정과 전달
+
+백엔드 `application.yaml`에서 CPU·GPU 공통 기본값을 관리합니다. 프로파일별 차이만 `application-{profile}.yaml`에서 재정의합니다.
+
+```yaml
+app:
+  stage-execution:
+    plugin-logging:
+      level: INFO
+      max-file-size-mib: 100
+      max-total-size-mib: null
+```
+
+`StageExecutionProperties`에 `PluginLogging(String level, Long maxFileSizeMib, Long maxTotalSizeMib)`를 중첩합니다. `StageExecutionService`가 시도별 적용값을 검증하고 플러그인의 `parameters`와 분리해 요청을 구성합니다. `PythonScriptRunner`가 저장하는 `request.json`의 예시입니다.
+
+```json
+{
+  "execution": {
+    "logging": {
+      "level": "INFO",
+      "maxFileSizeMiB": 100,
+      "maxTotalSizeMiB": null
+    }
+  }
+}
+```
+
+실행 중에는 요청에 기록된 값을 유지합니다. Java는 JSON 키의 `MiB` 표기를 명시합니다. 기존 `max-log-bytes`는 stdout·stderr 각각의 DB 보관량에만 적용합니다.
+
+- `level`은 DEBUG, INFO, WARNING, ERROR, CRITICAL 중 하나입니다.
+- `maxFileSizeMiB`는 양의 정수입니다. 한 번에 받은 데이터가 남은 공간보다 크면 바이트 단위로 나눠 다음 파일에 이어 씁니다.
+- `maxTotalSizeMiB`는 한 시도의 stdout·stderr 파일을 합산합니다. 미지정 또는 null이면 용량에 따른 삭제 없이 분할만 합니다. 유한한 경우 양의 정수로 지정하고 한도 내에서 가장 오래된 닫힌 파일부터 삭제하는 방안을 제안합니다. 열린 파일만으로 한도를 넘길 때는 기록 중인 파일을 먼저 분할합니다. 분할 크기보다 작은 총한도는 거부합니다.
+
+### 실행과 수집
+
+1. Supervisor는 시도별 작업 디렉터리 아래 `logs/`에 `stdout.000001.log`, `stderr.000001.log` 순으로 파일 경로를 정합니다. Runner를 `python -u`로 시작하고 stdout과 stderr에 각각 파이프를 연결합니다.
+2. 두 스트림을 동시에 고정 크기 바이트 블록으로 읽습니다. 분할과 전체 용량 계산은 두 스트림 간에 동기화합니다. 종료 시 남은 출력을 배출하고 파일을 닫은 뒤 [종료 기록 계약](gpu-lease-design.md#종료-기록과-기한-판정)에 따라 exit.json을 원자적으로 게시합니다.
+3. Runner는 요청을 읽고 플러그인 import 전에 루트 로거를 한 번 초기화합니다. 잘못된 레벨은 실행 전에 오류로 알립니다. 지정 레벨 이상에서 `WARNING`까지는 stdout, `ERROR` 이상은 stderr로 한 번씩 출력합니다. 플러그인은 기본 설정을 상속하는 `logging.getLogger(__name__)`을 사용할 수 있습니다.
+4. `print()`는 레벨과 무관하게 stdout에 기록합니다. `file=sys.stderr`를 지정하면 stderr에 기록합니다. 플러그인이 직접 구성한 별도 핸들러는 공통 설정과 다르게 동작할 수 있습니다.
+
+구현 시 import 시점 로그, 레벨 필터, `print()`, 하위 프로세스의 동시 대량 출력과 JVM 종료 후 기록을 검증합니다. 총한도 미설정 시 분할 파일을 스트림별로 연결해 원본 바이트와 대조합니다. 유한한 경우 합산 한도와 삭제 순서를 확인합니다.
+
+### 로그 오류와 시간 초과
+
+[ADR-085](../../decisions/ADR-085-plugin-log-failure-timeout.md)에 따라 로그 파일 생성·쓰기·분할·보존 정책 적용·flush·닫기 중 오류를 확인하면 Supervisor가 해당 시도를 실패로 판정합니다. 시작 전이면 Runner를 실행하지 않고 실행 중이면 해당 그룹에 종료를 요청합니다. 이미 생성된 `result.json`이 있어도 성공으로 게시하지 않습니다. 설정에 따른 정상적인 과거 로그 삭제는 허용합니다.
+
+로그 쓰기나 수집 종료 대기가 멈추면 [Java 공통 실행 기한](gpu-lease-design.md#jvm-종료와-실행-시간-제한)을 적용합니다. Supervisor는 타임아웃을 판정하지 않습니다.
+
+검증 시 디스크 쓰기 오류, Runner 정상 종료 후 로그 닫기 실패, 로그 쓰기 정지, Supervisor 정지, JVM 강제 종료와 Java 실행기와 스케줄러의 동시 시간 초과 처리을 구분합니다.
+
 ## 결과 JSON 원자적 저장 — 2026-12-22
 
 공통 실행기는 `result.json`과 같은 디렉터리의 임시 파일에 UTF-8 JSON을 기록하고 파일을 닫은 뒤 `os.replace`로 교체합니다. 기록 또는 교체 실패 시 임시 파일을 정리합니다. 파일이 보이면 완성된 JSON이며, 아티팩트 등록과 실행 상태 확정은 Java가 이어서 처리합니다.
@@ -134,6 +190,7 @@ def run(inputs: dict, parameters: dict, work_directory: str) -> dict:
 - 빈 선택 출력은 아티팩트를 만들지 않으며 시도·스테이지 출력 행도 만들지 않습니다. 연결된 다음 입력에는 바인딩이 없는 것으로 전달합니다. 다음 입력이 필수이면 실패하고 선택이면 빈 목록입니다. 기존 아티팩트의 최소 파일 1개 규칙을 유지합니다.
 - 출력 constraints_json의 dataType·schemaName·schemaVersion을 아티팩트에 반영합니다. 파일 mediaType은 기존과 같이 application/octet-stream이며 개별 반환 파일의 추가 메타데이터는 DB에 반영하지 않습니다.
 - 전체 검증 후 아티팩트 생성·파일 등록·확정과 시도 성공을 하나의 트랜잭션으로 커밋합니다. 등록 실패 시 해당 시도의 출력을 롤백합니다.
+- [출력 아티팩트 저장 설계](gpu-lease-design.md#출력-아티팩트-저장-위치)는 미보호 출력의 원본 경로를 등록하고 보호 출력만 별도 복사합니다. 아직 미구현이며 후속 플러그인 입력 준비 절차는 유지합니다.
 - 입력은 스토리지에서 복사하고 크기·SHA-256 검사 후 읽기 전용으로 표시합니다. DB 접속 정보·JWT는 전달하지 않습니다. 같은 OS 사용자로 실행하는 코드에 대한 샌드박스는 아닙니다.
 - 기존 시간 제한·자식 프로세스 종료·stdout/stderr 제한 수집·병렬 조정자를 유지합니다.
 
@@ -167,7 +224,37 @@ local 프로필에는 이미지 회전 샘플 한 종류와 local-python/python3
 
 ## 개발 예정 항목
 
+### 독립 스테이지 비동기 접수
+
+[ADR-108](../../decisions/ADR-108-async-stage-api.md) 채택·미구현. 현재 동기 API는 구현 시점에 다음 계약으로 변경합니다.
+
+- [ADR-110](../../decisions/ADR-110-input-preparation-and-access.md)에 따라 POST 접수 전에 `stage:execution:run`과 `stage:execution:read`를 모두 검사합니다. 하나라도 없으면 403으로 거부하고 실행 기록과 큐 작업을 만들지 않습니다. 기존 공간·정의·아티팩트 권한 검사도 유지합니다. GET은 조회 시점의 조회 권한과 공간 멤버십을 재검사하며 실행 권한을 추가로 요구하지 않습니다. [ADR-111](../../decisions/ADR-111-processor-access.md)에 따라 접수 후에도 각 프로세서 실행 직전 최초 요청자의 실행·조회 및 관련 필수 권한을 현재 DB에서 재검사합니다.
+- `POST /api/stages/{stageId}/versions/{versionId}/runs`는 권한·요청 검증 후 실행 ID와 복구 가능한 접수 정보를 커밋하고 `202 Accepted`, 본문 `{"runId":"..."}`, `Location: /api/stages/runs/{runId}`를 반환합니다. 접수 실패 시 성공 응답을 보내지 않습니다. GPU 대기, Python 실행, 결과 확정을 기다리지 않습니다.
+- 호출자는 기존 `GET /api/stages/runs/{runId}`에서 진행 상태와 최종 결과를 조회합니다. 기존 조회 권한과 공간 검사를 유지합니다. 접수 후 JVM 큐 제출이 누락돼도 DB의 기존 실행 ID로 재개합니다.
+- 서버와 호출부·타입·API 문서를 함께 변경합니다. 접수 전에 아래 입력 계약을 검증합니다.
+
+### 스테이지 외부 입력 계약
+
+[ADR-109](../../decisions/ADR-109-stage-artifact-inputs.md) 채택·미구현. 독립 실행 POST와 내부 스테이지 호출 모두 지정한 외부 포트별로 완성된 아티팩트 ID 하나만 전달합니다.
+
+```json
+{
+  "inputs": {
+    "images": { "artifactId": "A001" },
+    "labels": { "artifactId": "A002" }
+  }
+}
+```
+
+- 스테이지 요청에서 datasetId, versionId, labelVersionId, kind 및 파일 경로를 허용하지 않습니다. artifactId와 함께 전달해도 거부합니다. 선택 포트는 생략할 수 있습니다. 알 수 없는 포트, 필수 입력 누락, 빈 ID, WRITING·FAILED 입력은 거부합니다. 같은 공간·현재 읽기 권한·AVAILABLE 여부와 포트 계약을 검증합니다.
+- 학습·추론의 업무 요청은 기존처럼 데이터셋과 라벨 버전을 선택할 수 있습니다. 업무 서비스가 고정 버전과 접수 당시 라벨 스냅샷을 사용해 입력을 준비하고 기존 AVAILABLE 아티팩트는 그대로 재사용합니다. 원본 버전과 공급 범위는 업무 이력에 보존합니다. 후속 스테이지는 이전 stage_run_output의 확정 ID를 사용합니다.
+- 모든 입력이 준비되면 stage_run과 stage_run_input을 같은 트랜잭션에서 생성합니다. stage_run_input.artifact_id는 필수이며 신규 연결의 dataset_id와 dataset_version_id는 모두 NULL입니다. 기존 이력은 유지합니다. 실행 엔진은 데이터셋을 조회하거나 입력 아티팩트를 새로 만들지 않습니다.
+- 내부 프로세서의 출력은 실행 중 포트별로 동적 생성합니다. 선행 성공 후 processor_attempt_output의 확정 ID를 연결하고 실제 시도 입력은 processor_attempt_input에 보존합니다. 실행 시 inputs 폴더로 복사하는 기존 방식과 Python 요청 파일 계약은 유지합니다.
+- 검증 시 버전 직접 입력과 미완성 입력은 실행 행 생성 전에 거부하고 정상 접수·재기동·후속 실행에서 같은 ID를 유지하는지 확인합니다.
+
 ### 데이터셋 구성별 입력 포트 공급 — 2026-12-04
+
+ADR-109에 따라 아래 구성 선택과 변환은 스테이지 호출 전 업무 서비스가 담당합니다. 스테이지에는 구성별로 준비된 아티팩트 ID만 전달합니다.
 
 - [ ] 데이터셋의 고정 버전에서 이미지 또는 데이터 파일을 선택하여 서로 다른 입력 포트에 공급하는 기능.
 - 등록 근거: 사용자 요청. 상태: 개발 예정·미구현. 이번 작업은 예정 항목 기록만 수행합니다.
@@ -178,6 +265,8 @@ local 프로필에는 이미지 회전 샘플 한 종류와 local-python/python3
 - 완료 기준: 같은 고정 버전의 이미지·데이터 파일을 서로 다른 포트에 공급할 수 있고, 각 입력 아티팩트에는 선택한 구성만 포함되며 실행 기록으로 원본 버전과 공급 범위를 확인할 수 있습니다.
 
 ## 모듈 매니페스트 등록 — 2026-12-04
+
+2026-12-24부터 최상위 `gpuRequired`는 선택 Boolean입니다. 생략 시 `false`이며 명시한 null이나 문자열은 거부합니다. 등록 시 버전별로 DB에 고정합니다. `true` 버전은 GPU 임대 경로가 연결될 때까지 직접 실행을 거부합니다.
 
 사용자 지시로 다음 형식을 최종 적용했습니다. [ADR-061](../../decisions/ADR-061-processor-module-manifest.md), [등록 API](../../api/api.md#프로세서-매니페스트-등록--2026-12-04)를 따릅니다.
 

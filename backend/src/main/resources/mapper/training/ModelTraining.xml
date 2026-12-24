@@ -9,9 +9,13 @@
 <arg column="dataset_version_id" javaType="java.lang.String"/>
 <arg column="label_version_id" javaType="java.lang.String"/>
 <arg column="label_artifact_id" javaType="java.lang.String"/>
+<arg column="image_artifact_id" javaType="java.lang.String"/>
 <arg column="stage_version_id" javaType="java.lang.String"/>
 <arg column="stage_run_id" javaType="java.lang.String"/>
 <arg column="status" javaType="java.lang.String"/>
+<arg column="preparing_instance_id" javaType="java.lang.String"/>
+<arg column="preparation_id" javaType="java.lang.String"/>
+<arg column="preparation_deadline_at" javaType="java.time.OffsetDateTime"/>
 <arg column="error" javaType="java.lang.String"/>
 <arg column="started_at" javaType="java.time.OffsetDateTime"/>
 <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
@@ -29,7 +33,17 @@
 <arg column="stage_name" javaType="java.lang.String"/>
 <arg column="stage_version_number" javaType="java.lang.Integer"/>
 </constructor></resultMap>
-<insert id="insert">INSERT INTO model_training_run(run_id,workspace_id,name,dataset_id,dataset_version_id,label_version_id,label_artifact_id,stage_version_id,stage_run_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by) VALUES(#{runId},#{workspaceId},#{name},#{datasetId},#{datasetVersionId},#{labelVersionId},#{labelArtifactId},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},#{error,jdbcType=VARCHAR},#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insert">
+INSERT INTO model_training_run(run_id,workspace_id,name,dataset_id,dataset_version_id,label_version_id,
+    label_artifact_id,image_artifact_id,stage_version_id,stage_run_id,status,
+    preparing_instance_id,preparation_id,preparation_deadline_at,error,started_at,finished_at,
+    created_at,updated_at,created_by,updated_by)
+VALUES(#{runId},#{workspaceId},#{name},#{datasetId},#{datasetVersionId},#{labelVersionId},
+    #{labelArtifactId},#{imageArtifactId,jdbcType=VARCHAR},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},
+    #{preparingInstanceId,jdbcType=VARCHAR},#{preparationId,jdbcType=VARCHAR},#{preparationDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{error,jdbcType=VARCHAR},#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+</insert>
 <update id="update">UPDATE model_training_run SET status=#{status},stage_run_id=#{stageRunId,jdbcType=VARCHAR},error=#{error,jdbcType=VARCHAR},
 started_at=COALESCE(started_at,#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE}),finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}
 WHERE run_id=#{id} AND status IN ('QUEUED','RUNNING')</update>
@@ -59,4 +73,32 @@ JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON 
 JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version dv ON dv.version_id=r.dataset_version_id
 WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DESC,a.artifact_id
 </select>
+  <select id="lockRun" resultMap="Run" useCache="false" flushCache="true">
+    SELECT * FROM model_training_run WHERE run_id=#{value} FOR UPDATE
+  </select>
+  <select id="pending" resultMap="Run" useCache="false" flushCache="true">
+    SELECT * FROM model_training_run WHERE status IN ('QUEUED','PREPARING','RUNNING')
+  </select>
+  <update id="claimPreparation">
+    UPDATE model_training_run SET status='PREPARING',preparing_instance_id=#{owner},preparation_id=#{preparation},
+      preparation_deadline_at=#{deadline},started_at=COALESCE(started_at,#{now}),updated_at=#{now},updated_by=#{actor}
+    WHERE run_id=#{id}
+    <choose><when test="previous == null">AND status='QUEUED' AND preparation_id IS NULL</when>
+    <otherwise>AND status='PREPARING' AND preparation_id=#{previous}</otherwise></choose>
+  </update>
+  <update id="setImage">
+    UPDATE model_training_run SET image_artifact_id=#{artifact},updated_at=#{now},updated_by=#{actor}
+    WHERE run_id=#{id} AND status='PREPARING' AND preparation_id=#{preparation}
+      AND preparation_deadline_at &gt; #{now} AND image_artifact_id IS NULL
+  </update>
+  <update id="linkStage">
+    UPDATE model_training_run SET status='RUNNING',stage_run_id=#{stage},preparing_instance_id=NULL,
+      preparation_id=NULL,preparation_deadline_at=NULL,updated_at=#{now},updated_by=#{actor}
+    WHERE run_id=#{id} AND status='PREPARING' AND preparation_id=#{preparation} AND preparation_deadline_at &gt; #{now}
+  </update>
+  <update id="failPreparation">
+    UPDATE model_training_run SET status='FAILED',error=#{error},finished_at=#{now},updated_at=#{now},updated_by=#{actor},
+      preparing_instance_id=NULL,preparation_id=NULL,preparation_deadline_at=NULL
+    WHERE run_id=#{id} AND status='PREPARING' AND preparation_id=#{preparation}
+  </update>
 </mapper>

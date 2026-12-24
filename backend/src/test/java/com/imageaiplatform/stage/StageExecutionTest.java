@@ -2,19 +2,36 @@ package com.imageaiplatform.stage;
 
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
+import com.imageaiplatform.artifact.domain.ArtifactConflictException;
 import com.imageaiplatform.stage.dao.StageExecutionDao;
+import com.imageaiplatform.stage.dao.GpuLeaseDao;
+import com.imageaiplatform.stage.domain.PythonScriptRunner;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Device;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
+import com.imageaiplatform.stage.service.JavaInstanceRegistry;
+import com.imageaiplatform.stage.service.GpuDeviceRegistry;
+import com.imageaiplatform.stage.service.GpuInputPreparation;
+import com.imageaiplatform.stage.service.StageExecutionService;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.springframework.dao.DuplicateKeyException;
+import com.imageaiplatform.stage.domain.StageExecutionRows.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,8 +42,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.imageaiplatform.stage.domain.GpuDiscovery;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -76,18 +96,27 @@ class StageExecutionTest {
             """);
         Files.writeString(PLUGINS.resolve("bad-result.py"),"def run(inputs, parameters, work_directory):\n    return {}\n");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
+        r.add("app.stage-execution.gpu-wait-timeout",()->"PT1S");
         r.add("app.stage-execution.deployments[0].code-ref",()->"test-plugin");r.add("app.stage-execution.deployments[0].directory",()->PLUGINS.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
+        r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("work").toString());
         r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
     }
     @Autowired WebApplicationContext context;@Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source;@Autowired JwtTokenService tokens;@Autowired ArtifactService artifacts;
     @MockitoSpyBean StageExecutionDao runDao;
+    @MockitoSpyBean PythonScriptRunner runner;
+    @Autowired GpuLeaseDao leases;
+    @Autowired JavaInstanceRegistry registry;
+    @Autowired StageExecutionService execution;
+    @Autowired GpuDeviceRegistry devices;
+    @Autowired GpuInputPreparation preparation;
+    @MockitoBean GpuDiscovery discovery;
     JdbcTemplate jdbc;MockMvc mvc;final ObjectMapper json=new ObjectMapper();String input;
     @BeforeEach void setup(){
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"gpu_lease","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('executor','Executor')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'executor',permission_code FROM auth_permission");
         for(var user:new String[]{"owner","outsider","unprivileged"}){
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -114,9 +143,176 @@ class StageExecutionTest {
     }
     @AfterEach void clear(){SecurityContextHolder.clearContext();}
     String bearer(String user){return "Bearer "+tokens.issue(user).value();}
-    JsonNode execute(String body)throws Exception{return json.readTree(mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json").content(body).header("Authorization",bearer("owner"))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());}
+    JsonNode execute(String body)throws Exception{
+        var response=mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json")
+                .content(body).header("Authorization",bearer("owner"))).andExpect(status().isAccepted())
+                .andReturn().getResponse();
+        var id=json.readTree(response.getContentAsString()).at("/run/runId").asText();
+        awaitRun(id);
+        return json.readTree(mvc.perform(get("/api/stages/runs/"+id).header("Authorization",bearer("owner")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+    void awaitRun(String id)throws Exception {
+        for(int i=0;i<400;i++) {
+            var state=jdbc.queryForObject("SELECT status FROM stage_run WHERE run_id=?",String.class,id);
+            if(!"RUNNING".equals(state)) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("스테이지 실행이 종료되지 않았습니다.");
+    }
     String request(){return "{\"inputs\":{\"source\":{\"artifactId\":\""+input+"\"}}}";}
     void entry(String name){jdbc.update("UPDATE processor_version SET entry_point=? WHERE processor_version_id='pv'",name);}
+    @Test void registeringSameGpuConcurrentlyPreservesTheFirstRow() throws Exception {
+        var uuid=UUID.randomUUID().toString();
+        var gate=new CyclicBarrier(2);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var a=pool.submit(()->{gate.await(5,TimeUnit.SECONDS);return devices.register(uuid,"first",4096L);});
+            var b=pool.submit(()->{gate.await(5,TimeUnit.SECONDS);return devices.register(uuid,"second",8192L);});
+            var device=a.get(10,TimeUnit.SECONDS);
+            assertThat(b.get(10,TimeUnit.SECONDS)).isEqualTo(device);
+            assertThat(leases.device(uuid)).isEqualTo(device);
+            jdbc.update("UPDATE gpu_device SET status='INACTIVE' WHERE gpu_uuid=?",uuid);
+            var stored=devices.register(uuid,"changed",2048L);
+            assertThat(stored.status()).isEqualTo("INACTIVE");
+            assertThat(stored.totalMib()).isEqualTo(device.totalMib());
+        }
+    }
+    @Test void gpuRequiredVersionWaitsWithoutRunningWhenNoDeviceIsAvailable() throws Exception {
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        var result=execute(request());
+        assertThat(result.at("/run/status").asText()).isEqualTo("FAILED");
+        assertThat(result.get("attempts")).isEmpty();
+    }
+    @Test void executesGpuNodesThroughSupervisorAndReleasesTheirLeases() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"));
+        when(discovery.devices()).thenReturn(java.util.List.of(new GpuDiscovery.Candidate(
+                "GPU-12345678-1234-1234-1234-123456789abc","Test GPU",8192L)));
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        var result=execute(request());
+        assertThat(result.at("/run/status").asText()).as(result.at("/run/error").asText()).isEqualTo("SUCCEEDED");
+        assertThat(result.get("attempts")).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease WHERE state='RELEASED'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE execution_group_id IS NOT NULL AND execution_finished_at IS NOT NULL",
+                Integer.class)).isEqualTo(2);
+    }
+    @Test void takesOverDeadJvmAndResumesWaitingGpuStageOnce() throws Exception {
+        var current=registry.current();
+        var now=leases.now();
+        var dead=new com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance("dead-jvm",current.hostId(),
+                current.bootId(),current.pidNamespace(),2147483646L,now,now,now,"0","0");
+        leases.insertInstance(dead);
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        jdbc.update("INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,started_at,created_by,execution_owner_instance_id) VALUES('recover','sv','a','RUNNING',CURRENT_TIMESTAMP,'owner','dead-jvm')");
+        jdbc.update("INSERT INTO stage_run_input(run_input_id,run_id,stage_input_id,artifact_id,created_by) VALUES('ri','recover','si',?,'owner')",input);
+        jdbc.update("INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,created_by) VALUES('rp1','recover','n1','pv','WAITING','{}','owner'),('rp2','recover','n2','pv','WAITING','{}','owner')");
+        var candidate=new RecoveryRun("recover","dead-jvm");
+        execution.recover(candidate);
+        execution.recover(candidate);
+        awaitRun("recover");
+        assertThat(jdbc.queryForObject("SELECT execution_owner_instance_id FROM stage_run WHERE run_id='recover'",String.class))
+                .isEqualTo(current.instanceId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt",Integer.class)).isZero();
+    }
+    @Test @Transactional("appTransactionManager")
+    void registersNewIdentityForEachStartupWithoutOverwritingLastProcess() {
+        var first=registry.current();
+        var restarted=new JavaInstanceRegistry(leases);
+        restarted.run(null);
+        var second=restarted.current();
+        assertThat(first.instanceId()).isNotEqualTo(second.instanceId());
+        assertThat(first.pid()).isEqualTo(ProcessHandle.current().pid());
+        assertThat(leases.instance(first.instanceId())).isEqualTo(first);
+        assertThat(leases.lockInstance(second.instanceId())).isEqualTo(second);
+    }
+    @Test @Transactional("appTransactionManager")
+    void roundTripsGpuHistoryAndFindsOnlyReleasedPendingAttempts() {
+        var at=OffsetDateTime.parse("2026-12-24T08:00:00.123456+09:00");
+        jdbc.update("INSERT INTO java_instance(instance_id,host_id,pid,process_started_at) VALUES('jvm','host',123,?)",at);
+        var device=new Device("device","GPU",4096L,"ACTIVE",at,at,"0","0");
+        leases.insertDevice(device);
+        assertThat(leases.lockDevice("device")).isEqualTo(device);
+        runDao.insertRunRow(new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner"));
+        var cpu=new ProcessorRunRow("p1","r","n1","pv","RUNNING","{}",null,null,at,at,"owner","owner");
+        var waiting=new ProcessorRunRow("p2","r","n2","pv","WAITING","{}","jvm",at.plusHours(1),at,at,"owner","owner");
+        runDao.insertProcessorRunRow(cpu);
+        runDao.insertProcessorRunRow(waiting);
+        assertThat(runDao.processors("r")).containsExactly(cpu,waiting);
+        var legacy=new AttemptRow("cpu","p1",1,"RUNNING",null,"","",null,at,null,null,at,at,"owner","owner");
+        runDao.insertAttemptRow(legacy);
+        jdbc.update("UPDATE processor_run SET status='RUNNING',waiting_instance_id=NULL WHERE processor_run_id='p2'");
+        var gpu=new GpuAttemptRow("host","jvm",at.plusSeconds(1),"LINUX","SYSTEMD",UUID.randomUUID().toString(),
+                456L,at.plusSeconds(2),at.plusMinutes(5),at.plusMinutes(6),null,"work","r/gpu");
+        var attempt=new AttemptRow("gpu","p2",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");
+        runDao.insertAttemptRow(attempt);
+        assertThat(runDao.attempts("r")).containsExactly(legacy,attempt);
+        var lease=new Lease("lease","host","device","gpu","jvm",4096L,"RUNNING",2L,at,
+                at.plusMinutes(1),at.plusMinutes(30),null,null,at,at,"0","0");
+        leases.insertLease(lease);
+        assertThat(leases.leaseForAttempt("gpu")).isEqualTo(lease);
+        assertThat(leases.lockLease("lease")).isEqualTo(lease);
+        assertThat(leases.unreleasedLeases("device")).containsExactly(lease);
+        assertThat(leases.unreleasedCount("jvm")).isOne();
+        assertThatThrownBy(()->leases.insertLease(new Lease("other","host","device","gpu","jvm",4096L,
+                "RESERVED",0L,null,at.plusMinutes(1),null,null,null,at,at,"0","0")))
+                .isInstanceOf(DuplicateKeyException.class);
+        assertThat(runDao.pendingReleasedGpuAttempts("work")).isEmpty();
+        jdbc.update("UPDATE gpu_lease SET state='RELEASED',released_at=? WHERE lease_id='lease'",at.plusMinutes(7));
+        assertThat(leases.unreleasedCount("jvm")).isZero();
+        assertThat(runDao.pendingReleasedGpuAttempts("other")).isEmpty();
+        assertThat(runDao.pendingReleasedGpuAttempts("work")).containsExactly(attempt);
+        jdbc.update("UPDATE processor_run SET status='FINALIZING' WHERE processor_run_id='p2'");
+        jdbc.update("UPDATE processor_attempt SET status='FINALIZING',execution_finished_at=? WHERE attempt_id='gpu'",at.plusMinutes(4));
+        assertThat(runDao.processors("r").getLast().status()).isEqualTo("FINALIZING");
+        var pending=runDao.pendingReleasedGpuAttempts("work").getFirst();
+        assertThat(pending.status()).isEqualTo("FINALIZING");
+        assertThat(pending.gpu().executionFinishedAt()).isEqualTo(at.plusMinutes(4));
+        assertThat(pending.finishedAt()).isNull();
+        jdbc.update("UPDATE processor_attempt SET status='SUCCEEDED' WHERE attempt_id='gpu'");
+        assertThat(runDao.pendingReleasedGpuAttempts("work")).isEmpty();
+    }
+    @ParameterizedTest
+    @ValueSource(strings={"valid","missing","corrupt"})
+    void preparesGpuRequestFromCommittedInputs(String sourceState) throws Exception {
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        var at=OffsetDateTime.now();
+        var owner=registry.current();
+        var run=new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner");
+        var processor=new ProcessorRunRow("pr","r","n1","pv","RUNNING","{\"prefix\":\"입력\"}",null,null,at,at,"owner","owner");
+        var gpu=new GpuAttemptRow(owner.hostId(),owner.instanceId(),null,"LINUX","SYSTEMD",null,null,null,null,null,null,"work","r/"+sourceState);
+        var attempt=new AttemptRow(sourceState,"pr",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");
+        var lease=new Lease("lease",owner.hostId(),"GPU-1",sourceState,owner.instanceId(),4096L,"STARTING",1L,
+                at,at.plusMinutes(1),at.plusMinutes(10),null,null,at,at,"owner","owner");
+        runDao.insertRunRow(run);
+        runDao.insertProcessorRunRow(processor);
+        runDao.insertAttemptRow(attempt);
+        runDao.insertAttemptInputRow(new AttemptInputRow("binding",sourceState,"pi",input,at,at,"owner","owner"));
+        var directory=ROOT.resolve("work").resolve(gpu.workRelativePath());
+        var request=directory.resolve("request.json");
+        if (!"valid".equals(sourceState)) {
+            if ("missing".equals(sourceState))
+                jdbc.update("UPDATE artifact_file SET relative_path='missing/file' WHERE artifact_id=?",input);
+            else
+                jdbc.update("UPDATE artifact_file SET checksum=? WHERE artifact_id=?","0".repeat(64),input);
+            assertThatThrownBy(()->preparation.prepare(run,processor,attempt,lease))
+                    .isInstanceOf("missing".equals(sourceState)?java.nio.file.NoSuchFileException.class:ArtifactConflictException.class);
+            assertThat(request).doesNotExist();
+            assertThat(directory.resolve("launch.ready")).doesNotExist();
+            return;
+        }
+        preparation.prepare(run,processor,attempt,lease);
+        var body=json.readTree(request.toFile());
+        assertThat(directory.resolve("plugin_supervisor.py")).isRegularFile();
+        assertThat(directory.resolve("launch.ready")).isRegularFile();
+        assertThat(body.at("/inputs/in/artifactId").asText()).isEqualTo(input);
+        var copy=directory.resolve(body.at("/inputs/in/files/0/path").asText());
+        assertThat(Files.readString(copy)).isEqualTo("hello stage");
+        assertThat(directory.resolve(body.at("/outputs/out").asText())).isDirectory();
+        assertThat(body.at("/parameters/prefix").asText()).isEqualTo("입력");
+        assertThat(body.at("/gpu/deviceUuid").asText()).isEqualTo("GPU-1");
+        assertThat(body.at("/gpu/reservedMiB").asLong()).isEqualTo(4096L);
+        assertThat(body.at("/execution/logging/maxTotalSizeMiB").isNull()).isTrue();
+        assertThat(body.toString()).doesNotContain("owner","workspaceId");
+    }
     @Test void executesTwoRealPythonProcessorsAndPinsInputsOutputsAndLogs()throws Exception{
         jdbc.update("UPDATE processor_output SET constraints_json='{\"dataType\":\"model\",\"schemaName\":\"test-model\",\"schemaVersion\":\"1\"}' WHERE processor_output_id='po'");
         var result=execute(request());assertThat(result.at("/run/status").asText()).isEqualTo("SUCCEEDED");
@@ -176,6 +372,51 @@ class StageExecutionTest {
         jdbc.update("UPDATE stage_version SET status='PUBLISHED' WHERE stage_version_id='sv'");jdbc.update("UPDATE processor_version SET code_ref='not-deployed' WHERE processor_version_id='pv'");
         mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json").content(request()).header("Authorization",bearer("owner"))).andExpect(status().isBadRequest());assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run",Integer.class)).isZero();
     }
+    @ParameterizedTest
+    @ValueSource(strings={"stage:execution:run", "stage:execution:read"})
+    void admissionRequiresBothRunAndReadPermissions(String permission)throws Exception {
+        revoke(permission);
+        mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json").content(request())
+                .header("Authorization",bearer("owner"))).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run",Integer.class)).isZero();
+    }
+    @ParameterizedTest
+    @ValueSource(strings={"stage:execution:run", "stage:execution:read"})
+    void nextProcessorDoesNotStartAfterPermissionIsRevoked(String permission)throws Exception {
+        doAnswer(invocation->{
+            java.util.Map<String,Object> update=invocation.getArgument(0);
+            invocation.callRealMethod();
+            if("SUCCEEDED".equals(update.get("status")))revoke(permission);
+            return null;
+        }).when(runDao).processorStatus(any());
+
+        var accepted=mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json").content(request())
+                .header("Authorization",bearer("owner"))).andExpect(status().isAccepted()).andReturn().getResponse();
+        awaitRun(json.readTree(accepted.getContentAsString()).at("/run/runId").asText());
+        assertThat(jdbc.queryForMap("SELECT status,error FROM stage_run"))
+                .containsEntry("status","FAILED").containsEntry("error","PERMISSION_DENIED");
+        assertThat(jdbc.queryForList("SELECT status FROM processor_run ORDER BY processor_node_id",String.class))
+                .containsExactly("SUCCEEDED","FAILED");
+        assertThat(jdbc.queryForList("SELECT status FROM processor_attempt",String.class)).containsExactly("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt_output",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run_output",Integer.class)).isZero();
+    }
+    @Test void outputIsNotPublishedAfterPermissionIsRevokedDuringExecution()throws Exception {
+        doAnswer(invocation->{
+            var result=invocation.callRealMethod();
+            revoke("pipeline:artifact:create");
+            return result;
+        }).when(runner).run(any(),any(),any());
+
+        var result=execute(request());
+        assertThat(result.at("/run/status").asText()).isEqualTo("FAILED");
+        assertThat(result.at("/attempts/0/error").asText()).isEqualTo("PERMISSION_DENIED");
+        assertThat(result.get("attemptOutputs")).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact",Integer.class)).isOne();
+    }
+    private void revoke(String permission) {
+        jdbc.update("DELETE FROM auth_role_permission WHERE role_code='executor' AND permission_code=?",permission);
+    }
     @Test void executesForksInParallelAndJoinsOnlyAfterBothLongerBranchesCommit()throws Exception{
         var barrier=ROOT.resolve("barrier-"+UUID.randomUUID());Files.createDirectories(barrier);entry("fork.py");
         jdbc.update("DELETE FROM stage_processor_edge");jdbc.update("DELETE FROM stage_input_binding");jdbc.update("DELETE FROM stage_output");jdbc.update("DELETE FROM stage_processor_node");
@@ -199,12 +440,13 @@ class StageExecutionTest {
         assertThat(result.at("/run/createdBy").asText()).isEqualTo("owner");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE created_by <> 'owner'",Integer.class)).isZero();
     }
-    @Test void snapshotsFixedDatasetVersionAsArtifactInput()throws Exception{
+    @Test void requiresCompletedArtifactAtStageBoundary()throws Exception{
         jdbc.update("INSERT INTO dataset(dataset_id,name,workspace_id,created_by) VALUES('d','Dataset','a','owner')");
         mvc.perform(multipart("/api/datasets/d/files").file(new org.springframework.mock.web.MockMultipartFile("file","old.txt","text/plain","fixed bytes".getBytes())).header("Authorization",bearer("owner"))).andExpect(status().isCreated());
         var response=mvc.perform(post("/api/datasets/d/versions").contentType("application/json").content("{}").header("Authorization",bearer("owner"))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         var version=json.readTree(response).get("versionId").asText();
-        var result=execute("{\"inputs\":{\"source\":{\"datasetId\":\"d\",\"versionId\":\""+version+"\"}}}");
-        assertThat(result.at("/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(result.at("/inputs/0/datasetId").asText()).isEqualTo("d");assertThat(result.at("/inputs/0/datasetVersionId").asText()).isEqualTo(version);
+        mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json")
+                .content("{\"inputs\":{\"source\":{\"datasetId\":\"d\",\"versionId\":\""+version+"\"}}}")
+                .header("Authorization",bearer("owner"))).andExpect(status().isBadRequest());
     }
 }

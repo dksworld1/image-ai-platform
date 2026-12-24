@@ -18,9 +18,24 @@ app:
     max-concurrent-runs: 2
   stage-execution:
     work-directory: ./data/stage-runs
+    work-root-key: work
     timeout: PT5M
+    gpu-wait-timeout: PT1H
+    reservation-timeout: PT1M
+    preparation-timeout: PT30M
+    input-preparation-timeout: PT30M
+    recovery-interval: PT5S
     max-log-bytes: 65536
     max-parallel-processors: 2
+    max-parallel-gpu-jobs: 1
+    plugin-logging:
+      level: INFO
+      max-file-size-mib: 100
+      max-total-size-mib: null
+    process-group:
+      mode: AUTO
+      termination-grace-period: PT10S
+      command-timeout: PT10S
     deployments: []
     runtimes: []
   storage:
@@ -31,7 +46,9 @@ app:
       default-root: local
       roots:
         local: ./data/artifacts
+        work: ./data/stage-runs
       max-file-size: 10MB
+      max-output-file-size: 10GB
     images:
       directory: ./data/dataset/
       directory-pattern: "{dataset_id}/images"

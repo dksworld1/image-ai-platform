@@ -4,6 +4,7 @@ import jakarta.annotation.PreDestroy;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import org.springframework.security.concurrent.DelegatingSecurityContextCallable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ public class StageExecutionCoordinator {
     public record Result(Map<List<String>,String> outputs, String error) {}
     private record Completed(String key, NodeResult result) {}
     private final ExecutorService executor;
+    private final ExecutorService orchestration=Executors.newVirtualThreadPerTaskExecutor();
     private final Integer parallelism;
 
     public StageExecutionCoordinator(StageExecutionProperties settings) {
@@ -67,5 +69,84 @@ public class StageExecutionCoordinator {
         return new Result(Map.copyOf(results),failure);
     }
 
-    @PreDestroy public void close(){executor.shutdown();}
+    /** 준비 작업과 GPU 실행의 수명을 분리한다. 완료 대기는 호출 스레드에서만 수행한다. */
+    public Result executeAsync(StageDefinition definition,
+            BiFunction<String,Map<List<String>,String>,CompletionStage<NodeResult>> task) {
+        var remaining=new LinkedHashMap<String,Integer>();
+        var parents=new HashMap<String,Set<String>>();
+        var children=new HashMap<String,Set<String>>();
+        definition.processorNodes().forEach(n->remaining.put(n.key(),0));
+        for(var edge:definition.processorEdges()) {
+            parents.computeIfAbsent(edge.targetProcessorNodeKey(),k->new HashSet<>()).add(edge.sourceProcessorNodeKey());
+            children.computeIfAbsent(edge.sourceProcessorNodeKey(),k->new LinkedHashSet<>()).add(edge.targetProcessorNodeKey());
+        }
+        parents.forEach((node,predecessors)->remaining.put(node,predecessors.size()));
+        var ready=new ArrayDeque<String>();
+        remaining.forEach((key,count)->{if(count==0)ready.add(key);});
+        var results=new HashMap<List<String>,String>();
+        var completed=new LinkedBlockingQueue<Completed>();
+        var authentication=SecurityContextHolder.getContext().getAuthentication();
+        int active=0,finished=0;
+        String failure=null;
+        boolean interrupted=false;
+        while(!ready.isEmpty()||active>0) {
+            while(failure==null&&!ready.isEmpty()) {
+                var key=ready.remove();
+                var committed=Map.copyOf(results);
+                var context=SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(authentication);
+                try {
+                    executor.submit(new DelegatingSecurityContextCallable<>(()->{
+                        try {
+                            task.apply(key,committed).whenComplete((result,error)->
+                                completed.add(new Completed(key,error==null?result:new NodeResult(Map.of(),"프로세서 실행 작업이 실패했습니다."))));
+                        } catch(RuntimeException error) {
+                            completed.add(new Completed(key,new NodeResult(Map.of(),"프로세서 실행 작업이 실패했습니다.")));
+                        }
+                        return null;
+                    },context));
+                    active++;
+                } catch(RejectedExecutionException error) {
+                    failure="프로세서 실행기에 작업을 제출할 수 없습니다.";
+                }
+            }
+            if(active==0)break;
+            try {
+                var done=completed.take(); active--; finished++;
+                if(done.result()==null||done.result().error()!=null) {
+                    if(failure==null)failure=done.result()==null?"프로세서 실행 결과가 없습니다.":done.result().error();
+                    continue;
+                }
+                done.result().outputs().forEach((port,id)->results.put(List.of(done.key(),port),id));
+                if(failure==null)for(var child:children.getOrDefault(done.key(),Set.of()))
+                    if(remaining.merge(child,-1,Integer::sum)==0)ready.add(child);
+            } catch(InterruptedException error) {
+                interrupted=true;
+                if(failure==null)failure="스테이지 조정 대기가 중단됐습니다.";
+            }
+        }
+        if(interrupted)Thread.currentThread().interrupt();
+        if(failure==null&&finished!=definition.processorNodes().size())failure="모든 노드의 선행 조건을 충족할 수 없습니다.";
+        return new Result(Map.copyOf(results),failure);
+    }
+
+    public <T> CompletableFuture<T> submit(Supplier<T> task) {
+        var result=new CompletableFuture<T>();
+        var context=SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
+        executor.submit(new DelegatingSecurityContextCallable<>(()->{
+            try { result.complete(task.get()); }
+            catch(Throwable failure) { result.completeExceptionally(failure); }
+            return null;
+        },context));
+        return result;
+    }
+
+    public void dispatch(Runnable task) {
+        var context=SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
+        orchestration.execute(new org.springframework.security.concurrent.DelegatingSecurityContextRunnable(task,context));
+    }
+
+    @PreDestroy public void close(){orchestration.shutdownNow();executor.shutdown();}
 }

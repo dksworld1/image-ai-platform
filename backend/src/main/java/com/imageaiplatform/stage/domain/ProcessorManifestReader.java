@@ -48,7 +48,9 @@ public class ProcessorManifestReader {
             }
             require(!outputs.isEmpty(),"출력 포트가 하나 이상 필요합니다.");
             var parameters=optionalMap(manifest,"parameters");var defaults=optionalMap(parameters,"defaults");
-            return new ProcessorManifest(id,family,text(manifest,"name",200,true),text(manifest,"version",100,true),text(manifest,"description",2000,false),type,entry,contract,text(manifest,"runtimeRef",200,false),List.copyOf(inputs),List.copyOf(outputs),defaults);
+            var gpuRequired=manifest.getOrDefault("gpuRequired",Boolean.FALSE);
+            require(gpuRequired instanceof Boolean,"gpuRequired는 Boolean이어야 합니다.");
+            return new ProcessorManifest(id,family,text(manifest,"name",200,true),text(manifest,"version",100,true),text(manifest,"description",2000,false),type,entry,contract,text(manifest,"runtimeRef",200,false),(Boolean)gpuRequired,List.copyOf(inputs),List.copyOf(outputs),defaults);
         }catch(IOException|YAMLException e){throw new IllegalArgumentException("manifest.yaml 또는 모듈 진입점을 읽을 수 없습니다.",e);}
     }
     private static List<?> list(Map<String,Object> map,String key){var value=map.get(key);require(value instanceof List<?>,key+"는 목록이어야 합니다.");return (List<?>)value;}

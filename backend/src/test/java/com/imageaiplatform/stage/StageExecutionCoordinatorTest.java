@@ -5,6 +5,10 @@ import com.imageaiplatform.stage.domain.StageDefinition.*;
 import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
 import com.imageaiplatform.stage.domain.StageExecutionCoordinator.NodeResult;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
+import com.imageaiplatform.stage.domain.StageExecutionProperties.PluginLogging;
+import com.imageaiplatform.stage.domain.StageExecutionProperties.ProcessGroup;
+import com.imageaiplatform.stage.domain.StageExecutionProperties.ProcessGroupMode;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -14,7 +18,13 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import static org.assertj.core.api.Assertions.*;
 
 class StageExecutionCoordinatorTest {
-    StageExecutionCoordinator coordinator(int count){return new StageExecutionCoordinator(new StageExecutionProperties(null,null,null,count,List.of(),List.of()));}
+    StageExecutionCoordinator coordinator(int count) {
+        var duration = Duration.ofMinutes(1);
+        var settings = new StageExecutionProperties(null, null, null, count, List.of(), List.of(),
+                duration, duration, duration, duration, 1, new PluginLogging("INFO", 100L, null),
+                new ProcessGroup(ProcessGroupMode.AUTO, duration, duration), "work");
+        return new StageExecutionCoordinator(settings);
+    }
     StageDefinition graph(List<String> keys,String[][] links){
         var nodes=keys.stream().map(k->new ProcessorNode(k,"p",k,null,Map.<String,Object>of())).toList();
         var edges=Arrays.stream(links).map(e->new Edge(e[0],"out",e[1],"in")).toList();

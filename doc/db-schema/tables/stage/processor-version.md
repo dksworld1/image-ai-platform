@@ -1,9 +1,9 @@
 # `processor_version` 테이블 정의
 
 - 목적: 프로세서 버전과 플러그인 고정 설정
-- 상태: V33 구현, local·테스트 DB 적용. 운영 미적용
+- 상태: V33 구현, local·테스트 DB 적용. V48에서 GPU 필요 여부 추가
 - 데이터소스: app
-- 기준일: 2026-11-30
+- 기준일: 2026-12-24
 
 ## 컬럼
 
@@ -21,6 +21,7 @@
 | `runtime_ref` | `VARCHAR(200)` | 불가 | `없음` |
 | `contract_version` | `VARCHAR(30)` | 불가 | `없음` |
 | `parameter_defaults_json` | `CLOB` | 불가 | `없음` |
+| `gpu_required` | `BOOLEAN` | 불가 | `FALSE` |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `created_by` | `VARCHAR(100)` | 불가 | `'0'` |
@@ -41,3 +42,7 @@ module_id는 버전별 고유 패키지 ID이며 module_version은 배포 버전
 runtime_ref는 DB의 실행 환경 선택값입니다. 매니페스트의 선택적 runtimeRef 힌트는 이 컬럼을 덮어쓰거나 누락을 대체하지 않습니다. 공개 버전 등록 후에는 기존 실행 정보·포트·기본값을 재등록으로 변경하지 않습니다.
 
 현재 Python 실행 contract_version은 문자열 `2`이며 공통 실행기가 플러그인의 run 함수를 호출합니다. 계약 1 직접 실행은 지원하지 않습니다. [ADR-062](../../../decisions/ADR-062-common-python-plugin-runner.md).
+
+## GPU 필요 여부 — V48
+
+새 버전을 등록할 때 매니페스트의 불리언 `gpuRequired`를 `gpu_required`에 저장합니다. 기존 버전과 이 값을 생략한 매니페스트에는 `FALSE`를 적용합니다. 실행 계획에서 고정된 프로세서 버전의 값을 조회합니다.

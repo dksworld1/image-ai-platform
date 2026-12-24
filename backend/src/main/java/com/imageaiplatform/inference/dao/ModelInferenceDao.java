@@ -7,6 +7,12 @@ public interface ModelInferenceDao {
     void insertInput(Input input);
     void update(Map<String,Object> values);
     Run run(String id);
+    Run lockRun(String id);
+    List<Run> pending();
+    Integer claimPreparation(Map<String,Object> values);
+    Integer resolveInput(Map<String,Object> values);
+    Integer linkStage(Map<String,Object> values);
+    Integer failPreparation(Map<String,Object> values);
     Item item(String id);
     List<Item> list(String workspaceId);
     List<Input> inputs(String runId);

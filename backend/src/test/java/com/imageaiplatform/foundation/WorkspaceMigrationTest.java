@@ -88,7 +88,12 @@ class WorkspaceMigrationTest {
         assertThat(moved.get("CREATED_AT")).isEqualTo(unassigned.get("CREATED_AT"));
         assertThat(moved.get("CREATED_BY")).isEqualTo(unassigned.get("CREATED_BY"));
         assertThat(moved.get("UPDATED_BY")).isEqualTo("0");
-        assertThat(jdbc.queryForList("SELECT * FROM dataset WHERE workspace_id IN ('space', 'space-b') ORDER BY workspace_id")).isEqualTo(split);
+        var afterSeed = jdbc.queryForList("SELECT * FROM dataset WHERE workspace_id IN ('space', 'space-b') ORDER BY workspace_id");
+        assertThat(afterSeed).hasSameSizeAs(split);
+        for (int i = 0; i < split.size(); i++) {
+            assertThat(afterSeed.get(i)).containsAllEntriesOf(split.get(i));
+            assertThat(afterSeed.get(i).get("VERSION_WORKING_COPY")).isEqualTo(false);
+        }
         assertThat(local.migrate().migrationsExecuted).isZero();
     }
 }

@@ -2,16 +2,22 @@ package com.imageaiplatform.inference;
 
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
+import com.imageaiplatform.inference.dao.ModelInferenceDao;
+import com.imageaiplatform.inference.domain.ModelInference.Input;
+import com.imageaiplatform.inference.domain.ModelInference.Run;
+import com.imageaiplatform.stage.service.JavaInstanceRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import java.io.ByteArrayInputStream;
 import java.nio.file.*;
+import java.time.OffsetDateTime;
 import java.util.*;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.*;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -52,10 +58,12 @@ class ModelInferenceTest {
         r.add("app.stage-execution.deployments[0].code-ref",()->"inference-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT15S");
+        r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
     }
     @Autowired WebApplicationContext context; @Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source; @Autowired JwtTokenService tokens; @Autowired ArtifactService artifacts;
+    @Autowired ModelInferenceDao inference; @Autowired JavaInstanceRegistry instances;
     JdbcTemplate jdbc; MockMvc mvc; ObjectMapper json=new ObjectMapper(); String version,model,foreignModel; Path barrier;
     String token(String user) { return "Bearer "+tokens.issue(user).value(); }
     @BeforeEach void setup()throws Exception {
@@ -103,6 +111,34 @@ class ModelInferenceTest {
         do { value=json.readTree(mvc.perform(get("/api/model-inference/runs/"+id).header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText())) return value;Thread.sleep(30); } while(System.nanoTime()<deadline);
         throw new AssertionError("Inference did not complete: "+value);
     }
+    @Test void preparingHistoryKeepsSourceReferencesAndResolvedInputs()throws Exception {
+        var created=OffsetDateTime.parse("2026-12-17T10:15:30.123456+09:00");
+        var deadline=created.plusMinutes(2);
+        var run=new Run("preparing","space","Prediction","sv",null,"PREPARING",instances.current().instanceId(),
+                UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner");
+        inference.insert(run);
+        var source=new Input(run.runId(),"source",null,"d",version,"images","Images",model,created,created,"owner","owner");
+        var weights=new Input(run.runId(),"weights",model,null,null,null,"Weights",model,created,created,"owner","owner");
+        inference.insertInput(source);
+        inference.insertInput(weights);
+
+        assertThat(inference.run(run.runId())).isEqualTo(run);
+        assertThat(inference.item(run.runId()).run()).isEqualTo(run);
+        assertThat(inference.inputs(run.runId())).containsExactly(source,weights);
+        for(var invalid:List.of(
+                new Input(run.runId(),"invalid",model,"d",version,"images","Both",model,created,created,"owner","owner"),
+                new Input(run.runId(),"invalid",null,null,null,null,"Neither",model,created,created,"owner","owner"))) {
+            assertThatThrownBy(()->inference.insertInput(invalid)).isInstanceOf(DataIntegrityViolationException.class);
+        }
+        mvc.perform(get("/api/model-inference/runs/"+run.runId()).header("Authorization",token("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.run.status").value("PREPARING"))
+                .andExpect(jsonPath("$.item.run.preparingInstanceId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.item.run.preparationId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.item.run.preparationDeadlineAt").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.inputs[0].resolvedArtifactId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.inputs[1].artifactId").value(model));
+    }
     @Test void dynamicPortsQueuePinnedInputsAndDownloadOutputs()throws Exception {
         var choices=json.readTree(mvc.perform(get("/api/model-inference/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var ports=new HashMap<String,Boolean>();choices.at("/0/inputs").forEach(p->ports.put(p.get("name").asText(),p.get("required").asBoolean()));assertThat(ports).containsEntry("source",true).containsEntry("weights",true).containsEntry("truth",false);
@@ -110,7 +146,10 @@ class ModelInferenceTest {
         String first=submit(body(false)).at("/run/runId").asText();long deadline=System.nanoTime()+5_000_000_000L;while(!Files.exists(barrier.resolve("started"))&&System.nanoTime()<deadline)Thread.sleep(20);assertThat(Files.exists(barrier.resolve("started"))).isTrue();
         var second=submit(body(true));assertThat(second.at("/run/status").asText()).isEqualTo("QUEUED");
         assertThatThrownBy(()->jdbc.update("DELETE FROM dataset_version WHERE version_id=?",version)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        Files.writeString(barrier.resolve("release"),"ready");var result=completed(first);assertThat(result.at("/item/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(result.at("/inputs").size()).isEqualTo(2);
+        Files.writeString(barrier.resolve("release"),"ready");var result=completed(first);assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");assertThat(result.at("/inputs").size()).isEqualTo(2);
+        assertThat(inference.run(first)).extracting(Run::preparingInstanceId,Run::preparationId,Run::preparationDeadlineAt)
+                .containsExactly(null,null,null);
+        assertThat(inference.inputs(first)).extracting(Input::resolvedArtifactId).doesNotContainNull();
         assertThat(completed(second.at("/run/runId").asText()).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
         mvc.perform(get("/api/model-inference/runs?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         var f=result.at("/files/0");String path="/api/model-inference/runs/"+first+"/artifacts/"+f.get("artifactId").asText()+"/files/"+f.get("fileId").asText();

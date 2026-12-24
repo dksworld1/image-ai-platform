@@ -211,9 +211,21 @@ Method Security가 기능 권한, 서비스가 공간 멤버십·관리 범위�
 
 ## 스테이지 실행 엔진 — 2026-12-01
 
-StageExecutionController → StageExecutionService가 공개 스테이지를 동기·순차 실행합니다. 기존 StageService로 정의와 읽기 권한을 확인하고 StageExecutionDao/MyBatisStageExecutionDao가 V35의 실제 실행·시도·입출력 7개 테이블을 저장합니다. PythonScriptRunner는 등록 배포물·런타임을 해석하고 자식 프로세스와 JSON 파일 계약만 담당합니다. 새 실행 프레임워크·분산 스케줄러는 추가하지 않았습니다.
+### GPU 실행과 복구 — 2026-12-24
 
-실행 진입에서 외부 app 트랜잭션은 NOT_SUPPORTED로 중단합니다. 준비·상태·출력 확정은 명시적인 app TransactionTemplate을 사용하고 파이썬 실행 중에는 DB 트랜잭션을 유지하지 않습니다. 데이터셋 특정 버전은 기존 DatasetVersionService와 ArtifactService로 고정 아티팩트에 복사합니다. Python에는 저장소 경로나 DB 자격증명 대신 작업 디렉터리의 복사본을 제공합니다. 출력은 ArtifactStorage를 사용하는 기존 ArtifactService에 등록·검증·확정합니다.
+애플리케이션 기동 시 `JavaInstanceRegistry`가 JVM별 UUID와 프로세스 식별 정보를 app DB에 등록합니다. `GpuDeviceRegistry`는 장치 UUID별로 별도 트랜잭션에서 한 번 등록하며 동일 장치의 기존 운영 설정을 유지합니다. `GpuLeaseDao`가 인스턴스·장치·임대의 저장과 행 잠금 조회를 담당합니다. [저장 구조](../db-schema/tables/stage/README.md)는 한 시도에 최대 한 건의 임대를 허용합니다. 장치별 동시 임대 수는 승인 정책에서 정합니다.
+
+실행 계획은 등록 시 고정한 `processor_version.gpu_required`를 읽습니다. `GpuLeaseService`는 대기 기한을 고정하고 트랜잭션 밖에서 장치를 조회합니다. 상위 실행·프로세서·JVM·GPU 순으로 잠근 뒤 프로세서 선점과 시도·입력 연결·총 메모리 임대를 한 번에 커밋합니다. 현재 초기 정책은 미반납 임대가 있는 장치를 건너뜁니다. `GpuExecutionService`는 STARTING을 커밋한 후 입력 복사와 요청 파일 생성을 수행합니다. 실제 시작 승인은 원 요청자 권한과 기한을 재확인하고 그룹 UUID와 RUNNING 상태를 함께 저장합니다.
+
+HTTP 접수는 202와 실행 ID를 반환합니다. 프로세서 풀은 입력 준비와 결과 확정을 담당하고 GPU 풀은 Supervisor 실행을 감시합니다. RUNNING 커밋 후 OS 그룹을 시작하며 종료 증거를 확인한 뒤 임대 반납과 FINALIZING 전이를 함께 커밋합니다. 보호 파일은 잠금 전에 게시하고 출력 연결과 성공 상태는 한 트랜잭션으로 확정합니다.
+
+`GpuRecoveryScheduler`는 같은 호스트의 임대와 종료 증거를 조사합니다. 이전 JVM의 종료가 확인되면 V52 스테이지 소유권을 인계받아 확정된 노드 출력으로 DAG를 재구성합니다. 학습·추론은 PREPARING 선점과 확정 입력을 저장하고 스테이지 접수와 업무 연결을 함께 커밋합니다. [ADR-112](../decisions/ADR-112-stage-execution-ownership.md)의 제약을 따릅니다.
+
+### CPU 실행 경로
+
+StageExecutionController → StageExecutionService가 공개 스테이지를 접수합니다. PythonScriptRunner는 CPU 시도의 자식 프로세스와 JSON 계약을 담당합니다. CPU 전용 시도의 JVM 장애 복구는 지원하지 않습니다.
+
+실행 진입에서 외부 app 트랜잭션은 NOT_SUPPORTED로 중단합니다. 준비·상태·출력 확정은 명시적인 app TransactionTemplate을 사용하고 파이썬 실행 중에는 DB 트랜잭션을 유지하지 않습니다. 업무 API가 데이터셋 버전을 아티팩트로 준비합니다. Python에는 작업 디렉터리의 입력 복사본을 제공합니다.
 
 현재 요청 스레드가 기존 SecurityContext를 사용하므로 비동기 업무 실행기로 인증 정보를 위임하지 않습니다. 로그를 읽는 두 IO 스레드는 인증·DB·업무 서비스를 사용하지 않습니다. 각 시도의 전체 출력·성공과 스테이지 전체 최종 출력을 별도 원자적 확정으로 구분합니다. [ADR-059](../decisions/ADR-059-stage-execution-engine.md), [API](../api/api.md#스테이지-실행--2026-12-01)를 따릅니다. 상위 파이프라인 실행·일반 프로비넌스 모듈·취소·재시작 복구는 후속입니다.
 

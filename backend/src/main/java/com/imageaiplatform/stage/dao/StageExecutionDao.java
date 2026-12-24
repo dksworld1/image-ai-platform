@@ -10,6 +10,10 @@ public interface StageExecutionDao {
     List<RunRow> runs(String id);
     List<ProcessorRunRow> processors(String id);
     List<AttemptRow> attempts(String id);
+    List<AttemptRow> pendingReleasedGpuAttempts(String workRootKey);
+    List<RecoveryRun> recoverableRuns();
+    List<ActiveGpu> activeGpu(String hostId,String workRootKey);
+    Integer setExecutionOwner(Map<String,Object> values);
     List<InputRow> inputs(String id);
     List<OutputRow> outputs(String id);
     List<AttemptInputRow> attemptInputs(String id);

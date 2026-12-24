@@ -6,7 +6,7 @@ import java.util.Map;
 
 /** 모듈 최상위 manifest.yaml의 등록 계약. runtimeRef는 참고값이며 실행 환경을 결정하지 않습니다. */
 public record ProcessorManifest(String id,String familyId,String name,String version,String description,
-        String executionType,String entryPoint,String contractVersion,String runtimeRef,
+        String executionType,String entryPoint,String contractVersion,String runtimeRef,Boolean gpuRequired,
         List<Input> inputs,List<Output> outputs,Map<String,Object> parameterDefaults) {
     public record Input(String name,String description,Boolean required,Map<String,Object> constraints) {}
     public record Output(String name,String description,Map<String,Object> constraints) {}

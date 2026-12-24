@@ -403,6 +403,8 @@ app:
 
 DB 파일 위치는 root_key와 relative_path이며 절대 경로를 저장하지 않습니다. 루트 키는 각 서버가 동일한 파일을 가리키도록 해석해야 합니다. root_key의 경로를 바꿀 때는 기존 파일을 먼저 이관해야 합니다. 기본 경로는 backend 작업 디렉터리 기준입니다. 별도 라이브러리·환경 변수·설정 import는 추가하지 않았습니다. NAS·S3 연결 및 마운트 상태 검사는 이번 범위가 아니며 기본 로컬 저장을 NAS 운영 구성으로 간주하지 않습니다.
 
+향후 [출력 보호 정책](../decisions/ADR-101-output-artifact-storage.md) 적용 시 미보호 출력의 작업 루트도 영속 저장 경로로 관리합니다. 유효한 참조가 있는 outputs 파일은 작업 폴더 정리에서 제외하고, 경로 변경이나 재배포 후에도 기존 루트 키로 읽을 수 있어야 합니다. 현재 구현은 모든 출력을 아티팩트 루트에 복사합니다.
+
 내부 파일 등록 크기는 app.storage.artifacts.max-file-size에서 제한합니다. 등록 시 스트림에서 크기와 SHA-256을 계산하고, 확정 시 파일을 다시 읽어 검증합니다. 아티팩트 REST 경로는 제공하지 않습니다. [ADR-051](../decisions/ADR-051-in-process-artifact-lifecycle.md)
 
 DB와 아티팩트 파일 루트를 같은 복구 시점으로 백업합니다. 삭제·보호 해제·보관 만료에 따른 자동 정리는 제공하지 않습니다. 프로세스 중단이나 보상 실패로 미공개 파일이 남을 수 있으며 자동 고아 정리는 후속입니다. 기존 데이터셋 파일의 자동 등록·복사·삭제 보호를 구현한 것은 아닙니다.
@@ -485,13 +487,99 @@ processor_version의 code_ref·runtime_ref와 설정값을 일치시키며 entry
 
 local은 backend/plugins/local/image-rotate-v1/processor.py와 python3를 연결하고 두 공통 공간에 「이미지 회전」 프로세서를 추가합니다. 해당 Python에 Pillow가 필요합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
 
+`app.stage-execution.timeout` 하나로 실행 시간을 제한합니다. 기본값은 `PT5M`이며 양수로 지정합니다. 이전 `scheduler-timeout` 설정은 제거합니다. 현재 Java 실행기가 적용하고 [동일 기한의 스케줄러 복구](../decisions/ADR-091-java-execution-timeout.md)는 설계 단계입니다.
+
+[GPU 상태별 만료 시각](../plans/backend/gpu-lease-design.md#상태별-만료-시각)에 사용할 설정은 `application.yaml`의 `app.stage-execution.gpu-wait-timeout`(`PT1H`), `reservation-timeout`(`PT1M`), `preparation-timeout`(`PT30M`), `timeout`(`PT5M`)입니다. 예약·준비·실행 승인 서비스는 각 단계 진입 시 DB에 기한을 저장합니다. 이후 설정 변경은 저장된 기한을 연장하지 않습니다. 주기 감시는 후속 작업입니다.
+
+백엔드 기동 전에 app DB에 V48~V51이 필요합니다. local은 Flyway가 자동 적용합니다. 자동 마이그레이션이 꺼진 환경에서는 배포 전에 적용합니다. V49·V50은 H2의 메타데이터와 `EXECUTE IMMEDIATE`로 기존 무명 상태 제약을 교체합니다. V51은 잠금 대기 후 실제 시각 조회를 위해 H2의 `CREATE ALIAS` 권한이 필요합니다. H2 이외 DB에서는 별도 호환성 검토가 필요합니다.
+
+`app.stage-execution.work-root-key`는 `work-directory`의 저장소 식별자이며 로컬 기본값은 `work`입니다. 서로 다른 디스크는 별도 키를 지정합니다. 동일 저장소를 공유하는 인스턴스만 같은 키를 사용합니다. GPU 예약 서비스는 `nvidia-smi`로 장치를 탐색합니다. 명령이 없거나 실패하면 해당 조회에서 승인할 후보가 없습니다.
+
+기동마다 `java_instance`에 새 UUID와 호스트명, OS PID와 프로세스 시작 시각을 기록합니다. 호스트명 확인이 불가능하면 추적용으로 `unknown`을 저장합니다. Linux에서는 읽을 수 있는 부팅 ID와 PID 네임스페이스도 기록합니다. 기존 행은 보존합니다. 기동 시 GPU 장치나 드라이버는 요구하지 않습니다. [동일 호스트 복구](../decisions/ADR-089-local-execution-recovery.md)와 [기동 시 1회 미시작 임대 회수](../decisions/ADR-097-starting-recovery.md), 독립 실행과 주기적 감시는 후속 구현 대상입니다.
+
+`app.stage-execution.plugin-logging`은 `level`(`INFO`), `max-file-size-mib`(`100`), `max-total-size-mib`(미지정)를 바인딩합니다. 레벨은 `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` 중 하나를 선택합니다. 파일별 한도는 양의 정수이며 총한도를 지정하면 파일별 한도 이상이어야 합니다. 요청 전달, 로그 분할과 보존 정책은 Supervisor 구현 단계에서 적용합니다. [플러그인 로그 설계](../plans/backend/python-plugin-stage-design.md#플러그인-로그-처리)
+
 작업 폴더에는 시도별 request.json·result.json·입력 복사본과 원시 출력이 남습니다. 확정 아티팩트 파일은 별도 ArtifactStorage에 등록되므로 두 저장 위치를 혼동하지 않습니다. 자동 정리는 미구현이며 운영에서 보관 정책을 정해야 합니다. stdout/stderr DB 보관은 각각 max-log-bytes로 제한합니다. 스크립트는 자식 작업을 기다린 뒤 종료하고 백그라운드 작업을 남기지 않아야 합니다.
 
 동기 API 앞단의 프록시·클라이언트 제한 시간은 실제 작업 길이에 맞게 운영에서 설정해야 합니다. 통신 실패 시 실행 목록으로 결과를 확인합니다. JVM 강제 종료·DB 장애 시 RUNNING 상태가 남을 수 있으며 자동 복구·스케줄러·취소 API는 이번에 추가하지 않았습니다. 재시도는 새 실행이며 중복 실행 방지 키는 제공하지 않습니다.
 
 Java 21에서 관련 백엔드 24개 테스트를 통과했습니다. Linux 환경에서는 /tmp에 준비한 JDK21·Maven·프록시/시스템 CA 설정을 사용하고 기존 bin/start-local-backend.sh로 local 8080 서버를 기동했습니다. V35·local seed 적용과 health UP을 확인했습니다. 실제 API로 확인용 데이터셋·파일·고정 버전과 파일 복사 스테이지를 생성해 실행 성공·출력 아티팩트·기록 조회를 확인했습니다. 기존 앱 리스너는 없어 종료한 프로세스는 없으며, 운영 DB는 변경하지 않았습니다.
 
+### 업무 입력 준비와 실행 출력 한도
+
+`application.yaml`의 기본값은 다음과 같습니다. 두 설정은 바인딩할 때 양수인지 확인합니다. [ADR-110](../decisions/ADR-110-input-preparation-and-access.md)
+
+```yaml
+app:
+  stage-execution:
+    input-preparation-timeout: PT30M
+  storage:
+    artifacts:
+      max-output-file-size: 10GB
+```
+
+학습·추론의 PREPARING 기한 적용과 실행 출력 파일당 한도 적용은 후속 단계에서 구현합니다. 적용 후 PREPARING 최초 진입 시 DB에 기한을 저장하며 GPU STARTING에는 `preparation-timeout`을 사용합니다. 출력 파일당 한도는 예상 최대 모델 크기에 맞게 조정합니다. 운영자는 입력 루트 마운트와 서비스 계정 읽기 권한을 구성합니다. 향후 STARTING 입력 복사 중 접근 오류가 발생하면 작업 실패와 임대 반납을 확정합니다. [ADR-111](../decisions/ADR-111-processor-access.md)
+
+### Linux GPU 실행 그룹 운영 조건
+
+WSL Ubuntu 22.04의 systemd 249는 `systemd-run --expand-environment=no`를 지원하지 않습니다. 별도 Debian 13 WSL에서 systemd 257, 사용자 D-Bus, JDK 21과 비특권 사용자 관리자를 준비해 실제 CUDA 실행과 JVM 강제 종료 후 재기동 복구를 검증했습니다. WSL에서 `nvidia-smi`가 기본 PATH에 없으면 Java 서비스의 실행 경로에서 `/usr/lib/wsl/lib/nvidia-smi`를 찾을 수 있도록 배포 환경을 구성해야 합니다. 상세 결과는 [GPU 구현 계획](../plans/gpu-execution-implementation-plan.md)의 GPU-16 기록을 참고합니다.
+
+다음은 JVM이 신규 GPU 시도에 사용할 실행 그룹을 선택하는 Spring 설정입니다. Java가 감지한 OS와 호환되는 그룹만 선택합니다. 종료 유예와 OS 명령 제한은 양수 Duration입니다. [ADR-104](../decisions/ADR-104-execution-group-settings.md)
+
+```yaml
+# application.yaml
+app:
+  stage-execution:
+    process-group:
+      mode: AUTO
+      termination-grace-period: PT10S
+      command-timeout: PT10S
+```
+
+```yaml
+# application-prod.yaml
+app:
+  stage-execution:
+    process-group:
+      mode: SYSTEMD
+```
+
+local은 공통 `AUTO`를 상속해 Linux에서 `SYSTEMD`, Windows에서 `WINDOWS_JOB`을 선택합니다. prod는 `SYSTEMD`를 기본으로 사용합니다. 명시한 모드와 OS가 일치할 때만 그룹을 선택합니다. 운영 그룹 제어를 구현하면 `command-timeout`은 OS 명령 응답 대기 제한에 적용하며, stop은 종료 유예시간을 더한 기본 20초까지 대기합니다. 실행 호스트와 DB는 UTC 기준 시계를 동기화합니다. 아래 명령의 `TimeoutStopSec=10s`는 `PT10S`를 변환한 예시입니다. 기존 그룹을 복구할 때는 시도에 저장된 OS와 그룹 유형을 사용합니다. [ADR-105](../decisions/ADR-105-gpu-finalizing.md)
+
+[ADR-103](../decisions/ADR-103-os-execution-groups.md)의 실행 경로가 구현됐습니다. Linux 실장비 검증은 대기 중입니다. 운영 기준은 cgroup v2, systemd 254 이상(`--expand-environment=no` 사용), 전용 비특권 계정과 해당 계정의 사용자 서비스 관리자입니다. 관리자는 예를 들어 `loginctl enable-linger image-ai`로 [로그아웃 후에도 사용자 관리자를 유지](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)합니다. Java도 해당 계정의 사용자 서비스로 자동 재기동하며 백엔드 재시작 시 사용자 관리자 전체를 중지하지 않습니다.
+
+GPU 실행과 복구에는 같은 호스트의 `nvidia-smi`, GPU 접근 권한, 동일한 `work-root-key`에 연결된 영속 작업 경로가 필요합니다. `app.stage-execution.recovery-interval` 기본값은 PT5S입니다. Windows Job은 로컬 테스트용이며 핸들 없는 자식의 종료를 증명할 수 없으면 임대를 보존합니다.
+
+서비스 계정에 GPU 장치와 작업·입력·저장 경로 접근 권한을 부여합니다. Java와 작업 서비스가 동일한 영속 작업 경로를 볼 수 있어야 합니다. 별도 셸이나 환경 변수 주입 없이 서버가 관리하는 절대 경로와 UUID만 인자로 전달합니다. 시스템 전체 서비스 관리자에 대한 제어 권한은 부여하지 않습니다. 이 구성은 신뢰된 플러그인 전용입니다.
+
+```sh
+systemd-run --user --unit=image-ai-11111111-1111-4111-8111-111111111111.service \
+  --service-type=exec --expand-environment=no \
+  --property=Restart=no --property=KillMode=control-group \
+  --property=SendSIGKILL=yes --property=TimeoutStopSec=10s \
+  --working-directory=/srv/image-ai/stage-runs/run-id/attempt-id \
+  /opt/image-ai/venv/bin/python /srv/image-ai/stage-runs/run-id/attempt-id/plugin_supervisor.py \
+  --entry /opt/image-ai/plugins/entry.py --attempt-id attempt-id \
+  --group-id 11111111-1111-4111-8111-111111111111
+
+systemctl --user show image-ai-11111111-1111-4111-8111-111111111111.service \
+  -p LoadState -p ActiveState -p SubState -p Job -p MainPID -p ControlGroup
+```
+
+종료 요청이 DB에 확정된 경우에만 해당 시도에 `systemctl --user stop image-ai-11111111-1111-4111-8111-111111111111.service`를 사용합니다. 실행 파일과 인자는 예시입니다. [시작 차단 및 종료 확인](../plans/backend/gpu-lease-design.md#os-실행-그룹)을 생략하지 않습니다. 관리자 또는 cgroup v2에 접근할 수 없으면 신규 실행을 보류하고 기존 예약은 확인 전까지 유지합니다. Windows 개발 환경은 동일 세션에서 Job Object 멤버 PID만 조회합니다.
+
 ## 동일 서버의 프로세서 병렬 실행 — 2026-12-02
+
+`application.yaml`에서 두 풀의 한도를 바인딩합니다. [ADR-106 실행 풀 분리](../decisions/ADR-106-processor-gpu-pools.md)는 후속 단계에서 구현합니다.
+
+```yaml
+app:
+  stage-execution:
+    max-parallel-processors: 2
+    max-parallel-gpu-jobs: 1
+```
+
+두 값은 JVM별 양의 정수입니다. 풀 분리 후 프로세서 풀은 준비와 결과 등록을 담당하고 GPU 작업 풀은 실제 실행과 감시를 담당합니다. 여러 장치를 동시에 사용할 경우 GPU 작업 풀 한도를 조정합니다. 장치별 독점 임대는 그대로 적용합니다. 현재 실행은 `max-parallel-processors`를 사용하는 단일 풀로 처리합니다.
 
 app.stage-execution.max-parallel-processors를 application.yaml에 추가했으며 기본값은 2입니다. 한 JVM의 모든 스테이지 실행이 같은 제한된 풀을 사용합니다. 1이면 순차 실행합니다. 변경 적용에는 서버 재기동이 필요합니다. GPU 하나를 공유하거나 메모리 사용이 큰 환경은 실제 자원에 맞게 값을 정합니다. 스테이지를 다른 서버로 나누어 실행하지 않습니다.
 

@@ -16,6 +16,14 @@ public class MyBatisStageExecutionDao implements StageExecutionDao {
     @Override public List<RunRow> runs(String id) { return session.selectList("stageExecution.runs", id); }
     @Override public List<ProcessorRunRow> processors(String id) { return session.selectList("stageExecution.processors", id); }
     @Override public List<AttemptRow> attempts(String id) { return session.selectList("stageExecution.attempts", id); }
+    @Override public List<AttemptRow> pendingReleasedGpuAttempts(String workRootKey) {
+        return session.selectList("stageExecution.pendingReleasedGpuAttempts", workRootKey);
+    }
+    @Override public List<RecoveryRun> recoverableRuns() { return session.selectList("stageExecution.recoverableRuns"); }
+    @Override public List<ActiveGpu> activeGpu(String hostId,String workRootKey) {
+        return session.selectList("stageExecution.activeGpu",Map.of("hostId",hostId,"workRootKey",workRootKey));
+    }
+    @Override public Integer setExecutionOwner(Map<String,Object> values) { return session.update("stageExecution.setExecutionOwner",values); }
     @Override public List<InputRow> inputs(String id) { return session.selectList("stageExecution.inputs", id); }
     @Override public List<OutputRow> outputs(String id) { return session.selectList("stageExecution.outputs", id); }
     @Override public List<AttemptInputRow> attemptInputs(String id) { return session.selectList("stageExecution.attemptInputs", id); }

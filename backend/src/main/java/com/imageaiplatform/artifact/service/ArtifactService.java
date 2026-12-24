@@ -5,6 +5,7 @@ import com.imageaiplatform.artifact.domain.Artifact;
 import com.imageaiplatform.artifact.domain.ArtifactFile;
 import com.imageaiplatform.artifact.domain.ArtifactConflictException;
 import com.imageaiplatform.storage.domain.ArtifactStorage;
+import com.imageaiplatform.storage.domain.ArtifactStorageProperties;
 import com.imageaiplatform.workspace.service.WorkspaceService;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -30,8 +31,9 @@ public class ArtifactService {
     private final ArtifactDao dao;
     private final WorkspaceService workspaces;
     private final ArtifactStorage store;
-    public ArtifactService(ArtifactDao dao, WorkspaceService workspaces, ArtifactStorage store) {
-        this.dao = dao; this.workspaces = workspaces; this.store = store;
+    private final ArtifactStorageProperties storageSettings;
+    public ArtifactService(ArtifactDao dao, WorkspaceService workspaces, ArtifactStorage store, ArtifactStorageProperties storageSettings) {
+        this.dao = dao; this.workspaces = workspaces; this.store = store; this.storageSettings = storageSettings;
     }
     private String actor() { return SecurityContextHolder.getContext().getAuthentication().getName(); }
     private OffsetDateTime now() { return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS); }
@@ -126,6 +128,88 @@ public class ArtifactService {
         if (file == null || file.deletedAt() != null) throw new NoSuchElementException("Artifact file is unavailable.");
         return new FileContent(file, store.open(file.rootKey(), file.relativePath()));
     }
+    private String outputHash(String name) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    public record PreparedFile(String internalName,String root,String path,Long size,String checksum) {}
+    public record PreparedOutput(Boolean protectedFlag,String existingId,List<PreparedFile> files) {}
+
+    /** 실행 파일의 검사와 보호 복사는 DB 행 잠금 전에 수행한다. */
+    @PreAuthorize("@authorizationService.hasPermission('pipeline:artifact:update')")
+    public PreparedOutput prepareOutput(String attemptId,String portId,String sourceRoot,
+            java.util.Map<String,String> expected,boolean protect,String existingId) {
+        if(!attemptId.matches("[a-zA-Z0-9-]+") || !portId.matches("[a-zA-Z0-9-]+"))
+            throw new IllegalArgumentException("Invalid output identity.");
+        var existing=new java.util.HashMap<String,ArtifactFile>();
+        if(existingId!=null) {
+            var artifact=accessibleArtifact(existingId,false);
+            if(!Boolean.valueOf(protect).equals(artifact.protectedFlag()))
+                throw new ArtifactConflictException("OUTPUT_PROTECTION_MISMATCH");
+            for(var file:dao.files(existingId))
+                if(file.deletedAt()!=null || !expected.containsKey(file.internalName())
+                        || existing.put(file.internalName(),file)!=null)
+                    throw new ArtifactConflictException("Unexpected output file.");
+        }
+        var files=new java.util.ArrayList<PreparedFile>();
+        for(var entry:expected.entrySet()) {
+            String name=text(entry.getKey(),1024,true).replace('\\','/');
+            for(String part:name.split("/",-1))
+                if(part.isBlank()||part.equals(".")||part.equals("..")||part.contains(":")||part.length()>255)
+                    throw new IllegalArgumentException("Invalid internal filename.");
+            var source=store.inspect(sourceRoot,entry.getValue());
+            if(source.sizeBytes()>storageSettings.maxOutputFileSize().toBytes())
+                throw new IllegalArgumentException("OUTPUT_FILE_TOO_LARGE");
+            var old=existing.get(name);
+            if(old!=null && (!source.sizeBytes().equals(old.sizeBytes())||!source.checksum().equals(old.checksum())))
+                throw new ArtifactConflictException("OUTPUT_CONTENT_MISMATCH");
+            String root=old!=null?old.rootKey():protect?store.defaultRoot():sourceRoot;
+            String path=old!=null?old.relativePath():protect?attemptId+"/"+portId+"/"+outputHash(name):entry.getValue();
+            ArtifactStorage.Facts stored;
+            try { stored=store.inspect(root,path); }
+            catch(UncheckedIOException missing) {
+                if(!protect || !(missing.getCause() instanceof java.nio.file.NoSuchFileException)) throw missing;
+                stored=store.publishOutput(root,path,sourceRoot,entry.getValue());
+            }
+            if(!source.equals(stored)) throw new ArtifactConflictException("OUTPUT_CONTENT_MISMATCH");
+            files.add(new PreparedFile(name,root,path,stored.sizeBytes(),stored.checksum()));
+        }
+        return new PreparedOutput(protect,existingId,List.copyOf(files));
+    }
+
+    /** 검사된 파일 목록과 현재 DB 행을 대조하고 누락 행만 추가한다. */
+    @PreAuthorize("@authorizationService.hasPermission('pipeline:artifact:update')")
+    @Transactional("appTransactionManager")
+    public void commitOutput(String id,PreparedOutput prepared) {
+        var artifact=accessibleArtifact(id,true);
+        if(!prepared.protectedFlag().equals(artifact.protectedFlag())
+                || (prepared.existingId()!=null&&!id.equals(prepared.existingId()))
+                || (!"WRITING".equals(artifact.status())&&!"AVAILABLE".equals(artifact.status())))
+            throw new ArtifactConflictException("OUTPUT_STATE_CHANGED");
+        var expected=new java.util.HashMap<String,PreparedFile>();
+        for(var file:prepared.files()) if(expected.put(file.internalName(),file)!=null)
+            throw new ArtifactConflictException("Duplicate output file.");
+        var found=new java.util.HashSet<String>();
+        for(var file:dao.files(id)) {
+            var value=expected.get(file.internalName());
+            if(file.deletedAt()!=null || value==null || !found.add(file.internalName())
+                    || !value.root().equals(file.rootKey()) || !value.path().equals(file.relativePath())
+                    || !value.size().equals(file.sizeBytes()) || !value.checksum().equals(file.checksum()))
+                throw new ArtifactConflictException("OUTPUT_CONTENT_MISMATCH");
+        }
+        var at=now();var actor=actor();
+        for(var file:prepared.files()) if(!found.contains(file.internalName())) {
+            dao.insertFile(new ArtifactFile(UUID.randomUUID().toString(),id,file.internalName(),file.root(),file.path(),
+                    "application/octet-stream",file.size(),"SHA-256",file.checksum(),null,at,at,actor,actor));
+        }
+        if(!"AVAILABLE".equals(artifact.status())) dao.artifactStatus(id,"AVAILABLE",actor);
+    }
+
     @PreAuthorize("@authorizationService.hasPermission('pipeline:artifact:update')")
     @Transactional("appTransactionManager")
     public Artifact completeArtifact(String id) {

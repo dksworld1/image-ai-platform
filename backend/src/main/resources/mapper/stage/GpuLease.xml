@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="gpuLease">
+  <select id="now" resultType="java.time.OffsetDateTime" useCache="false" flushCache="true">
+    SELECT CAST(gpu_clock() AS TIMESTAMP(6) WITH TIME ZONE)
+  </select>
+  <select id="lockRun" resultMap="stageExecution.RunRow" useCache="false" flushCache="true">
+    SELECT * FROM stage_run WHERE run_id=#{value} FOR UPDATE
+  </select>
+  <select id="lockProcessor" resultMap="stageExecution.ProcessorRunRow" useCache="false" flushCache="true">
+    SELECT * FROM processor_run WHERE processor_run_id=#{value} FOR UPDATE
+  </select>
+  <select id="nextAttempt" resultType="java.lang.Integer" useCache="false" flushCache="true">
+    SELECT COALESCE(MAX(a.attempt_number),0)+1
+    FROM processor_attempt a LEFT JOIN gpu_lease l ON l.attempt_id=a.attempt_id
+    WHERE a.processor_run_id=#{value}
+    HAVING COUNT(*)=COUNT(CASE WHEN a.status='FAILED' AND a.execution_group_id IS NULL
+                               AND l.state='RELEASED' THEN 1 END)
+  </select>
+  <select id="inputs" resultType="com.imageaiplatform.stage.domain.GpuLeaseRows$Input" useCache="false" flushCache="true">
+    SELECT i.processor_input_id, i.required, e.source_processor_node_id, src.status,
+           COALESCE(o.artifact_id, ext.artifact_id) AS artifact_id, f.artifact_id AS available_id
+    FROM processor_run p
+    JOIN stage_run r ON r.run_id=p.run_id
+    JOIN processor_input i ON i.processor_version_id=p.processor_version_id
+    LEFT JOIN stage_input_binding b ON b.target_processor_node_id=p.processor_node_id
+        AND b.target_processor_input_id=i.processor_input_id
+    LEFT JOIN stage_run_input ext ON ext.run_id=r.run_id AND ext.stage_input_id=b.stage_input_id
+    LEFT JOIN stage_processor_edge e ON e.target_processor_node_id=p.processor_node_id
+        AND e.target_processor_input_id=i.processor_input_id AND e.stage_version_id=r.stage_version_id
+    LEFT JOIN processor_run src ON src.run_id=r.run_id AND src.processor_node_id=e.source_processor_node_id
+    LEFT JOIN processor_attempt a ON a.processor_run_id=src.processor_run_id AND a.status='SUCCEEDED'
+    LEFT JOIN processor_attempt_output o ON o.attempt_id=a.attempt_id AND o.processor_output_id=e.source_processor_output_id
+    LEFT JOIN artifact f ON f.artifact_id=COALESCE(o.artifact_id,ext.artifact_id)
+        AND f.workspace_id=r.workspace_id AND f.status='AVAILABLE'
+    WHERE p.processor_run_id=#{value}
+    ORDER BY i.processor_input_id
+  </select>
+  <sql id="waiting">
+    processor_run_id=#{processorRunId} AND status='WAITING'
+    AND (waiting_instance_id IS NULL OR waiting_instance_id=#{instanceId})
+  </sql>
+  <update id="startWaiting">
+    UPDATE processor_run SET waiting_deadline_at=#{deadline}, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="waiting"/> AND waiting_deadline_at IS NULL
+  </update>
+  <update id="claim">
+    UPDATE processor_run SET status='RUNNING', waiting_instance_id=NULL, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="waiting"/> AND waiting_deadline_at &gt; #{now}
+  </update>
+  <update id="expireWaiting">
+    UPDATE processor_run SET status='FAILED', waiting_instance_id=NULL, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="waiting"/> AND waiting_deadline_at &lt;= #{now}
+  </update>
+  <select id="lockAttempt" resultMap="stageExecution.AttemptRow" useCache="false" flushCache="true">
+    SELECT * FROM processor_attempt WHERE attempt_id=#{value} FOR UPDATE
+  </select>
+  <sql id="owned">
+    lease_id=#{lease.leaseId} AND gpu_uuid=#{lease.gpuUuid} AND owner_instance_id=#{lease.ownerInstanceId}
+    AND attempt_id=#{lease.attemptId} AND row_version=#{lease.rowVersion} AND released_at IS NULL
+  </sql>
+  <sql id="unstarted">
+    attempt_id=#{lease.attemptId} AND processor_run_id=#{processorRunId}
+    AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING' AND execution_group_id IS NULL
+  </sql>
+  <update id="startPreparing">
+    UPDATE gpu_lease SET state='STARTING', starting_at=#{now}, preparation_deadline_at=#{deadline},
+        row_version=row_version+1, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="owned"/> AND state='RESERVED' AND reservation_deadline_at &gt; #{now}
+  </update>
+  <update id="markPrepared">
+    UPDATE processor_attempt SET prepared_at=#{now}, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="unstarted"/> AND prepared_at IS NULL
+      AND EXISTS (SELECT 1 FROM gpu_lease WHERE <include refid="owned"/>
+                  AND state='STARTING' AND preparation_deadline_at &gt; #{now})
+  </update>
+  <update id="startRunning">
+    UPDATE gpu_lease SET state='RUNNING', row_version=row_version+1, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="owned"/> AND state='STARTING' AND preparation_deadline_at &gt; #{now}
+  </update>
+  <update id="assignGroup">
+    UPDATE processor_attempt SET execution_group_id=#{groupId}, execution_deadline_at=#{deadline},
+        updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="unstarted"/> AND prepared_at IS NOT NULL AND termination_requested_at IS NULL
+  </update>
+  <update id="releaseUnstarted">
+    UPDATE gpu_lease SET state='RELEASED', row_version=row_version+1, released_at=#{now}, reason=#{reason},
+        updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="owned"/> AND state=#{lease.state} AND state IN ('RESERVED','STARTING')
+    <if test="reason == 'RESERVATION_EXPIRED'">AND reservation_deadline_at &lt;= #{now}</if>
+    <if test="reason == 'PREPARATION_TIMEOUT'">AND preparation_deadline_at &lt;= #{now}</if>
+  </update>
+  <update id="failUnstarted">
+    UPDATE processor_attempt SET status=#{attemptStatus}, error=#{error}, finished_at=#{now},
+        updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="unstarted"/>
+  </update>
+  <update id="endProcessor">
+    UPDATE processor_run SET status=#{processorStatus}, updated_at=#{now}, updated_by=#{actor}
+    WHERE processor_run_id=#{processorRunId} AND status='RUNNING'
+    <if test="processorStatus == 'WAITING'">AND waiting_deadline_at &gt; #{now}</if>
+  </update>
+  <update id="releaseRunning">
+    UPDATE gpu_lease SET state='RELEASED', row_version=row_version+1, released_at=#{now},
+        reason=#{reason}, updated_at=#{now}, updated_by=#{actor}
+    WHERE <include refid="owned"/> AND state='RUNNING'
+  </update>
+  <update id="finalizeAttempt">
+    UPDATE processor_attempt SET status='FINALIZING', exit_code=0, execution_finished_at=#{deadline},
+        updated_at=#{now}, updated_by=#{actor}
+    WHERE attempt_id=#{lease.attemptId} AND processor_run_id=#{processorRunId}
+      AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING'
+      AND execution_group_id IS NOT NULL
+  </update>
+  <update id="finalizeProcessor">
+    UPDATE processor_run SET status='FINALIZING', updated_at=#{now}, updated_by=#{actor}
+    WHERE processor_run_id=#{processorRunId} AND status='RUNNING'
+  </update>
+  <update id="failRunning">
+    UPDATE processor_attempt SET status=#{attemptStatus}, error=#{error}, finished_at=#{now},
+        execution_finished_at=#{deadline}, updated_at=#{now}, updated_by=#{actor}
+    WHERE attempt_id=#{lease.attemptId} AND processor_run_id=#{processorRunId}
+      AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING'
+  </update>
+  <update id="requestTermination">
+    UPDATE processor_attempt SET termination_requested_at=#{now}, updated_at=#{now}, updated_by=#{actor}
+    WHERE attempt_id=#{lease.attemptId} AND processor_run_id=#{processorRunId}
+      AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING'
+      AND termination_requested_at IS NULL AND execution_deadline_at &lt;= #{now}
+  </update>
+  <update id="recordProcess">
+    UPDATE processor_attempt SET process_id=#{pid},process_started_at=#{started},updated_at=#{now},updated_by='0'
+    WHERE attempt_id=#{attemptId} AND execution_group_id=#{groupId} AND status='RUNNING' AND process_id IS NULL
+  </update>
+  <resultMap id="JavaInstance" type="com.imageaiplatform.stage.domain.GpuLeaseRows$JavaInstance">
+    <constructor>
+      <idArg column="instance_id" javaType="java.lang.String"/>
+      <arg column="host_id" javaType="java.lang.String"/>
+      <arg column="boot_id" javaType="java.lang.String"/>
+      <arg column="pid_namespace" javaType="java.lang.String"/>
+      <arg column="pid" javaType="java.lang.Long"/>
+      <arg column="process_started_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="created_by" javaType="java.lang.String"/>
+      <arg column="updated_by" javaType="java.lang.String"/>
+    </constructor>
+  </resultMap>
+  <insert id="insertInstance">
+    INSERT INTO java_instance (instance_id, host_id, boot_id, pid_namespace, pid, process_started_at, created_at, updated_at, created_by, updated_by)
+    VALUES (#{instanceId}, #{hostId}, #{bootId}, #{pidNamespace}, #{pid}, #{processStartedAt}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
+  </insert>
+  <select id="instance" resultMap="JavaInstance" useCache="false" flushCache="true">
+    SELECT * FROM java_instance WHERE instance_id=#{value}
+  </select>
+  <select id="lockInstance" resultMap="JavaInstance" useCache="false" flushCache="true">
+    SELECT * FROM java_instance WHERE instance_id=#{value} FOR UPDATE
+  </select>
+
+  <resultMap id="Device" type="com.imageaiplatform.stage.domain.GpuLeaseRows$Device">
+    <constructor>
+      <idArg column="gpu_uuid" javaType="java.lang.String"/>
+      <arg column="gpu_name" javaType="java.lang.String"/>
+      <arg column="total_mib" javaType="java.lang.Long"/>
+      <arg column="status" javaType="java.lang.String"/>
+      <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="created_by" javaType="java.lang.String"/>
+      <arg column="updated_by" javaType="java.lang.String"/>
+    </constructor>
+  </resultMap>
+  <insert id="insertDevice">
+    INSERT INTO gpu_device (gpu_uuid, gpu_name, total_mib, status, created_at, updated_at, created_by, updated_by)
+    VALUES (#{gpuUuid}, #{gpuName}, #{totalMib}, #{status}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
+  </insert>
+  <select id="device" resultMap="Device" useCache="false" flushCache="true">
+    SELECT * FROM gpu_device WHERE gpu_uuid=#{value}
+  </select>
+  <select id="lockDevice" resultMap="Device" useCache="false" flushCache="true">
+    SELECT * FROM gpu_device WHERE gpu_uuid=#{value} FOR UPDATE NOWAIT
+  </select>
+  <select id="lockLeasedDevice" resultMap="Device" useCache="false" flushCache="true">
+    SELECT * FROM gpu_device WHERE gpu_uuid=#{value} FOR UPDATE
+  </select>
+
+  <resultMap id="Lease" type="com.imageaiplatform.stage.domain.GpuLeaseRows$Lease">
+    <constructor>
+      <idArg column="lease_id" javaType="java.lang.String"/>
+      <arg column="host_id" javaType="java.lang.String"/>
+      <arg column="gpu_uuid" javaType="java.lang.String"/>
+      <arg column="attempt_id" javaType="java.lang.String"/>
+      <arg column="owner_instance_id" javaType="java.lang.String"/>
+      <arg column="reserved_mib" javaType="java.lang.Long"/>
+      <arg column="state" javaType="java.lang.String"/>
+      <arg column="row_version" javaType="java.lang.Long"/>
+      <arg column="starting_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="reservation_deadline_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="preparation_deadline_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="released_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="reason" javaType="java.lang.String"/>
+      <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="created_by" javaType="java.lang.String"/>
+      <arg column="updated_by" javaType="java.lang.String"/>
+    </constructor>
+  </resultMap>
+  <insert id="insertLease">
+    INSERT INTO gpu_lease (lease_id, host_id, gpu_uuid, attempt_id, owner_instance_id, reserved_mib, state, row_version, starting_at, reservation_deadline_at, preparation_deadline_at, released_at, reason, created_at, updated_at, created_by, updated_by)
+    VALUES (#{leaseId}, #{hostId}, #{gpuUuid}, #{attemptId}, #{ownerInstanceId}, #{reservedMib}, #{state}, #{rowVersion}, #{startingAt}, #{reservationDeadlineAt}, #{preparationDeadlineAt}, #{releasedAt}, #{reason}, #{createdAt}, #{updatedAt}, #{createdBy}, #{updatedBy})
+  </insert>
+  <select id="lockLease" resultMap="Lease" useCache="false" flushCache="true">
+    SELECT * FROM gpu_lease WHERE lease_id=#{value} FOR UPDATE
+  </select>
+  <select id="leaseForAttempt" resultMap="Lease" useCache="false" flushCache="true">
+    SELECT * FROM gpu_lease WHERE attempt_id=#{value}
+  </select>
+  <select id="unreleasedLeases" resultMap="Lease" useCache="false" flushCache="true">
+    SELECT * FROM gpu_lease WHERE gpu_uuid=#{value} AND released_at IS NULL ORDER BY lease_id
+  </select>
+  <select id="unreleasedCount" resultType="java.lang.Integer" useCache="false" flushCache="true">
+    SELECT COUNT(*) FROM gpu_lease WHERE owner_instance_id=#{value} AND released_at IS NULL
+  </select>
+</mapper>

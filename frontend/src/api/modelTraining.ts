@@ -2,14 +2,14 @@ import { authFetch } from '../authSession'
 import type { LabelSnapshot } from './datasetLabels'
 export type TrainingRequest = { workspaceId: string; name: string; datasetId: string; datasetVersionId: string; labelVersionId: string; stageVersionId: string }
 export type TrainingRun = TrainingRequest & {
-  runId: string; labelArtifactId: string; stageRunId: string | null; status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  runId: string; labelArtifactId: string; stageRunId: string | null; status: 'QUEUED' | 'PREPARING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
   error: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string
 }
 export type TrainingItem = { run: TrainingRun; datasetName: string; datasetVersionNumber: number; labelName: string; labelVersionNumber: number; stageName: string; stageVersionNumber: number }
 export type TrainingStage = { stageId: string; stageVersionId: string; name: string; versionNumber: number }
 export type TrainingFile = { portName: string; artifactId: string; fileId: string; name: string; sizeBytes: number }
 export type TrainingDetail = { item: TrainingItem; execution: null | { attempts: { attemptId: string; attemptNumber: number; status: string; stdoutText: string; stderrText: string; error: string | null }[] }; files: TrainingFile[] }
-export const isActiveTraining = (status: string) => status === 'QUEUED' || status === 'RUNNING'
+export const isActiveTraining = (status: string) => status === 'QUEUED' || status === 'PREPARING' || status === 'RUNNING'
 export function labelsComplete(snapshot: LabelSnapshot | null, imageCount: number): boolean {
   return !!snapshot && imageCount > 0 && snapshot.images.length === imageCount && snapshot.images.every(image => image.labels.length > 0)
 }

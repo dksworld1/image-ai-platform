@@ -35,6 +35,45 @@ ML-S01~04는 사용자 승인으로 구현했다. 상세는 [이미지 분류 �
 - ML-O02 · 대기/실행 취소 — 대기는 실행되지 않게 하고 실행 중인 작업은 자식 프로세스 종료와 미완성 출력 미게시까지 처리한다. 타임아웃과 사용자 취소는 상태를 구분한다.
 - ML-O03 · 시도별 로그 파일 보관 — 현재 제한 크기까지만 DB에 남는 로그를 파일로 직접 수집하고 일부 조회·다운로드·보관 용량 정책을 적용해 장시간 학습의 원인 분석을 지원한다.
 - ML-O04 · 서버 중단 시 미완료 작업 정리와 수동 재실행 — JVM 메모리 큐가 사라진 뒤 QUEUED/RUNNING이 계속 남는 문제를 해결한다. 한 서버 기준으로 실패/중단 확정 및 원본 입력을 유지한 새 실행부터 검토하며 자동 재개·분산 조정자는 전제하지 않는다.
+- ML-O06 · 실행 시작 경합 — [ADR-087](decisions/ADR-087-lease-start-lock.md)로 설계 확정·미구현.
+- ML-O07 · 원격 종료 확인 — [ADR-089](decisions/ADR-089-local-execution-recovery.md)에 따라 검토 종료. 동일 호스트에서 복구합니다.
+- ML-O08 · 로그 저장소 장애 — 종료 사유를 로그 디스크 외부에도 전달할 수 있게 해 디스크 포화 시 결과 오판을 줄인다.
+- ML-O09 · 스테이지 복구 — 재기동 후 기존 실행과 확정 출력을 대조해 병렬 제한 초과와 후속 노드 중복 실행을 방지한다.
+- ML-O10 · 결과 재확정 — [ADR-100](decisions/ADR-100-output-reconciliation.md)으로 결과 단일 커밋 및 누락 대조 설계 확정·미구현.
+- ML-O11 · 감독기 종료 범위 — [ADR-091](decisions/ADR-091-java-execution-timeout.md)에 따라 Java가 전체 그룹 종료를 담당하므로 시간 초과용 하위 그룹 제안은 종료합니다.
+- ML-O12 · 복구 실행 권한 — [ADR-093](decisions/ADR-093-attempt-authorization.md)로 설계 채택·미구현.
+- ML-O13 · GPU 가용량 — 외부 사용량과 아직 할당되지 않은 예약량이 겹치는 사례를 검증하고 식별 가능한 미사용 예약분을 반영해 메모리 부족 위험을 낮춘다.
+- ML-O14 · 공통 실행 시각 — GPU 임대가 없는 CPU 작업도 시도별 시작·종료 기록으로 기한을 복원하도록 해 JVM 재기동 후 감시 누락을 방지한다.
+- ML-O15 · 후속 스테이지 실행자 보존 — 스케줄러가 후속 실행을 생성할 때 최초 요청자와 시스템 감사 작업자를 구분하고 연속 두 번 복구해도 최초 사용자의 권한을 검사하는지 검증한다. 새 실행의 생성자가 시스템 키인 경우 원 요청자를 잃을 수 있다.
+- ML-O16 · 예약 만료 경합 — [ADR-099](decisions/ADR-099-gpu-transition-locks.md)로 전이 쿼리의 기한 검사 확정·미구현.
+- ML-O17 · 미시작 판정 기준 — [ADR-096](decisions/ADR-096-running-before-launch.md)과 [ADR-097](decisions/ADR-097-starting-recovery.md)로 설계 확정·미구현.
+- ML-O18 · 재등록 대기 행 복구 — 기동 검사 뒤 담당 JVM이 종료되면 다른 JVM이 WAITING 행을 선점하지 못한다. 기동 검사는 1회로 유지하고 담당 지정이 남아도 기한 만료 처리가 가능한지 검증한다.
+- ML-O19 · 복구 중 heartbeat 경합 — [ADR-105](decisions/ADR-105-gpu-finalizing.md)로 heartbeat 제거 확정·미구현.
+- ML-O20 · GPU 실행 기한과 종료 요청 — RUNNING 전환 시 그룹 ID와 실행 기한을 함께 저장하고 OS 호출 전에 기한과 종료 요청을 재검사한다. PID 저장 전 장애와 지연 실행에 대비한다.
+- ML-O22 · 준비 중단과 만료 — STARTING에서 복사가 멈추거나 기동 시 이전 JVM을 식별할 수 없어도 예약이 무기한 남지 않도록 준비 기한과 만료 처리 기준을 정한다. 늦게 돌아온 준비 작업은 RUNNING 전환을 차단한다.
+- ML-O23 · RUNNING 커밋 응답 유실 — 최초 JVM이 살아 있어도 커밋 결과를 확인하지 못해 실행을 포기할 수 있다. OS 호출 전 포기 사실을 조건부로 기록하고 복구 시 지연 실행 차단 근거로 사용한다.
+- ML-O24 · 준비 중 상위 작업 종료 — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. 병렬 분기 실패로 파이프라인이 종료된 뒤 준비를 마친 다른 분기가 시작하지 않도록 RUNNING 승인과 상위 종료의 잠금 순서와 재확인 조건을 정한다.
+- ML-O21 · GPU 복구 잠금 순서 — 예약 만료와 기동 복구가 같은 행들을 다른 순서로 잠그지 않도록 시도 행까지 포함한 순서를 명시한다. 장치 행을 잠근 채 시작 중인 임대를 기다려 같은 GPU의 다른 작업이 지연되는 경우도 검증한다.
+- ML-O25 · 접수 직후 복구 — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. DB에 접수된 학습·추론이 JVM 큐에서 사라져도 기존 요청을 선점하고 stage_run 생성과 상위 연결을 함께 커밋한다. 동시 복구 시 같은 요청의 중복 실행을 막는다.
+- ML-O26 · 실행 결과 확정 보류 — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. 저장소나 DB 일시 장애를 최종 실패와 구분한다. 정상 종료한 시도의 결과를 재확인하기 전에 조정자가 대기 노드를 SKIPPED로 바꾸지 않도록 한다.
+- ML-O27 · 실행 승인 파일과 그룹 ID — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. 그룹 UUID는 준비 완료 시 발급하므로 launch.ready는 시도별 디렉터리에서 attempt_id 기준으로 한 번만 만든다. RUNNING 커밋 후 지연 시작 차단 절차와 충돌하지 않게 한다.
+- ML-O28 · 시작 명령 대기 제한 — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. 임대 행을 잠근 systemd-run 호출이 멈춰 스케줄러의 기한 집행을 막지 않도록 잔여 실행 기한 내에서 호출 대기를 제한한다. 응답 유실 시 재호출 없이 그룹 상태를 대조한다.
+- ML-O29 · 종료 증거와 타임아웃 경합 — [ADR-105](decisions/ADR-105-gpu-finalizing.md) 채택·미구현. exit.json에 시도·그룹 ID와 로그 완료 시각, 종료 사유를 넣어 원자적으로 게시한다. 종료 요청 DB 기록과 기한 내 완료 증거가 경합할 때 우선순위를 명시한다.
+- ML-O30 · 반납 후 종료 기록 대기 — [ADR-106](decisions/ADR-106-processor-gpu-pools.md) 채택·미구현. 그룹과 GPU 종료가 확인됐지만 exit.json을 읽지 못해 먼저 반납한 시도는 별도 조회한다. RELEASED와 미확정 시도의 조합을 실행 시간 초과·그룹 종료 대상에서 제외해 늦게 확인한 정상 결과를 보존한다.
+- ML-O31 · 실행 슬롯과 결과 등록 분리 — [ADR-106](decisions/ADR-106-processor-gpu-pools.md) 채택·미구현. JVM 병렬도 1에서도 GPU 반납 직후 다음 작업이 시작되도록 FINALIZING의 파일 작업을 실행 슬롯 밖에서 처리한다. 장시간 복사가 기한 감시도 막지 않도록 검증한다.
+- ML-O32 · 복구 대상 호스트 판정 — [ADR-106](decisions/ADR-106-processor-gpu-pools.md) 채택·미구현. FINALIZING 대상을 현재 GPU 목록만으로 찾지 않는다. 로컬 작업 경로가 다른 서버와 겹쳐도 잘못된 누락 판정을 내리지 않도록 원래 작업 루트와 시도 식별 정보를 확인한다.
+- ML-O33 · 병렬 실패 정리 재개 — [ADR-106](decisions/ADR-106-processor-gpu-pools.md) 채택·미구현. 상위 실패 확정 직후 JVM 중단에 대비해 종료된 상위 실행 아래 남은 미시작 작업을 재조회한다. 만료·기동 복구도 종료된 상위 작업을 WAITING으로 되돌리지 않는다.
+- ML-O34 · 접수 입력 복사 경합 — [ADR-106](decisions/ADR-106-processor-gpu-pools.md) 채택·미구현. 동일 QUEUED 요청을 정상 실행기와 복구자가 동시에 준비해도 고정 입력 참조가 중복 생성되지 않도록 접수 ID·입력 포트별 재사용 기준을 정한다.
+- ML-O35 · GPU 풀 포화와 선예약 — [ADR-107](decisions/ADR-107-gpu-admission-release.md) 채택·미구현.
+- ML-O36 · 입력 참조와 V35 호환 — [ADR-109](decisions/ADR-109-stage-artifact-inputs.md)로 AVAILABLE 입력 ID만 연결하도록 확정·미구현. WRITING 선연결 제안은 폐기합니다.
+- ML-O37 · 복구 대기 상태의 원래 단계 — [ADR-107](decisions/ADR-107-gpu-admission-release.md) 채택·미구현.
+- ML-O38 · 독립 스테이지 HTTP 응답 — [ADR-108](decisions/ADR-108-async-stage-api.md) 채택·미구현.
+- ML-O39 · GPU 반환 증거 — [ADR-107](decisions/ADR-107-gpu-admission-release.md) 채택·미구현.
+- ML-O40 · 스테이지 생성 전 입력 복구 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
+- ML-O41 · 입력 준비 선점 유효기간 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
+- ML-O42 · 비동기 접수와 결과 조회 권한 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
+- ML-O43 · 보호 출력 크기 한도 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
+- ML-O44 · 임대 전 파일 접근 검사 — [ADR-111](decisions/ADR-111-processor-access.md)에서 폐기. 실제 입력 복사 중 오류 시 실패 처리합니다.
 - ML-O05 · GPU 작업의 전체 동시 실행 제한 — 학습·추론별 동시 수와 스테이지 내부 병렬도만으로는 GPU 메모리를 보장할 수 없다. GPU 작업을 실제 도입할 때 GPU별 실행 슬롯부터 적용하고 복잡한 메모리 예약·별도 실행 서버는 필요가 확인된 뒤 검토한다.
 
 - 아티팩트 미공개·고아 파일 정리 — 파일 기록과 DB는 단일 트랜잭션이 아니므로 프로세스 중단이나 보상 삭제 실패 시 파일이 남을 수 있음. 삭제·보관·보호 정책 확정 후 별도 구현 검토.

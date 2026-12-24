@@ -532,28 +532,28 @@ Detail은 pipeline, version, versions, canManage, definition입니다. version�
 
 | 메서드·경로 | 요청 | 결과·권한 |
 |---|---|---|
-| POST /api/stages/{stageId}/versions/{versionId}/runs | 아래 inputs 바인딩 | 동기 실행 완료 후 201 Detail, stage:execution:run |
+| POST /api/stages/{stageId}/versions/{versionId}/runs | 아래 inputs 바인딩 | 접수 후 202 Detail과 Location, stage:execution:run 및 stage:execution:read |
 | GET /api/stages/{stageId}/runs | 없음 | RunRow 배열, stage:execution:read |
 | GET /api/stages/runs/{runId} | 없음 | Detail과 제한된 로그, stage:execution:read |
 
 ```json
 {
   "inputs": {
-    "images": {"datasetId": "dataset-id", "versionId": "fixed-version-id"},
+    "images": {"artifactId": "available-image-artifact-id"},
     "model": {"artifactId": "available-artifact-id"}
   }
 }
 ```
 
-이름은 공개 스테이지의 외부 입력 이름입니다. 각 값은 artifactId 또는 datasetId/versionId 하나만 지정합니다. 필수 외부 입력을 생략하거나 알 수 없는 이름을 주면 400입니다. 스테이지는 PUBLISHED여야 하며 작성본은 409입니다. 서버에 등록된 PYTHON_SCRIPT·계약 2·배포물·런타임만 허용하고 임의 스크립트 경로와 실행 명령은 받지 않습니다.
+이름은 공개 스테이지의 외부 입력 이름입니다. 각 값은 AVAILABLE artifactId만 지정합니다. 데이터셋과 라벨 버전은 학습·추론 업무 API에서 아티팩트로 준비합니다. 필수 외부 입력을 생략하거나 알 수 없는 이름을 주면 400입니다. 스테이지는 PUBLISHED여야 하며 작성본은 409입니다. 서버에 등록된 PYTHON_SCRIPT·계약 2·배포물·런타임만 허용하고 임의 스크립트 경로와 실행 명령은 받지 않습니다.
 
-실행은 stage:definition:read와 pipeline:artifact:read/create/update도 필요합니다. 데이터셋 입력은 dataset:version:read를 추가로 검사합니다. 같은 공간의 활성 멤버십과 AVAILABLE 아티팩트를 요구합니다. 실행 권한이 있으면 공간 내 다른 생성자의 공개 스테이지도 실행할 수 있습니다. 조회는 stage:execution:read와 공간 멤버십으로 제한합니다.
+실행은 stage:definition:read와 pipeline:artifact:read/create/update도 필요합니다. 데이터셋 입력은 dataset:version:read를 추가로 검사합니다. 같은 공간의 활성 멤버십과 AVAILABLE 아티팩트를 요구합니다. 실행 권한이 있으면 공간 내 다른 생성자의 공개 스테이지도 실행할 수 있습니다. 각 프로세서의 실행과 결과 게시 전에 최초 요청자의 현재 DB 권한을 재확인합니다. 권한 회수로 중단되면 `PERMISSION_DENIED`를 기록합니다. 조회 권한이나 멤버십을 잃으면 상세 응답을 반환하지 않습니다.
 
 Detail은 run, inputs, processors, attempts, attemptInputs, attemptOutputs, outputs입니다. 정의·노드·포트·실제 아티팩트 ID와 합성 parametersJson, 종료 코드·오류·stdoutText/stderrText를 포함합니다. 출력을 복제해 응답에 넣지 않고 확정 아티팩트 ID로 반환합니다. 아티팩트 접근은 기존 내부 ArtifactService 경계를 유지합니다.
 
-접수 전 인증·권한·공간 실패는 401/403, 대상 없음은 404, 입력·배포물 계약 오류는 400입니다. 접수 후 파이썬 실패·시간 초과·출력 수집 실패는 실행 기록을 남기고 201의 run.status=FAILED로 반환합니다. HTTP 성공 코드만으로 계산 성공을 판정하지 말고 run.status를 확인합니다. 시간 초과 시 attempts[].status=TIMED_OUT입니다. 전체 성공 시에만 stage_run_output을 노출하며 이전 성공 프로세서의 중간 출력은 별도 attemptOutputs에 남습니다.
+접수 전 인증·권한·공간 실패는 401/403, 대상 없음은 404, 입력·배포물 계약 오류는 400입니다. 접수 후 GET으로 run.status를 조회합니다. 시간 초과 시 attempts[].status=TIMED_OUT입니다. 전체 성공 시에만 stage_run_output을 노출하며 이전 성공 프로세서의 중간 출력은 별도 attemptOutputs에 남습니다.
 
-동기 API이므로 종료까지 HTTP 연결을 유지합니다. 통신이 끊겨 결과가 불명확하면 실행 목록을 확인하며 자동 재전송하지 않습니다. 최초 구현에는 자동 재시도·취소 API·백그라운드 작업 접수·실행 UI가 없습니다. 프로세스 강제 종료 후 RUNNING 복구는 보장하지 않습니다. [파이썬 파일 계약·운영 한계](../plans/backend/python-plugin-stage-design.md#실행-엔진-구현--2026-12-01)를 따릅니다.
+접수 후 HTTP 연결을 유지하지 않습니다. 통신이 끊겨 접수 결과가 불명확하면 실행 목록을 확인합니다. GPU 실행 복구와 제한은 [ADR-112](../decisions/ADR-112-stage-execution-ownership.md)를 따릅니다. CPU 전용 장애 복구와 취소 API는 제공하지 않습니다.
 
 ### 스테이지 병렬 실행 변경 — 2026-12-02
 
@@ -562,6 +562,8 @@ Detail은 run, inputs, processors, attempts, attemptInputs, attemptOutputs, outp
 실패가 확인되면 새 노드 제출을 멈추고 이미 제출한 형제 작업의 완료·시간 초과를 기다린 후 FAILED를 반환합니다. 프로세서의 WAITING에는 실행기 큐 대기도 포함됩니다. 최종 출력은 전체 성공 때만 공개합니다. 실제 계약·검증은 [조정자 구현](../plans/backend/python-plugin-stage-design.md#서버-내-병렬-조정자--2026-12-02)을 따릅니다.
 
 ## 프로세서 매니페스트 등록 — 2026-12-04
+
+배포물의 `manifest.yaml` 최상위에 선택 항목 `gpuRequired: true`를 선언하면 해당 버전에 GPU 사용이 필수로 기록됩니다. 생략하면 `false`입니다. 문자열이나 null은 등록 시 HTTP 400으로 거절합니다. GPU 작업은 장치가 확보될 때까지 저장된 대기 기한 내에서 예약을 시도합니다.
 
 ```http
 POST /api/processors/register

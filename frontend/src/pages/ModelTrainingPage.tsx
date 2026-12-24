@@ -6,7 +6,7 @@ import { fetchLabelVersions, fetchLabelSnapshot, type LabelVersion, type LabelSn
 import { trainingRequest, isActiveTraining, labelsComplete, type TrainingItem, type TrainingStage } from '../api/modelTraining'
 import DatasetFileGridScroll from './DatasetFileGridScroll'
 
-export const statusName = (status: string) => ({ QUEUED: '대기', RUNNING: '실행 중', SUCCEEDED: '성공', FAILED: '실패' })[status] ?? status
+export const statusName = (status: string) => ({ QUEUED: '대기', PREPARING: '입력 준비 중', RUNNING: '실행 중', SUCCEEDED: '성공', FAILED: '실패' })[status] ?? status
 const formatTime = (value: string) => new Date(value).toLocaleString('ko-KR')
 function duration(item: TrainingItem) {
   if (!item.run.startedAt) return '-'

@@ -4,6 +4,38 @@
 
 ## 문서 분류
 
+- [GPU 스테이지 실행 소유권과 업무 연결](decisions/ADR-112-stage-execution-ownership.md)
+
+- [GPU 임대 및 실행 복구 구현 계획과 인수인계](plans/gpu-execution-implementation-plan.md) · 다음 작업, 단계별 완료 기준, 검증 이력
+- [GPU 상태 전이 시 행 잠금과 기한 검사](decisions/ADR-099-gpu-transition-locks.md)
+- [프로세서별 권한 재검사와 입력 접근 실패 처리](decisions/ADR-111-processor-access.md)
+- [입력 준비 복구와 비동기 실행 권한 및 파일 접근 기준](decisions/ADR-110-input-preparation-and-access.md)
+- [스테이지 외부 입력을 완성된 아티팩트 ID로 통일](decisions/ADR-109-stage-artifact-inputs.md)
+- [독립 스테이지 실행 비동기 접수](decisions/ADR-108-async-stage-api.md)
+- [GPU 임대 전 실행 여력 확인과 반납 판정](decisions/ADR-107-gpu-admission-release.md)
+- [프로세서 풀과 GPU 작업 풀 분리 및 반납 후 복구](decisions/ADR-106-processor-gpu-pools.md)
+- [결과 확정 전 GPU 반납과 실행 복구 기준](decisions/ADR-105-gpu-finalizing.md)
+- [실행 그룹 선택과 시도별 OS·실행 방식 보존](decisions/ADR-104-execution-group-settings.md)
+- [Linux 독립 서비스와 Windows 로컬 실행 그룹](decisions/ADR-103-os-execution-groups.md)
+- [GPU 한 장의 총 메모리를 한 시도에 예약](decisions/ADR-102-exclusive-gpu-lease.md)
+- [출력 아티팩트의 보호 여부에 따른 저장 방식](decisions/ADR-101-output-artifact-storage.md)
+- [실행 결과와 후속 작업의 누락분 복구](decisions/ADR-100-output-reconciliation.md)
+- [GPU 작업 상태별 만료 시각 고정](decisions/ADR-098-gpu-state-deadlines.md)
+- [Java 기동 시 준비 중이던 GPU 작업의 대기 복귀](decisions/ADR-097-starting-recovery.md)
+- [GPU 실행 전 RUNNING 커밋과 기동 조사](decisions/ADR-096-running-before-launch.md)
+- [Java 인스턴스별 PID 등록과 미시작 작업 재등록](decisions/ADR-095-java-instance-recovery.md)
+- [GPU 보유 서버의 미시작 예약 복구](decisions/ADR-094-reserved-recovery.md)
+- [실행 시도 ID 기반 권한 재검사](decisions/ADR-093-attempt-authorization.md)
+- [요청 파일 기반 복구 이력](decisions/ADR-092-recovery-authorization.md) · ADR-093으로 대체
+- [Java 실행기와 스케줄러의 단일 실행 기한](decisions/ADR-091-java-execution-timeout.md)
+- [Supervisor 종료 기록 최종 미생성 시 실행 실패](decisions/ADR-090-missing-exit-record.md)
+- [동일 호스트에서 Python 실행 복구](decisions/ADR-089-local-execution-recovery.md)
+- [STARTING 임대의 실행 상태 복구](decisions/ADR-088-starting-reconciliation.md) · ADR-096으로 대체
+- [Supervisor 시작과 GPU 임대 회수의 직렬화](decisions/ADR-087-lease-start-lock.md)
+- [실행 기한 분리 이력](decisions/ADR-086-execution-deadlines.md) · ADR-091로 대체
+- [로그 저장 실패와 실행 기한의 이중 감시](decisions/ADR-085-plugin-log-failure-timeout.md)
+- [Supervisor의 표준 스트림 수집과 로그 파일 분할](decisions/ADR-084-supervisor-log-rotation.md)
+- [Python 플러그인 로그 레벨과 파일 경로 관리](decisions/ADR-083-python-plugin-logging.md)
 - [GPU 자동 등록과 임대 승인 및 Python 실행 시작 제어](decisions/ADR-082-gpu-admission-and-start.md)
 - [JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리](decisions/ADR-081-python-execution-lifetime.md)
 - [GPU 임대 추적 키에 실행 호스트 포함](decisions/ADR-080-gpu-lease-host-trace.md)
@@ -83,7 +115,7 @@
 - [파이프라인 정의 저장](decisions/ADR-058-pipeline-definition-persistence.md): 공개 스테이지 배치·연결·버전 고정
 - [파이프라인 테이블](db-schema/tables/pipeline/README.md): V34 정의 저장 7개 테이블
 - [스테이지 편집·저장 결정](decisions/ADR-057-stage-flow-persistence.md): React Flow, V33 관계형 정의와 버전 고정
-- [프로세서·스테이지 테이블](db-schema/tables/stage/README.md): 구현된 11개 테이블의 컬럼·키·제약
+- [프로세서·스테이지 테이블](db-schema/tables/stage/README.md): V33 정의, V35 실행 이력, V48 GPU 임대와 V49 실행 이력 확장
 - [플로우 편집 정의의 관계형 저장](plans/backend/pipeline-flow-persistence-design.md): 프로세서 → 스테이지 → 파이프라인 계층. 스테이지·파이프라인 편집·저장 구현, 실행 후속
 - [권한 시스템 설계 제안](plans/authorization-design-proposal.md): RBAC, ALLOW/DENY 역할 확장 설계(미구현), API 권한 식별자, 토큰·DB 조회 정책 및 강한 통제 논의
 - [개발 진척도 현황판](plans/README.md#개발-진척도-현황판): 전체 집계, 기능별 상태·완료 근거·남은 작업

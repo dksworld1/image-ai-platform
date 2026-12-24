@@ -123,17 +123,21 @@ class UserIdentityTest {
         jdbc.update("INSERT INTO auth_role (role_code, display_name) VALUES ('reader', 'Reader')");
         jdbc.update("INSERT INTO auth_user_role (user_key, role_code) VALUES ('internal-a', 'reader')");
         jdbc.update("INSERT INTO auth_role_permission (role_code, permission_code) VALUES ('reader', 'dataset:item:read')");
+        jdbc.update("INSERT INTO auth_role_permission (role_code, permission_code) VALUES ('reader', 'dataset:item:create')");
+        jdbc.update("INSERT INTO workspace (workspace_id, name, owner_user_key) VALUES ('identity-space', '공간', 'internal-a')");
+        jdbc.update("INSERT INTO workspace_member (workspace_id, user_key, role_code, status, joined_at) "
+                + "VALUES ('identity-space', 'internal-a', 'ADMIN', 'ACTIVE', CURRENT_TIMESTAMP)");
         String bearer = "Bearer " + auth.login("alice-login", "password").token().value();
-        mvc.perform(post("/api/datasets").header("Authorization", bearer).contentType("application/json").content("{\"name\":\"before\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.createdBy").value("internal-a"));
+        mvc.perform(post("/api/datasets").header("Authorization", bearer).contentType("application/json").content("{\"name\":\"before\",\"workspaceIds\":[\"identity-space\"]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$[0].createdBy").value("internal-a"));
         jdbc.update("UPDATE auth_user SET user_id='renamed-login', username='김철수', updated_at=CURRENT_TIMESTAMP, updated_by='internal-a' WHERE user_key='internal-a'");
         authorization.requirePermission("internal-a", "dataset:item:read");
         assertThat(users.findByUserId("alice-login")).isNull();
         assertThat(users.findByUserId("renamed-login").userKey()).isEqualTo("internal-a");
         assertThat(users.findByUserKey("internal-a").username()).isEqualTo("김철수");
         assertThat(tokens.parseSubject(auth.login("renamed-login", "password").token().value())).isEqualTo("internal-a");
-        mvc.perform(post("/api/datasets").header("Authorization", bearer).contentType("application/json").content("{\"name\":\"after\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.createdBy").value("internal-a"));
+        mvc.perform(post("/api/datasets").header("Authorization", bearer).contentType("application/json").content("{\"name\":\"after\",\"workspaceIds\":[\"identity-space\"]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$[0].createdBy").value("internal-a"));
         assertThat(jdbc.queryForList("SELECT DISTINCT created_by FROM dataset", String.class)).containsExactly("internal-a");
         assertThat(jdbc.queryForList("SELECT DISTINCT updated_by FROM dataset", String.class)).containsExactly("internal-a");
     }

@@ -1,6 +1,6 @@
 # ADR-082: GPU 자동 등록과 임대 승인 및 Python 실행 시작 제어
 
-- 상태: 채택·미구현
+- 상태: 채택·미구현, 실행 시작 순서는 대체됨 · [ADR-096](ADR-096-running-before-launch.md)
 - 날짜: 2026-12-23
 - 관련 기록: [ADR-079](ADR-079-gpu-lease-lock.md), [ADR-080](ADR-080-gpu-lease-host-trace.md), [ADR-081](ADR-081-python-execution-lifetime.md)
 

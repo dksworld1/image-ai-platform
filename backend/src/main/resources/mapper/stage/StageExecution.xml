@@ -22,14 +22,36 @@
 <arg column="processor_version_id" javaType="java.lang.String"/>
 <arg column="status" javaType="java.lang.String"/>
 <arg column="parameters_json" javaType="java.lang.String"/>
+<arg column="waiting_instance_id" javaType="java.lang.String"/>
+<arg column="waiting_deadline_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_at" javaType="java.time.OffsetDateTime"/>
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
 </constructor></resultMap>
-<insert id="insertProcessorRunRow">INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,created_at,updated_at,created_by,updated_by) VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{status},#{parametersJson,jdbcType=CLOB},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insertProcessorRunRow">
+INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,
+    waiting_instance_id,waiting_deadline_at,created_at,updated_at,created_by,updated_by)
+VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{status},#{parametersJson,jdbcType=CLOB},
+    #{waitingInstanceId,jdbcType=VARCHAR},#{waitingDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+</insert>
+<resultMap id="GpuAttemptRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$GpuAttemptRow"><constructor>
+<arg column="host_id" javaType="java.lang.String"/>
+<arg column="owner_instance_id" javaType="java.lang.String"/>
+<arg column="prepared_at" javaType="java.time.OffsetDateTime"/>
+<arg column="execution_os" javaType="java.lang.String"/>
+<arg column="execution_group_type" javaType="java.lang.String"/>
+<arg column="execution_group_id" javaType="java.lang.String"/>
+<arg column="process_id" javaType="java.lang.Long"/>
+<arg column="process_started_at" javaType="java.time.OffsetDateTime"/>
+<arg column="execution_deadline_at" javaType="java.time.OffsetDateTime"/>
+<arg column="termination_requested_at" javaType="java.time.OffsetDateTime"/>
+<arg column="execution_finished_at" javaType="java.time.OffsetDateTime"/>
+<arg column="work_root_key" javaType="java.lang.String"/>
+<arg column="work_relative_path" javaType="java.lang.String"/>
+</constructor></resultMap>
 <resultMap id="AttemptRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$AttemptRow"><constructor>
-<arg column="attempt_id" javaType="java.lang.String"/>
+<idArg column="attempt_id" javaType="java.lang.String"/>
 <arg column="processor_run_id" javaType="java.lang.String"/>
 <arg column="attempt_number" javaType="java.lang.Integer"/>
 <arg column="status" javaType="java.lang.String"/>
@@ -39,12 +61,24 @@
 <arg column="error" javaType="java.lang.String"/>
 <arg column="started_at" javaType="java.time.OffsetDateTime"/>
 <arg column="finished_at" javaType="java.time.OffsetDateTime"/>
+<arg column="owner_instance_id" resultMap="GpuAttemptRow" javaType="com.imageaiplatform.stage.domain.StageExecutionRows$GpuAttemptRow"/>
 <arg column="created_at" javaType="java.time.OffsetDateTime"/>
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
 </constructor></resultMap>
-<insert id="insertAttemptRow">INSERT INTO processor_attempt(attempt_id,processor_run_id,attempt_number,status,exit_code,stdout_text,stderr_text,error,started_at,finished_at,created_at,updated_at,created_by,updated_by) VALUES(#{attemptId},#{processorRunId},#{attemptNumber},#{status},#{exitCode,jdbcType=INTEGER},#{stdoutText,jdbcType=CLOB},#{stderrText,jdbcType=CLOB},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insertAttemptRow">
+INSERT INTO processor_attempt(attempt_id,processor_run_id,attempt_number,status,exit_code,stdout_text,stderr_text,error,started_at,finished_at,
+    host_id,owner_instance_id,prepared_at,execution_os,execution_group_type,execution_group_id,process_id,process_started_at,
+    execution_deadline_at,termination_requested_at,execution_finished_at,work_root_key,work_relative_path,created_at,updated_at,created_by,updated_by)
+VALUES(#{attemptId},#{processorRunId},#{attemptNumber},#{status},#{exitCode,jdbcType=INTEGER},#{stdoutText,jdbcType=CLOB},#{stderrText,jdbcType=CLOB},
+    #{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{gpu.hostId,jdbcType=VARCHAR},#{gpu.ownerInstanceId,jdbcType=VARCHAR},#{gpu.preparedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{gpu.executionOs,jdbcType=VARCHAR},#{gpu.executionGroupType,jdbcType=VARCHAR},#{gpu.executionGroupId,jdbcType=VARCHAR},
+    #{gpu.processId,jdbcType=BIGINT},#{gpu.processStartedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{gpu.executionDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{gpu.terminationRequestedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{gpu.executionFinishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+    #{gpu.workRootKey,jdbcType=VARCHAR},#{gpu.workRelativePath,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+</insert>
 <resultMap id="InputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$InputRow"><constructor>
 <arg column="run_input_id" javaType="java.lang.String"/>
 <arg column="run_id" javaType="java.lang.String"/>
@@ -99,12 +133,38 @@
 <arg column="runtime_ref" javaType="java.lang.String"/>
 <arg column="contract_version" javaType="java.lang.String"/>
 <arg column="parameter_defaults_json" javaType="java.lang.String"/>
+<arg column="gpu_required" javaType="java.lang.Boolean"/>
 </constructor></resultMap>
-<select id="plugin" resultMap="PluginRow">SELECT processor_version_id,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json FROM processor_version WHERE processor_version_id=#{value} AND status='PUBLISHED'</select>
+<select id="plugin" resultMap="PluginRow">SELECT processor_version_id,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json,gpu_required FROM processor_version WHERE processor_version_id=#{value} AND status='PUBLISHED'</select>
 <select id="run" resultMap="RunRow" useCache="false" flushCache="true">SELECT * FROM stage_run WHERE run_id=#{value}</select>
 <select id="runs" resultMap="RunRow" useCache="false" flushCache="true">SELECT r.* FROM stage_run r JOIN stage_version v ON v.stage_version_id=r.stage_version_id WHERE v.stage_id=#{value} ORDER BY r.started_at DESC,r.run_id</select>
 <select id="processors" resultMap="ProcessorRunRow" useCache="false" flushCache="true">SELECT * FROM processor_run WHERE run_id=#{value} ORDER BY created_at,processor_run_id</select>
 <select id="attempts" resultMap="AttemptRow" useCache="false" flushCache="true">SELECT a.* FROM processor_attempt a JOIN processor_run p ON p.processor_run_id=a.processor_run_id WHERE p.run_id=#{value} ORDER BY a.started_at,a.attempt_id</select>
+<select id="pendingReleasedGpuAttempts" resultMap="AttemptRow" useCache="false" flushCache="true">
+SELECT a.* FROM processor_attempt a JOIN gpu_lease l ON l.attempt_id=a.attempt_id
+WHERE l.state='RELEASED' AND l.released_at IS NOT NULL AND a.status IN ('RUNNING','FINALIZING')
+    AND a.work_root_key=#{value}
+ORDER BY a.started_at,a.attempt_id
+</select>
+<select id="recoverableRuns" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$RecoveryRun" useCache="false" flushCache="true">
+SELECT r.run_id, r.execution_owner_instance_id AS owner_instance_id FROM stage_run r
+WHERE r.status='RUNNING' AND r.execution_owner_instance_id IS NOT NULL
+  AND EXISTS (SELECT 1 FROM processor_run p JOIN processor_version v ON v.processor_version_id=p.processor_version_id
+              WHERE p.run_id=r.run_id AND v.gpu_required=TRUE)
+</select>
+<select id="activeGpu" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$ActiveGpu" useCache="false" flushCache="true">
+SELECT p.run_id, a.processor_run_id, a.attempt_id, l.lease_id
+FROM gpu_lease l JOIN processor_attempt a ON a.attempt_id=l.attempt_id
+JOIN processor_run p ON p.processor_run_id=a.processor_run_id
+WHERE l.host_id=#{hostId} AND a.work_root_key=#{workRootKey} AND l.released_at IS NULL
+  AND l.state IN ('RESERVED','STARTING','RUNNING')
+</select>
+<update id="setExecutionOwner">
+UPDATE stage_run SET execution_owner_instance_id=#{owner}, updated_at=#{now}, updated_by=#{actor}
+WHERE run_id=#{runId} AND status='RUNNING'
+<choose><when test="previous == null">AND execution_owner_instance_id IS NULL</when>
+<otherwise>AND execution_owner_instance_id=#{previous}</otherwise></choose>
+</update>
 <select id="inputs" resultMap="InputRow" useCache="false" flushCache="true">SELECT * FROM stage_run_input WHERE run_id=#{value} ORDER BY stage_input_id</select>
 <select id="outputs" resultMap="OutputRow" useCache="false" flushCache="true">SELECT * FROM stage_run_output WHERE run_id=#{value} ORDER BY stage_output_id</select>
 <select id="attemptInputs" resultMap="AttemptInputRow" useCache="false" flushCache="true">SELECT i.* FROM processor_attempt_input i JOIN processor_attempt a ON a.attempt_id=i.attempt_id JOIN processor_run p ON p.processor_run_id=a.processor_run_id WHERE p.run_id=#{value} ORDER BY i.attempt_input_id</select>
