@@ -30,6 +30,7 @@
 | [실행 파이프라인 설계 데이터 모델링](execution-pipeline-data-modeling.md) | 설계 제안 · 부분 채택·구현 | 아티팩트·파일·셋·버전·구성의 백엔드 구현. 프로세서·스테이지·파이프라인·실행·프로비넌스는 제안 상태 |
 | [플로우 편집 정의의 관계형 저장](backend/pipeline-flow-persistence-design.md) | 스테이지·파이프라인 편집·저장 구현 | React Flow·V33/V34·정의 저장/공개, 스테이지 실행 V35 구현·파이프라인 실행 후속 |
 | [파이썬 플러그인 프로세서 설계](backend/python-plugin-stage-design.md) | 공통 실행기 구현·Supervisor 로그 설계 채택 | 제한 병렬 스테이지·Python 계약 2·매니페스트 등록·로그 수집과 분할 |
+| [Docker 기반 Python 플러그인 실행환경](backend/docker-plugin-runtime.md) | 검토 중 · 미구현 | 이미지 공유, 마운트 경로와 GPU 시도 복구 |
 | [GPU 임대 및 실행 복구 구현 계획과 인수인계](gpu-execution-implementation-plan.md) | 작업계획 · 진척 기록 | GPU-01~16, 중단 시 재개 위치, 장애 검증표 |
 | [후속 스테이지 중복 실행 방지](backend/pipeline-stage-dispatch.md) | 일부 채택 · 미구현 | 업무 입력 준비·실패 전파와 후속 노드 복구. 상위 실행 스키마 검토 중 |
 | [DB 기반 GPU 메모리 임대](backend/gpu-lease-design.md) | 핵심 설계 채택 · 미구현 | JVM 실행 여력·GPU별 단일 임대·지연 시작 차단·동일 호스트 스케줄러 복구 |

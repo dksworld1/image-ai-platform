@@ -8,6 +8,7 @@
 
 ## 문서 목록
 
+- [Docker 기반 Python 플러그인 실행환경](docker-plugin-runtime.md) · 검토 중, 미구현
 - [GPU 임대 및 실행 복구 구현 계획과 인수인계](../gpu-execution-implementation-plan.md) · 작업 순서, 검증과 재개 기록
 
 - [후속 스테이지 중복 실행 방지](pipeline-stage-dispatch.md) · 입력 준비와 실패 전파 채택, 상위 실행 스키마 검토 중
