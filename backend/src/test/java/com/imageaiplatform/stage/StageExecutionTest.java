@@ -114,6 +114,7 @@ class StageExecutionTest {
     @Autowired GpuDeviceRegistry devices;
     @Autowired GpuInputPreparation preparation;
     @Autowired com.imageaiplatform.pipeline.service.PipelineExecutionService pipelineExecution;
+    @Autowired com.imageaiplatform.pipeline.dao.PipelineExecutionDao pipelineRuns;
     @MockitoBean GpuDiscovery discovery;
     JdbcTemplate jdbc;MockMvc mvc;final ObjectMapper json=new ObjectMapper();String input;
     @BeforeEach void setup(){
@@ -175,15 +176,21 @@ class StageExecutionTest {
                     e[0]+e[1],e[0],e[1],e[2]);
         jdbc.update("INSERT INTO pipeline_output(pipeline_output_id,pipeline_version_id,output_name,source_stage_node_id,source_stage_output_id,position_x,position_y) VALUES('out','v','result','D','so',0,0)");
     }
-    String startPipeline() throws Exception {
+    String startPipeline() throws Exception { return startPipeline(""); }
+    String startPipeline(String device) throws Exception {
         var response=mvc.perform(post("/api/pipelines/pipe/versions/v/runs").header("Authorization",bearer("owner"))
-                .contentType("application/json").content("{\"inputs\":{\"source\":\""+input+"\"}}"))
+                .contentType("application/json").content("{"+device+"\"inputs\":{\"source\":\""+input+"\"}}"))
                 .andExpect(status().isAccepted()).andReturn().getResponse();
         return json.readTree(response.getContentAsString()).at("/run/pipelineRunId").asText();
     }
     @Test void resumesPipelineBranchesWithoutDuplicatingTheJoin() throws Exception {
         createBranchPipeline();
-        var id=startPipeline();
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        var id=startPipeline("\"useGpu\":false,");
+        assertThat(jdbc.queryForObject("SELECT use_gpu FROM pipeline_run WHERE pipeline_run_id=?",Boolean.class,id)).isFalse();
+        var initial=com.imageaiplatform.pipeline.domain.PipelineExecutionContext.from(pipelineRuns.run(id),pipelineRuns.inputs(id));
+        assertThat(initial.inputArtifacts()).containsValue(input);
+        assertThat(initial.useGpu()).isFalse();
         try(var pool=Executors.newFixedThreadPool(2)) {
             for(int i=0;i<400;i++) {
                 var a=pool.submit(pipelineExecution::recoverPending);
@@ -198,6 +205,12 @@ class StageExecutionTest {
                         jdbc.queryForList("SELECT stage_node_id,status,error FROM stage_run")).isEqualTo("SUCCEEDED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=?",Integer.class,id)).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=? AND stage_node_id='D'",Integer.class,id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_run p JOIN stage_run s ON s.run_id=p.run_id WHERE s.pipeline_run_id=? AND p.use_gpu=FALSE",Integer.class,id)).isGreaterThanOrEqualTo(4);
+        for(var stage:pipelineRuns.stages(id)) {
+            var parent=pipelineRuns.parentOfStage(stage.runId());
+            assertThat(com.imageaiplatform.pipeline.domain.PipelineExecutionContext.from(parent,pipelineRuns.inputs(parent.pipelineRunId())))
+                    .isEqualTo(initial);
+        }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run_output WHERE pipeline_run_id=?",Integer.class,id)).isOne();
         mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("owner"))).andExpect(status().isOk());
         mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("outsider"))).andExpect(status().isForbidden());
@@ -301,8 +314,8 @@ class StageExecutionTest {
         leases.insertDevice(device);
         assertThat(leases.lockDevice("device")).isEqualTo(device);
         runDao.insertRunRow(new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner"));
-        var cpu=new ProcessorRunRow("p1","r","n1","pv","RUNNING","{}",null,null,at,at,"owner","owner");
-        var waiting=new ProcessorRunRow("p2","r","n2","pv","WAITING","{}","jvm",at.plusHours(1),at,at,"owner","owner");
+        var cpu=new ProcessorRunRow("p1","r","n1","pv","RUNNING","{}",null,null,at,at,"owner","owner",null);
+        var waiting=new ProcessorRunRow("p2","r","n2","pv","WAITING","{}","jvm",at.plusHours(1),at,at,"owner","owner",null);
         runDao.insertProcessorRunRow(cpu);
         runDao.insertProcessorRunRow(waiting);
         assertThat(runDao.processors("r")).containsExactly(cpu,waiting);
@@ -346,7 +359,7 @@ class StageExecutionTest {
         var at=OffsetDateTime.now();
         var owner=registry.current();
         var run=new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner");
-        var processor=new ProcessorRunRow("pr","r","n1","pv","RUNNING","{\"prefix\":\"입력\"}",null,null,at,at,"owner","owner");
+        var processor=new ProcessorRunRow("pr","r","n1","pv","RUNNING","{\"prefix\":\"입력\"}",null,null,at,at,"owner","owner",null);
         var gpu=new GpuAttemptRow(owner.hostId(),owner.instanceId(),null,"LINUX","SYSTEMD",null,null,null,null,null,null,"work","r/"+sourceState);
         var attempt=new AttemptRow(sourceState,"pr",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");
         var lease=new Lease("lease",owner.hostId(),"GPU-1",sourceState,owner.instanceId(),4096L,"STARTING",1L,

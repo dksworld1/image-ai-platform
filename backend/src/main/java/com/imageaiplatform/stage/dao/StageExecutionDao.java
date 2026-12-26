@@ -5,6 +5,7 @@ import java.util.Map;
 
 public interface StageExecutionDao {
     PluginRow plugin(String id);
+    PluginRow runPlugin(String processorRunId);
     String outputConstraints(String id);
     RunRow run(String id);
     Boolean pipelineAllowsStart(String id);

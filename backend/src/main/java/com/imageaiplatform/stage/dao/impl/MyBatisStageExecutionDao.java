@@ -12,6 +12,7 @@ public class MyBatisStageExecutionDao implements StageExecutionDao {
     private final SqlSession session;
     public MyBatisStageExecutionDao(@Qualifier("appSqlSessionTemplate") SqlSession session) { this.session=session; }
     @Override public String outputConstraints(String id) { return session.selectOne("stageExecution.outputConstraints", id); }
+    @Override public PluginRow runPlugin(String id) { return session.selectOne("stageExecution.runPlugin", id); }
     @Override public PluginRow plugin(String id) { return session.selectOne("stageExecution.plugin", id); }
     @Override public RunRow run(String id) { return session.selectOne("stageExecution.run", id); }
     @Override public List<RunRow> runs(String id) { return session.selectList("stageExecution.runs", id); }

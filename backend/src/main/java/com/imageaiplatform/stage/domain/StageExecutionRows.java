@@ -9,7 +9,7 @@ public final class StageExecutionRows {
     public record RunRow(String runId, String stageVersionId, String workspaceId, String status, String error, OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record ProcessorRunRow(String processorRunId, String runId, String processorNodeId, String processorVersionId,
             String status, String parametersJson, @JsonIgnore String waitingInstanceId, @JsonIgnore OffsetDateTime waitingDeadlineAt,
-            OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
+            OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy, Boolean useGpu) {}
     public record AttemptRow(String attemptId, String processorRunId, Integer attemptNumber, String status, Integer exitCode,
             String stdoutText, String stderrText, String error, OffsetDateTime startedAt, OffsetDateTime finishedAt,
             @JsonIgnore GpuAttemptRow gpu, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}

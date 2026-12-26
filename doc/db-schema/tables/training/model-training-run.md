@@ -9,6 +9,7 @@
 |---|---|---|---|
 | run_id | VARCHAR(36) | 불가 | 학습 실행 UUID·PK |
 | workspace_id | VARCHAR(36) | 불가 | 활성 공간 참조 |
+| use_gpu | BOOLEAN | 허용 | V54에서 추가. 학습 전체 장치 정책. NULL은 프로세서별 기본값 사용 |
 | name | VARCHAR(200) | 불가 | 사용자 학습 이름 |
 | dataset_id | VARCHAR(36) | 불가 | 이미지 데이터셋 |
 | dataset_version_id | VARCHAR(36) | 불가 | 고정 이미지 버전 |

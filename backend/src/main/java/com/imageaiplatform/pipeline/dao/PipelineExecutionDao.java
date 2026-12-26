@@ -6,6 +6,7 @@ import java.util.List;
 
 public interface PipelineExecutionDao {
     Run run(String id);
+    Run parentOfStage(String stageRunId);
     Run lock(String id);
     List<String> running();
     List<Input> inputs(String id);

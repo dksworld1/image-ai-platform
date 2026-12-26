@@ -23,6 +23,7 @@
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
+<arg column="use_gpu" javaType="java.lang.Boolean"/>
 </constructor></resultMap>
 <resultMap id="Item" type="com.imageaiplatform.training.domain.ModelTraining$Item"><constructor>
 <idArg column="run_id" resultMap="Run" javaType="com.imageaiplatform.training.domain.ModelTraining$Run"/>
@@ -37,12 +38,12 @@
 INSERT INTO model_training_run(run_id,workspace_id,name,dataset_id,dataset_version_id,label_version_id,
     label_artifact_id,image_artifact_id,stage_version_id,stage_run_id,status,
     preparing_instance_id,preparation_id,preparation_deadline_at,error,started_at,finished_at,
-    created_at,updated_at,created_by,updated_by)
+    created_at,updated_at,created_by,updated_by,use_gpu)
 VALUES(#{runId},#{workspaceId},#{name},#{datasetId},#{datasetVersionId},#{labelVersionId},
     #{labelArtifactId},#{imageArtifactId,jdbcType=VARCHAR},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},
     #{preparingInstanceId,jdbcType=VARCHAR},#{preparationId,jdbcType=VARCHAR},#{preparationDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
     #{error,jdbcType=VARCHAR},#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
-    #{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+    #{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{useGpu,jdbcType=BOOLEAN})
 </insert>
 <update id="update">UPDATE model_training_run SET status=#{status},stage_run_id=#{stageRunId,jdbcType=VARCHAR},error=#{error,jdbcType=VARCHAR},
 started_at=COALESCE(started_at,#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE}),finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}

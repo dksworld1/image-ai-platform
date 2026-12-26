@@ -1,5 +1,6 @@
 package com.imageaiplatform.pipeline.service;
 
+import com.imageaiplatform.pipeline.domain.PipelineExecutionContext;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.imageaiplatform.pipeline.dao.PipelineDao;
 import com.imageaiplatform.pipeline.dao.PipelineExecutionDao;
@@ -64,7 +65,7 @@ public class PipelineExecutionService {
                 if(!"AVAILABLE".equals(artifact.status()))throw new IllegalArgumentException("사용할 수 없는 아티팩트입니다.");
             }
             var now=now();var runId=id();
-            runs.insert(new Run(runId,versionId,pipeline.workspaceId(),"RUNNING",null,now,null,now,now,actor,actor));
+            runs.insert(new Run(runId,versionId,pipeline.workspaceId(),request.useGpu(),"RUNNING",null,now,null,now,now,actor,actor));
             for(var input:inputs)runs.insert(new Input(id(),runId,input.pipelineInputId(),
                     request.inputs().get(input.inputName()),now,now,actor,actor));
             return runId;
@@ -104,23 +105,23 @@ public class PipelineExecutionService {
         tx.executeWithoutResult(s->{
             var run=runs.lock(id);
             if(run==null||!"RUNNING".equals(run.status()))return;
-            String actor=run.createdBy();
-            try { access.check(actor,run.workspaceId()); }
+            var context=PipelineExecutionContext.from(run,runs.inputs(id));
+            String actor=context.userKey();
+            try { access.check(actor,context.workspaceId()); }
             catch(AccessDeniedException denied) {
                 fail(id,"PERMISSION_DENIED");return;
             }
-            var version=run.pipelineVersionId();
+            var version=context.pipelineVersionId();
             var nodes=definitions.nodes(version);
             var edges=definitions.edges(version);
             var bindings=definitions.bindings(version);
-            var inputs=new HashMap<String,String>();
-            for(var input:runs.inputs(id))inputs.put(input.pipelineInputId(),input.artifactId());
+
             var existing=new HashMap<String,Stage>();
             for(var stage:runs.stages(id))existing.put(stage.stageNodeId(),stage);
             if(existing.values().stream().anyMatch(n->"FAILED".equals(n.status()))) {
                 fail(id,"선행 스테이지 실행에 실패했습니다.");return;
             }
-            var catalog=definitions.stages(run.workspaceId());
+            var catalog=definitions.stages(context.workspaceId());
             for(var node:nodes) {
                 if(existing.containsKey(node.stageNodeId()))continue;
                 var parents=edges.stream().filter(e->e.targetStageNodeId().equals(node.stageNodeId())).toList();
@@ -130,7 +131,7 @@ public class PipelineExecutionService {
                 var values=new LinkedHashMap<String,StageExecution.InputRef>();
                 for(var binding:bindings)if(binding.targetStageNodeId().equals(node.stageNodeId())) {
                     var port=portName(ports,binding.targetStageInputId());
-                    var artifact=inputs.get(binding.pipelineInputId());
+                    var artifact=context.inputArtifacts().get(binding.pipelineInputId());
                     if(artifact!=null)values.put(port,new StageExecution.InputRef(artifact,null,null,null));
                 }
                 for(var edge:parents) {
@@ -147,7 +148,7 @@ public class PipelineExecutionService {
                 var stage=catalog.stream().filter(v->v.stageVersionId().equals(node.stageVersionId()))
                         .findFirst().orElseThrow();
                 var detail=execution.acceptPipeline(stage.stageId(),node.stageVersionId(),
-                        new StageExecution.Request(values),stageRunId->runs.link(stageRunId,id,node.stageNodeId()));
+                        new StageExecution.Request(values),context,stageRunId->runs.link(stageRunId,id,node.stageNodeId()));
                 existing.put(node.stageNodeId(),new Stage(node.stageNodeId(),detail.run().runId(),"RUNNING",null));
             }
             if(existing.size()!=nodes.size()||existing.values().stream().anyMatch(n->!"SUCCEEDED".equals(n.status())))return;

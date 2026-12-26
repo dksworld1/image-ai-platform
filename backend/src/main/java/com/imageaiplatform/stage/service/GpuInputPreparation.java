@@ -42,7 +42,7 @@ public class GpuInputPreparation {
                 || !processor.processorRunId().equals(attempt.processorRunId()) || !attempt.attemptId().equals(lease.attemptId()))
             throw new IllegalArgumentException("GPU 임대와 실행 시도가 일치하지 않습니다.");
         var version = processor.processorVersionId();
-        var plugin = runs.plugin(version);
+        var plugin = runs.runPlugin(processor.processorRunId());
         if (plugin == null || !Boolean.TRUE.equals(plugin.gpuRequired()) || !"PYTHON_SCRIPT".equals(plugin.executionType())
                 || !"2".equals(plugin.contractVersion()))
             throw new IllegalArgumentException("지원하지 않는 GPU 실행 계약입니다.");

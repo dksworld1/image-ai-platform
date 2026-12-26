@@ -162,7 +162,7 @@ public class ModelInferenceService {
             var inputs=new LinkedHashMap<String,StageExecution.InputRef>();
             dao.inputs(run.runId()).forEach(i->inputs.put(i.portName(),new StageExecution.InputRef(i.resolvedArtifactId(),null,null,null)));
             var version=stageDao.version(run.stageVersionId());
-            var result=engine.executeLinked(version.stageId(),version.stageVersionId(),new StageExecution.Request(inputs),stageId->{
+            var result=engine.executeLinked(version.stageId(),version.stageVersionId(),new StageExecution.Request(inputs),null,stageId->{
                 var values=preparation.values(run.runId(),run.createdBy(),claim);values.put("stage",stageId);
                 if(dao.linkStage(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
             });

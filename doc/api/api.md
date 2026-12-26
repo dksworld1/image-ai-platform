@@ -605,7 +605,7 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 }
 ```
 
-name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다.
+name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다. 학습과 파이프라인 접수의 useGpu는 전체 실행에 적용합니다. true는 GPU, false는 CPU, 생략 또는 null은 각 프로세서의 매니페스트 gpuRequired를 따릅니다. run.useGpu는 이 정책을 그대로 반환합니다.
 
 실행은 stage:execution:run/read, stage:definition:read, dataset:version:read, pipeline:artifact:read/create/update도 확인합니다. 실제 실행은 사용자 인증 컨텍스트를 전달해 기존 서비스 권한을 적용합니다. 이력은 활성 공간 멤버만 접근하며 상세의 스테이지 결과·파일은 기존 stage:execution:read와 pipeline:artifact:read 검사도 거칩니다.
 
@@ -651,7 +651,7 @@ labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한�
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수, 202와 Location 반환 |
+| POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수. 선택 필드 useGpu는 true면 전체 GPU, false면 전체 CPU, 생략·null이면 각 프로세서 기본값. 202와 Location 반환 |
 | GET | /api/pipelines/runs/{runId} | 실행 상태, 고정 입력, 스테이지와 확정 출력 조회 |
 
 POST 본문은 `{"inputs":{"입력 이름":"AVAILABLE 아티팩트 ID"}}` 형식입니다. 실행에는 파이프라인 정의 조회와 기존 스테이지 실행 권한 및 활성 공간 멤버십이 필요합니다. 조회에는 스테이지 실행 조회 권한과 공간 멤버십이 필요합니다. [실행 결정](../decisions/ADR-113-pipeline-execution.md)을 따릅니다.

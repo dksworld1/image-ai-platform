@@ -6,8 +6,8 @@ import java.util.Map;
 
 public final class PipelineExecution {
     private PipelineExecution() {}
-    public record Request(Map<String,String> inputs) {}
-    public record Run(String pipelineRunId, String pipelineVersionId, String workspaceId, String status,
+    public record Request(Map<String,String> inputs, Boolean useGpu) {}
+    public record Run(String pipelineRunId, String pipelineVersionId, String workspaceId, Boolean useGpu, String status,
             String error, OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime createdAt,
             OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record Input(String pipelineRunInputId, String pipelineRunId, String pipelineInputId,

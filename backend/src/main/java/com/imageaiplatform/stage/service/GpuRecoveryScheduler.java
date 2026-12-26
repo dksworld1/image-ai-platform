@@ -71,7 +71,7 @@ public class GpuRecoveryScheduler {
                         if(!liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current)
                                 && attempt.gpu().executionDeadlineAt().isAfter(leases.now())) continue;
                         var processor=leases.lockProcessor(item.processorRunId());
-                        var plugin=processor==null?null:runs.plugin(processor.processorVersionId());
+                        var plugin=processor==null?null:runs.runPlugin(processor.processorRunId());
                         if(plugin==null) continue;
                         var runtime=settings.runtimes().stream().filter(r->r.runtimeRef().equals(plugin.runtimeRef())).findFirst();
                         if(runtime.isPresent()) completion.reconcile(item.runId(),attempt,runtime.get().executable());

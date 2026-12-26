@@ -6,6 +6,7 @@
       <arg column="pipeline_run_id" javaType="String"/>
       <arg column="pipeline_version_id" javaType="String"/>
       <arg column="workspace_id" javaType="String"/>
+      <arg column="use_gpu" javaType="java.lang.Boolean"/>
       <arg column="status" javaType="String"/>
       <arg column="error" javaType="String"/>
       <arg column="started_at" javaType="java.time.OffsetDateTime"/>
@@ -49,13 +50,16 @@
     </constructor>
   </resultMap>
   <select id="run" resultMap="Run" useCache="false" flushCache="true">SELECT * FROM pipeline_run WHERE pipeline_run_id=#{value}</select>
+  <select id="parentOfStage" resultMap="Run">
+    SELECT p.* FROM pipeline_run p JOIN stage_run s ON s.pipeline_run_id=p.pipeline_run_id WHERE s.run_id=#{value}
+  </select>
   <select id="lock" resultMap="Run" useCache="false" flushCache="true">SELECT * FROM pipeline_run WHERE pipeline_run_id=#{value} FOR UPDATE</select>
   <select id="running" resultType="string" useCache="false" flushCache="true">SELECT pipeline_run_id FROM pipeline_run WHERE status='RUNNING'</select>
   <select id="inputs" resultMap="Input" useCache="false" flushCache="true">SELECT * FROM pipeline_run_input WHERE pipeline_run_id=#{value}</select>
   <select id="stages" resultMap="Stage" useCache="false" flushCache="true">SELECT stage_node_id,run_id,status,error FROM stage_run WHERE pipeline_run_id=#{value}</select>
   <select id="outputs" resultMap="Output" useCache="false" flushCache="true">SELECT * FROM pipeline_run_output WHERE pipeline_run_id=#{value}</select>
-  <insert id="insertRun">INSERT INTO pipeline_run(pipeline_run_id,pipeline_version_id,workspace_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by)
-    VALUES(#{pipelineRunId},#{pipelineVersionId},#{workspaceId},#{status},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+  <insert id="insertRun">INSERT INTO pipeline_run(pipeline_run_id,pipeline_version_id,workspace_id,use_gpu,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by)
+    VALUES(#{pipelineRunId},#{pipelineVersionId},#{workspaceId},#{useGpu,jdbcType=BOOLEAN},#{status},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
   <insert id="insertInput">INSERT INTO pipeline_run_input(pipeline_run_input_id,pipeline_run_id,pipeline_input_id,artifact_id,created_at,updated_at,created_by,updated_by)
     VALUES(#{pipelineRunInputId},#{pipelineRunId},#{pipelineInputId},#{artifactId},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
   <insert id="insertOutput">INSERT INTO pipeline_run_output(pipeline_run_output_id,pipeline_run_id,pipeline_output_id,artifact_id,created_at,updated_at,created_by,updated_by)

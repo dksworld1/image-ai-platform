@@ -71,7 +71,7 @@ public class ModelTrainingService {
             var now=now();
             var value=new Run(UUID.randomUUID().toString(),request.workspaceId(),name,request.datasetId(),request.datasetVersionId(),
                     request.labelVersionId(),artifact.artifactId(),null,request.stageVersionId(),null,"QUEUED",
-                    null,null,null, null,null,null, now,now,actor,actor);
+                    null,null,null, null,null,null, now,now,actor,actor,request.useGpu());
             dao.insert(value);return value;
         });
         var context=SecurityContextHolder.createEmptyContext();context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
@@ -100,7 +100,7 @@ public class ModelTrainingService {
             var stage=stageDao.version(run.stageVersionId());
             var result=engine.executeLinked(stage.stageId(),run.stageVersionId(),new StageExecution.Request(Map.of(
                 "images",new StageExecution.InputRef(image,null,null,null),
-                "labels",new StageExecution.InputRef(run.labelArtifactId(),null,null,null))),stageId->{
+                "labels",new StageExecution.InputRef(run.labelArtifactId(),null,null,null))),run.useGpu(),stageId->{
                     var values=preparation.values(run.runId(),run.createdBy(),claim);values.put("stage",stageId);
                     if(dao.linkStage(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
                 });

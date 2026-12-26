@@ -1,5 +1,11 @@
 # 배포 및 서버 설정 운영
 
+## 학습 장치 선택
+
+앱 DB에 V54와 V55를 적용하고 백엔드와 프런트엔드를 배포합니다. PyTorch 샘플은 등록 시 매니페스트의 `gpuRequired: true`를 기본값으로 사용합니다. 기존 등록 버전은 매니페스트 파일 수정만으로 바뀌지 않습니다. 전체 실행에 선택한 정책을 각 스테이지에 전달합니다. 각 프로세서가 `device` 매개변수를 선언하면 선택에 따라 `cuda` 또는 `cpu`를 전달합니다. GPU를 선택해도 CPU 전용 알고리즘 자체는 가속되지 않습니다.
+
+[로컬 이미지 목록](../../backend/script/docker/images.json)의 `image-ai/pytorch-sklearn:torch251-cu124-v1`은 [빌드 스크립트](../../backend/script/docker/build-pytorch-sklearn.ps1)로 생성합니다. RTX 3060 Ti에서 scikit-learn 분류와 PyTorch CUDA 연산을 확인했습니다. 베이스의 ninja 플랫폼 경고는 그대로 남아 있습니다.
+
 ## Docker 이미지 등록과 DB 이관 절차 — 설계안 · 미구현
 
 실행 호스트에 운영자가 이미지를 미리 등록하는 방식으로 계획합니다. 개발·운영 모두 이미지 파일을 전달해 `docker load`로 등록하며 Nexus에서 이미지를 내려받지 않습니다. [이미지 빌드와 사전 배포](../plans/backend/docker-plugin-runtime.md#이미지-빌드와-사전-배포)에 따라 로컬 이미지 이름과 GPU 지원 여부를 확인합니다.
@@ -725,6 +731,7 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 2026-12-15, 사용자 과제 1~4 구현. [계약·출처·검증](../plans/backend/model-classification-workflow.md), [ADR-069](../decisions/ADR-069-image-classification-workflow.md).
 
 - `application-local.yaml`에 local-image-classification-train-v1/infer-v1/evaluate-v1과 배포 폴더를 명시한다. DB runtimeRef=local-python이 실제 Python을 결정한다.
+- 선택형 [PyTorch 학습 샘플](../../backend/plugins/local/image-classification-train-torch-v1/manifest.yaml)은 독립 계열이며 자동 등록하지 않는다. [학습 의존성](../../backend/plugins/local/image-classification-train-torch-v1/requirements.txt)은 Pillow와 torch다. 기본 `device=cuda`에는 GPU 지원 PyTorch가 필요하다. CPU에서 직접 시험할 때는 `device=cpu`를 명시한다. 기존 추론·평가 플러그인은 각자의 의존성을 그대로 사용한다. 로컬 PyTorch 2.2.2+cu121에서 직접 호출로 숫자 이미지 240장 학습, 60장 검증, 독립 100장 추론·평가를 확인했다. Docker 및 Java 실행기 경유 검증은 제외했다.
 - local 전용 `R__local_zz_image_classification.sql`은 공통 공간 두 곳에 프로세서·버전·포트·스테이지·연결·공개 버전을 등록한다. 이미 있는 행/공개 버전을 덮어쓰지 않는다. 새 DDL이나 기동 스캔은 없다. 운영에는 자동 등록하지 않으며 운영자는 해당 배포 경로·실행 환경을 준비하고 기존 매니페스트 등록/스테이지 저장·공개 API로 등록한다.
 - 운영 Python에 모듈별 requirements.txt를 설치해야 한다. 학습/평가는 Pillow·NumPy·scikit-learn, 추론은 Pillow·NumPy를 사용한다. 코드가 실행 중 pip 설치나 외부 모델 다운로드를 수행하지 않는다. 이번 검증 환경은 Pillow 12.3.0, NumPy 2.3.5, scikit-learn 1.8.0이다.
 - 예측/지표 JSON 조회는 5MB 이하이며 기존 파일 다운로드는 유지한다. 취소·로그 전문·서버 중단 복구·GPU 작업 제한은 추가하지 않았다.

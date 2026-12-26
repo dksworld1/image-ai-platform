@@ -124,7 +124,7 @@ class ModelTrainingTest {
             labels=labelArtifacts.create("space","d",version,label).artifactId();
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
         training.insert(new Run("partial","space","Learning","d",version,label,labels,images,"sv",null,"PREPARING",
-                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner"));
+                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner",null));
         assertThat(training.setImage(Map.of("id","partial","artifact",images,"preparation","old-claim",
                 "now",now,"actor","owner"))).isZero();
         long count=jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class);
@@ -144,7 +144,7 @@ class ModelTrainingTest {
                   ('image-snapshot','space','images','AVAILABLE',FALSE,?,?,'owner','owner')
             """,created,created,created,created);
         var run=new Run("preparing","space","Learning","d",version,label,"label-snapshot","image-snapshot","sv",null,"PREPARING",
-                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner");
+                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null);
         training.insert(run);
 
         assertThat(training.run(run.runId())).isEqualTo(run);
@@ -160,7 +160,12 @@ class ModelTrainingTest {
         mvc.perform(get("/api/model-training/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$[0].stageVersionId").value("sv"));
         var first=start();String id=first.at("/run/runId").asText();long deadline=System.nanoTime()+5_000_000_000L;
         while(!Files.exists(barrier.resolve("started"))&&System.nanoTime()<deadline)Thread.sleep(20);
-        assertThat(Files.exists(barrier.resolve("started"))).isTrue();var second=start();String secondId=second.at("/run/runId").asText();assertThat(second.at("/run/status").asText()).isEqualTo("QUEUED");
+        assertThat(Files.exists(barrier.resolve("started"))).isTrue();assertThat(training.run(id).useGpu()).isNull();
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        var second=json.readTree(mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner"))
+                .contentType("application/json").content(body(label).replace("{","{\"useGpu\":false,")))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.run.useGpu").value(false)).andReturn().getResponse().getContentAsString());
+        String secondId=second.at("/run/runId").asText();assertThat(second.at("/run/status").asText()).isEqualTo("QUEUED");
         mvc.perform(get("/api/model-training/runs?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         mvc.perform(put("/api/datasets/d/versions/"+version+"/label-versions/"+label).header("Authorization",token("owner")).contentType("application/json").content("{\"labels\":[\"new\"],\"images\":"+imagesJson.replace("old,label","new")+"}")).andExpect(status().isOk());
         mvc.perform(delete("/api/datasets/d/versions/"+version+"/label-versions/"+label)

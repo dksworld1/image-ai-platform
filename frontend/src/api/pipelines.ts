@@ -17,13 +17,13 @@ export type Definition = {
 }
 export type Detail = { pipeline: Pipeline; version: Version; versions: Version[]; canManage: boolean; definition: Definition }
 export type PipelineRunDetail = {
-  run: { pipelineRunId: string; pipelineVersionId: string; workspaceId: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; error: string | null; startedAt: string; finishedAt: string | null }
+  run: { pipelineRunId: string; useGpu: boolean | null; pipelineVersionId: string; workspaceId: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; error: string | null; startedAt: string; finishedAt: string | null }
   inputs: { pipelineRunInputId: string; pipelineInputId: string; artifactId: string }[]
   stages: { stageNodeId: string; runId: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; error: string | null }[]
   outputs: { pipelineRunOutputId: string; pipelineOutputId: string; artifactId: string }[]
 }
-export function startPipelineRun(token: string, pipelineId: string, versionId: string, inputs: Record<string, string>) {
-  return pipelineRequest<PipelineRunDetail>(token, `/${encodeURIComponent(pipelineId)}/versions/${encodeURIComponent(versionId)}/runs`, 'POST', { inputs })
+export function startPipelineRun(token: string, pipelineId: string, versionId: string, inputs: Record<string, string>, useGpu?: boolean | null) {
+  return pipelineRequest<PipelineRunDetail>(token, `/${encodeURIComponent(pipelineId)}/versions/${encodeURIComponent(versionId)}/runs`, 'POST', { inputs, useGpu })
 }
 export function getPipelineRun(token: string, runId: string, signal?: AbortSignal) {
   return pipelineRequest<PipelineRunDetail>(token, `/runs/${encodeURIComponent(runId)}`, 'GET', undefined, signal)

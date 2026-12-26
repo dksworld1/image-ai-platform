@@ -1,0 +1,21 @@
+{
+  "image-ai/pytorch:torch251-cu124-v1": {
+    "imageId": "sha256:2fbdb8ebf48e6709e460fe876730beb14fa980ac957b1c531ee4292016940247",
+    "python": "3.11.10",
+    "cudnn": "9",
+    "pillow": "10.2.0",
+    "pytorch": "2.5.1",
+    "platform": "linux/amd64",
+    "cuda": "12.4",
+    "source": "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime"
+  },
+  "image-ai/pytorch-sklearn:torch251-cu124-v1": {
+    "imageId": "sha256:210e4f01e02bd10ee0e8e116e61b2d9184b835d1fcf77fea00f369a5391a8c6d",
+    "source": "image-ai/pytorch:torch251-cu124-v1",
+    "platform": "linux/amd64",
+    "scikit-learn": "1.6.1",
+    "scipy": "1.15.3",
+    "joblib": "1.4.2",
+    "threadpoolctl": "3.6.0"
+  }
+}

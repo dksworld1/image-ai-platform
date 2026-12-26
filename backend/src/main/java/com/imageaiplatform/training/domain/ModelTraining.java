@@ -7,12 +7,12 @@ import java.util.List;
 
 public final class ModelTraining {
     private ModelTraining() {}
-    public record Request(String workspaceId,String name,String datasetId,String datasetVersionId,String labelVersionId,String stageVersionId) {}
+    public record Request(String workspaceId,String name,String datasetId,String datasetVersionId,String labelVersionId,String stageVersionId,Boolean useGpu) {}
     public record Run(String runId,String workspaceId,String name,String datasetId,String datasetVersionId,String labelVersionId,
             String labelArtifactId,@JsonIgnore String imageArtifactId,String stageVersionId,String stageRunId,String status,
             @JsonIgnore String preparingInstanceId,@JsonIgnore String preparationId,@JsonIgnore OffsetDateTime preparationDeadlineAt,
             String error,OffsetDateTime startedAt,OffsetDateTime finishedAt,
-            OffsetDateTime createdAt,OffsetDateTime updatedAt,String createdBy,String updatedBy) {}
+            OffsetDateTime createdAt,OffsetDateTime updatedAt,String createdBy,String updatedBy,Boolean useGpu) {}
     public record Item(Run run,String datasetName,Integer datasetVersionNumber,String labelName,Integer labelVersionNumber,
             String stageName,Integer stageVersionNumber) {}
     public record StageChoice(String stageId,String stageVersionId,String name,Integer versionNumber) {}

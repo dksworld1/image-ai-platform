@@ -1,0 +1,10 @@
+FROM image-ai/pytorch:torch251-cu124-v1
+
+RUN --mount=type=secret,id=pip_conf,target=/etc/pip.conf \
+    (python -m pip check > /tmp/before || test -s /tmp/before) \
+    && python -m pip list --format=freeze > /tmp/constraints.txt \
+    && python -m pip install --no-cache-dir --only-binary=:all: -c /tmp/constraints.txt \
+        scikit-learn==1.6.1 scipy==1.15.3 joblib==1.4.2 threadpoolctl==3.6.0 \
+    && (python -m pip check > /tmp/after || test -s /tmp/after) \
+    && cat /tmp/after && diff /tmp/before /tmp/after \
+    && rm /tmp/constraints.txt /tmp/before /tmp/after

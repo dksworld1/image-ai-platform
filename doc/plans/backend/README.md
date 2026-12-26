@@ -11,7 +11,7 @@
 - [Docker 기반 Python 플러그인 실행환경](docker-plugin-runtime.md) · 이미지 경로 및 실행 그룹 정책 채택, 미구현
 - [GPU 임대 및 실행 복구 구현 계획과 인수인계](../gpu-execution-implementation-plan.md) · 작업 순서, 검증과 재개 기록
 
-- [후속 스테이지 중복 실행 방지](pipeline-stage-dispatch.md) · 입력 준비와 실패 전파 채택, 상위 실행 스키마 검토 중
+- [파이프라인 실행 컨텍스트와 후속 스테이지 복구](pipeline-stage-dispatch.md) · 구현
 
 - [DB 기반 GPU 메모리 임대](gpu-lease-design.md)에서 GPU별 단일 임대, JVM 종료 후 Python 실행 유지와 스케줄러 완료 처리를 다룹니다.
 

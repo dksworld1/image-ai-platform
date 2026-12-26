@@ -1,5 +1,7 @@
 # 파이프라인 실행 테이블
 
+V55에서 nullable BOOLEAN 컬럼을 추가했다. pipeline_run.use_gpu는 전체 실행의 장치 정책이다. TRUE는 GPU, FALSE는 CPU, NULL은 각 프로세서의 기본값이다.
+
 - 데이터소스: app
 - 마이그레이션: V53
 - 공통 컬럼: 각 테이블에 created_at, updated_at, created_by, updated_by가 있으며 [감사 규칙](../../schema-rules.md)을 따릅니다.

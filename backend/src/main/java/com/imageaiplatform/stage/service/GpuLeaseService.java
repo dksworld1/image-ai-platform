@@ -100,7 +100,7 @@ public class GpuLeaseService {
                     "now",leases.now(),"actor","0"));
             return null;
         }
-        var plugin = runs.plugin(p.processorVersionId());
+        var plugin = runs.runPlugin(p.processorRunId());
         if (plugin == null || !Boolean.TRUE.equals(plugin.gpuRequired()) || leases.leaseForAttempt(attemptId) != null)
             return null;
         var number = leases.nextAttempt(processorRunId);

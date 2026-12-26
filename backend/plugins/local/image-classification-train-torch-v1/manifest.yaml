@@ -1,0 +1,36 @@
+id: image.classification.train.torch.v1
+familyId: image.classification.train.torch
+name: 이미지 분류 학습 (PyTorch)
+version: "1.0.0"
+gpuRequired: true
+executionType: PYTHON_SCRIPT
+entryPoint: processor.py
+contractVersion: "2"
+inputs:
+  - name: images
+    description: 학습 이미지
+    required: true
+  - name: labels
+    description: 단일 라벨 매핑
+    required: true
+outputs:
+  - name: model
+    description: 분류 모델
+    required: true
+    dataType: model
+    schemaName: image-classifier
+    schemaVersion: "1"
+  - name: metrics
+    description: 검증 지표
+    required: true
+    dataType: metrics
+    schemaName: classification-metrics
+    schemaVersion: "1"
+parameters:
+  defaults:
+    image_size: 16
+    validation_fraction: 0.2
+    random_seed: 42
+    epochs: 100
+    learning_rate: 0.03
+    device: cuda

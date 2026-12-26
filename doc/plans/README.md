@@ -32,7 +32,7 @@
 | [파이썬 플러그인 프로세서 설계](backend/python-plugin-stage-design.md) | 공통 실행기 구현·Supervisor 로그 설계 채택 | 제한 병렬 스테이지·Python 계약 2·매니페스트 등록·로그 수집과 분할 |
 | [Docker 기반 Python 플러그인 실행환경](backend/docker-plugin-runtime.md) | 일부 채택 · 미구현 | 이미지 사전 배포, 생성·시작 분리와 임대 복구 |
 | [GPU 임대 및 실행 복구 구현 계획과 인수인계](gpu-execution-implementation-plan.md) | 작업계획 · 진척 기록 | GPU-01~16, 중단 시 재개 위치, 장애 검증표 |
-| [후속 스테이지 중복 실행 방지](backend/pipeline-stage-dispatch.md) | 일부 채택 · 미구현 | 업무 입력 준비·실패 전파와 후속 노드 복구. 상위 실행 스키마 검토 중 |
+| [파이프라인 실행 컨텍스트와 후속 스테이지 복구](backend/pipeline-stage-dispatch.md) | 구현 | DB 실행계획 재구성, 입력 준비와 실패 전파 |
 | [DB 기반 GPU 메모리 임대](backend/gpu-lease-design.md) | 핵심 설계 채택 · 미구현 | JVM 실행 여력·GPU별 단일 임대·지연 시작 차단·동일 호스트 스케줄러 복구 |
 | [권한 시스템 설계 제안](authorization-design-proposal.md) | 설계 제안 | RBAC·서비스 권한 정책, 검토 사항과 부분 채택·대체 이력 |
 | [권한 시스템 설계 제안](authorization-design-proposal.md) | 설계 제안 | RBAC·서비스 권한 정책, ALLOW/DENY 역할 확장 설계(미구현), 부분 채택·대체 이력 |

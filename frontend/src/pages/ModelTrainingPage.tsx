@@ -59,6 +59,7 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
   const [labelVersions, setLabelVersions] = useState<LabelVersion[]>([])
   const [labelId, setLabelId] = useState('')
   const [snapshot, setSnapshot] = useState<LabelSnapshot | null>(null)
+  const [device, setDevice] = useState('default')
   const [stageId, setStageId] = useState('')
   const [name, setName] = useState('모델 학습')
   const [pending, setPending] = useState(false)
@@ -74,7 +75,7 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
     if (!workspaceId || tab !== 'new') return
     const controller = new AbortController(); setStages([]); setStageId('')
     Promise.all([trainingRequest<TrainingStage[]>(accessToken, '/stages?workspaceId=' + encodeURIComponent(workspaceId), controller.signal), fetchVersionTargets(accessToken, controller.signal)]).then(([rows, datasets]) => {
-      if (!controller.signal.aborted) { setStages(rows); setTargets(datasets); setStageId(rows[0]?.stageVersionId ?? '') }
+      if (!controller.signal.aborted) { setDevice('default'); setStages(rows); setTargets(datasets); setStageId(rows[0]?.stageVersionId ?? '') }
     }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '학습 스테이지 조회 실패') })
     return () => controller.abort()
   }, [accessToken, workspaceId, tab])
@@ -116,7 +117,7 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
     if (submitting.current || !ready || !stageId) return
     submitting.current = true; setPending(true); setError('')
     try {
-      const item = await trainingRequest<TrainingItem>(accessToken, '/runs', undefined, { workspaceId, name, datasetId, datasetVersionId: versionId, labelVersionId: labelId, stageVersionId: stageId })
+      const item = await trainingRequest<TrainingItem>(accessToken, '/runs', undefined, { workspaceId, name, datasetId, datasetVersionId: versionId, labelVersionId: labelId, stageVersionId: stageId, useGpu: device === 'default' ? undefined : device === 'gpu' })
       setFocusId(item.run.runId); setTab('history'); location('history', item.run.runId); setAttempt(value => value + 1)
     } catch (reason) { setError(reason instanceof Error ? reason.message : '학습 접수 실패') }
     finally { submitting.current = false; setPending(false) }
@@ -140,7 +141,14 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
         <p className="model-training-help">이미지 버전에 연결된 라벨만 선택할 수 있습니다. 이미지 버전을 변경하면 라벨 선택이 해제됩니다.</p>
         {versionId && <p><a href={`/datasets/labels?datasetId=${encodeURIComponent(datasetId)}&versionId=${encodeURIComponent(versionId)}`}>이 이미지 버전의 라벨 관리</a></p>}
         {snapshot && <p role="status" className={ready ? 'training-label-ready' : 'training-label-incomplete'}>라벨 입력 {snapshot.images.filter(image => image.labels.length > 0).length} / {imageCount}개 · 클래스 {snapshot.labels.length}개{!ready && ' · 미입력 라벨을 완성한 뒤 실행하세요.'}</p>}
-        <label>학습 스테이지 <select required aria-label="학습 스테이지" value={stageId} onChange={event => setStageId(event.target.value)}><option value="">선택</option>{stages.map(stage => <option key={stage.stageVersionId} value={stage.stageVersionId}>{stage.name} · v{stage.versionNumber}</option>)}</select></label>
+        <label>학습 스테이지 <select required aria-label="학습 스테이지" value={stageId} onChange={event => { setStageId(event.target.value); setDevice('default') }}><option value="">선택</option>{stages.map(stage => <option key={stage.stageVersionId} value={stage.stageVersionId}>{stage.name} · v{stage.versionNumber}</option>)}</select></label>
+        <label>학습 장치
+          <select value={device} disabled={!stageId || pending} onChange={event => setDevice(event.target.value)}>
+            <option value="default">각 프로세서의 기본값</option>
+            <option value="gpu">GPU</option>
+            <option value="cpu">CPU</option>
+          </select>
+        </label>
         <p className="model-training-help">images·labels 입력과 model 출력이 있는 공개 스테이지를 사용합니다. 학습 매개변수는 선택한 스테이지 버전에 저장된 설정을 따릅니다.</p>
         {!stages.length && <p>선택 가능한 학습 스테이지가 없습니다. <a href="/stages/image-processing">스테이지 편집</a>에서 학습 스테이지를 준비하세요.</p>}
         <div className="model-training-actions"><button type="submit" disabled={!ready || !stageId}>{pending ? '학습 접수 중…' : '학습 실행'}</button><button type="button" onClick={() => changeTab('history')}>학습 이력으로</button></div>

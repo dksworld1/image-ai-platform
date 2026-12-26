@@ -15,6 +15,7 @@ public class MyBatisPipelineExecutionDao implements PipelineExecutionDao {
     private final SqlSession session;
     public MyBatisPipelineExecutionDao(@Qualifier("appSqlSessionTemplate") SqlSession session) { this.session=session; }
     public Run run(String id) { return session.selectOne("pipelineExecution.run",id); }
+    public Run parentOfStage(String id) { return session.selectOne("pipelineExecution.parentOfStage",id); }
     public Run lock(String id) { return session.selectOne("pipelineExecution.lock",id); }
     public List<String> running() { return session.selectList("pipelineExecution.running"); }
     public List<Input> inputs(String id) { return session.selectList("pipelineExecution.inputs",id); }

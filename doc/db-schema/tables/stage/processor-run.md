@@ -1,5 +1,7 @@
 # `processor_run` 테이블 정의
 
+V55에서 nullable BOOLEAN 컬럼을 추가했다. processor_run.use_gpu는 계획 생성 시 결정한 실제 장치다. TRUE는 GPU, FALSE는 CPU이며 이전 이력의 NULL은 해당 버전의 gpu_required로 해석한다.
+
 - 목적: 배치 노드별 실행 상태와 실제 합성 매개변수
 - 상태: V35 구현·테스트 및 local DB 적용. V49에서 GPU 대기 정보와 `FINALIZING` 추가
 - 데이터소스: app

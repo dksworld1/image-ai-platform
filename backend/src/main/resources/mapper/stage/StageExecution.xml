@@ -32,12 +32,13 @@
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
+<arg column="use_gpu" javaType="java.lang.Boolean"/>
 </constructor></resultMap>
 <insert id="insertProcessorRunRow">
 INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,
-    waiting_instance_id,waiting_deadline_at,created_at,updated_at,created_by,updated_by)
+    waiting_instance_id,waiting_deadline_at,created_at,updated_at,created_by,updated_by,use_gpu)
 VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{status},#{parametersJson,jdbcType=CLOB},
-    #{waitingInstanceId,jdbcType=VARCHAR},#{waitingDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+    #{waitingInstanceId,jdbcType=VARCHAR},#{waitingDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{useGpu,jdbcType=BOOLEAN})
 </insert>
 <resultMap id="GpuAttemptRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$GpuAttemptRow"><constructor>
 <arg column="host_id" javaType="java.lang.String"/>
@@ -139,6 +140,15 @@ VALUES(#{attemptId},#{processorRunId},#{attemptNumber},#{status},#{exitCode,jdbc
 <arg column="parameter_defaults_json" javaType="java.lang.String"/>
 <arg column="gpu_required" javaType="java.lang.Boolean"/>
 </constructor></resultMap>
+<sql id="runPluginTables">
+  FROM processor_run p JOIN processor_version v ON v.processor_version_id=p.processor_version_id
+</sql>
+<select id="runPlugin" resultMap="PluginRow">
+  SELECT v.processor_version_id,v.execution_type,v.code_ref,v.entry_point,v.runtime_ref,v.contract_version,
+         v.parameter_defaults_json,COALESCE(p.use_gpu,v.gpu_required) AS gpu_required
+  <include refid="runPluginTables"/>
+  WHERE p.processor_run_id=#{value} AND v.status='PUBLISHED'
+</select>
 <select id="plugin" resultMap="PluginRow">SELECT processor_version_id,execution_type,code_ref,entry_point,runtime_ref,contract_version,parameter_defaults_json,gpu_required FROM processor_version WHERE processor_version_id=#{value} AND status='PUBLISHED'</select>
 <select id="run" resultMap="RunRow" useCache="false" flushCache="true">SELECT * FROM stage_run WHERE run_id=#{value}</select>
 <select id="runs" resultMap="RunRow" useCache="false" flushCache="true">SELECT r.* FROM stage_run r JOIN stage_version v ON v.stage_version_id=r.stage_version_id WHERE v.stage_id=#{value} ORDER BY r.started_at DESC,r.run_id</select>
@@ -153,8 +163,8 @@ ORDER BY a.started_at,a.attempt_id
 <select id="recoverableRuns" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$RecoveryRun" useCache="false" flushCache="true">
 SELECT r.run_id, r.execution_owner_instance_id AS owner_instance_id FROM stage_run r
 WHERE r.status='RUNNING' AND r.execution_owner_instance_id IS NOT NULL
-  AND EXISTS (SELECT 1 FROM processor_run p JOIN processor_version v ON v.processor_version_id=p.processor_version_id
-              WHERE p.run_id=r.run_id AND v.gpu_required=TRUE)
+  AND EXISTS (SELECT 1 <include refid="runPluginTables"/>
+              WHERE p.run_id=r.run_id AND COALESCE(p.use_gpu,v.gpu_required)=TRUE)
 </select>
 <select id="activeGpu" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$ActiveGpu" useCache="false" flushCache="true">
 SELECT p.run_id, a.processor_run_id, a.attempt_id, l.lease_id
