@@ -1,5 +1,76 @@
 # 배포 및 서버 설정 운영
 
+## Docker 이미지 등록과 DB 이관 절차 — 설계안 · 미구현
+
+실행 호스트에 운영자가 이미지를 미리 등록하는 방식으로 계획합니다. 개발·운영 모두 이미지 파일을 전달해 `docker load`로 등록하며 Nexus에서 이미지를 내려받지 않습니다. [이미지 빌드와 사전 배포](../plans/backend/docker-plugin-runtime.md#이미지-빌드와-사전-배포)에 따라 로컬 이미지 이름과 GPU 지원 여부를 확인합니다.
+
+[ADR-114](../decisions/ADR-114-docker-image-root.md)에 따라 `application.yaml`의 `app.stage-execution.docker.image-root`에 로컬 이미지 이름의 공통 접두사(예: `image-ai`)를 지정하고 환경별 차이만 프로파일에서 재정의할 예정입니다. [조합 예시](../plans/backend/docker-plugin-runtime.md)를 참고하세요. 현재 서버에는 이 설정이 적용되지 않습니다.
+
+### 배포 단위와 역할
+
+| 담당 | 준비할 항목 |
+|---|---|
+| 운영팀 | 플랫폼 베이스 이미지 tar, 정확한 이름·태그와 이미지 ID, 대상 아키텍처, GPU 드라이버 요건, 파일 SHA-256 |
+| 플러그인 개발팀 | 베이스를 그대로 쓰거나 상속해 만든 최종 이미지 tar, 별도 플러그인 소스, 프로세서 버전 ID별 상대 이미지 이름과 코드 버전, 검증 결과 |
+| 배포 담당 | 호스트별 이미지 등록·검증, 소스 배치, Spring 루트와 DB 매핑 일치 확인, 활성화 및 롤백 |
+
+같은 실행환경을 여러 프로세서가 공유할 수 있습니다. 코드만 바뀌면 같은 이미지를 재사용합니다. 이미지 내용이 바뀌면 새 태그를 발급하고 기존 태그를 덮어쓰지 않습니다.
+
+### 1. 로컬 개발과 배포본 빌드
+
+운영팀이 제공한 파일의 SHA-256을 전달받은 값과 비교합니다. Linux에서는 `sha256sum`, PowerShell에서는 `Get-FileHash`를 사용합니다. 아래 예시는 Linux 컨테이너용이며 Windows에서는 WSL2 기반 Docker 환경을 사용합니다.
+
+```bash
+docker load -i pytorch-base.tar
+docker image inspect image-ai/pytorch:py311-cu124-v1 --format '{{.Os}}/{{.Architecture}} {{.Id}}'
+```
+
+베이스만 필요하면 DB 상대 참조는 `pytorch:py311-cu124-v1`이며 해당 tar가 최종 배포본입니다. 추가 패키지가 필요하면 [파생 이미지 예시](../plans/backend/docker-plugin-runtime.md#이미지-빌드와-사전-배포)의 FROM과 로드한 이름을 일치시킵니다. 로컬 Docker Engine의 이미지를 볼 수 있는 빌더에서 실행합니다. 베이스가 없으면 빌드를 중단합니다.
+
+```bash
+docker build --pull=false --secret id=pip_conf,src=./pip.conf -t image-ai/vision/yolo:v1 .
+docker run --rm --pull=never --entrypoint python image-ai/vision/yolo:v1 -m pip check
+docker image inspect image-ai/vision/yolo:v1 --format '{{.Os}}/{{.Architecture}} {{.Id}}'
+docker save -o yolo-v1.tar image-ai/vision/yolo:v1
+```
+
+빌드 시에만 Nexus PyPI를 사용할 수 있습니다. `--pull=false`만으로 빌더의 모든 외부 접근이 차단되지는 않습니다. 이미지 다운로드가 금지된 빌드 환경에서는 레지스트리 통신도 차단합니다. 검증된 최종 tar의 체크섬과 이미지 ID를 각각 기록합니다. 로컬 DB에는 아래 3절의 local seed로 테스트 버전을 연결합니다.
+
+### 2. 운영 호스트에 사전 등록
+
+신규 작업 접수를 중지하고 기존 작업 종료를 확인합니다. 각 실행 호스트로 같은 최종 tar를 전달하고 체크섬을 확인합니다. 파생 이미지 tar에는 부모 레이어가 포함되므로 운영 서버에서 베이스를 따로 로드하거나 재빌드할 필요가 없습니다. 같은 태그가 다른 ID로 이미 등록돼 있다면 덮어쓰지 말고 배포를 중단합니다.
+
+```bash
+docker load -i yolo-v1.tar
+docker image inspect image-ai/vision/yolo:v1 --format '{{.Os}}/{{.Architecture}} {{.Id}}'
+docker run --rm --pull=never --gpus device=GPU-여기에실제UUID --entrypoint python image-ai/vision/yolo:v1 -c "import torch; assert torch.cuda.is_available(); print(torch.ones(1, device='cuda:0').item())"
+```
+
+마지막 명령은 사용 중인 작업이 없는 검증용 GPU의 UUID로 치환합니다. `--rm`은 일회성 점검에만 사용합니다. 이미지 ID와 아키텍처를 대조하고 별도 플러그인 소스와 공통 실행기를 배치합니다. 한 호스트라도 준비되지 않으면 해당 버전을 활성화하지 않습니다.
+
+### 3. DB 마이그레이션과 버전 연결
+
+[ADR-116](../decisions/ADR-116-runtime-ref.md)에 따라 V33의 필수 `processor_version.runtime_ref`(최대 200자)를 재사용합니다. `execution_type='PYTHON_SCRIPT'`는 유지합니다. 아래는 구현 후 사용할 Docker 설정 예시입니다.
+
+```yaml
+app:
+  stage-execution:
+    execution-mode: docker
+    docker:
+      image-root: image-ai
+```
+
+1. **최초 도입** — 운영 DB를 백업하고 활성 스테이지·프로세서 버전 연결을 기록합니다. 이미지 매핑용 DDL과 기존 행 일괄 변경은 필요 없습니다. 시도별 복구 정보 저장을 위한 구조 변경은 별도로 검토합니다.
+2. **매핑** — Docker용 버전을 등록할 때 `runtimeRef`에 `vision/yolo:v1`을 전달합니다. DB의 `runtime_ref`와 루트를 조합한 `image-ai/vision/yolo:v1`이 로컬에 없으면 실행을 거부합니다. 같은 버전을 `native`에서도 사용하려면 `app.stage-execution.runtimes`에 `vision/yolo:v1`을 키로 Python 실행 파일을 연결합니다.
+3. **로컬** — 기존 `local-python` 버전을 보존합니다. `application-local.yaml`에서 추가하는 `db/seed/app/local/`의 멱등 seed로 Docker 테스트용 새 버전과 스테이지 연결을 등록합니다. 빈 DB와 기존 DB에서 모두 확인합니다.
+4. **운영** — 기본 설정은 `db/migration/app/`과 `db/seed/app/common/`만 읽습니다. 모든 환경에 존재하는 공통 버전만 공통 seed로 연결합니다. 운영 전용 버전의 DML은 별도 운영 seed 경로와 해당 프로파일의 Flyway 위치를 먼저 정의한 후 적용합니다. 현재 운영 전용 경로는 기본 로딩 대상이 아닙니다. 로컬 샘플 ID를 운영에 복사하지 않습니다.
+5. **순서** — Flyway 버전 스크립트는 번호순, 반복 seed는 그 뒤에 실행됩니다. 반복 seed가 만드는 버전을 앞선 버전 스크립트에서 갱신하지 않습니다. DB별로 한 번 이관하고 대상 ID·매핑 건수·기존 네이티브 행 보존을 검증합니다. 호스트마다 반복하는 작업은 이미지 등록입니다.
+6. **후속 배포** — 구조 변경이 없으면 추가 DDL은 필요 없습니다. 새 프로세서 버전에 새 상대 참조를 등록하고 해당 버전을 사용하는 스테이지 연결을 전환합니다. 기존 발행 버전과 과거 시도는 그대로 둡니다.
+
+### 4. 개통과 롤백
+
+모든 호스트에서 조합한 이름의 이미지 ID가 배포 기록과 일치하는지 확인합니다. 대표 작업으로 GPU 선택, 외부 소스·입력 마운트, 종료 기록, 결과 등록과 임대 반납을 검증한 뒤 접수를 재개합니다. 검증 실패 시 신규 접수를 막고 이전 스테이지 버전과 실행기 설정으로 복귀합니다. 실행 중인 시도의 이미지와 코드는 유지합니다. 이미 적용한 Flyway 파일을 수정하거나 이력 행을 삭제하지 않습니다. 데이터 보정이 필요하면 후속 이관으로 처리합니다.
+
 ## 최초 데이터셋 편집본 — 2026-12-15
 
 [app V42](database-migration.md#최초-데이터셋-편집본-v42--2026-12-15)를 적용하고 서버와 프런트를 함께 배포합니다. 이전 서버는 기준 버전 없는 편집본을 조회하지 못합니다.

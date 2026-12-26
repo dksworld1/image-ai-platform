@@ -5,6 +5,9 @@
 ## 문서 분류
 
 - [파이프라인 실행과 후속 스테이지 중복 방지](decisions/ADR-113-pipeline-execution.md)
+- [Docker 이미지 루트와 플러그인 상대 경로 분리](decisions/ADR-114-docker-image-root.md)
+- [Docker 실행 그룹과 임대 행 잠금](decisions/ADR-115-docker-execution-group.md)
+- [프로세서 실행환경 참조 재사용](decisions/ADR-116-runtime-ref.md)
 
 - [GPU 스테이지 실행 소유권과 업무 연결](decisions/ADR-112-stage-execution-ownership.md)
 
