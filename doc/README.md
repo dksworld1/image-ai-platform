@@ -113,6 +113,7 @@
 - [데이터 파일 바이너리 업로드](decisions/ADR-044-data-file-binary-upload.md): 이미지 포함 모든 형식 허용, 썸네일 미관리
 - [데이터 파일 저장명](decisions/ADR-045-data-file-storage-extension.md): UUID와 원본 확장자 보존, 기존 파일 경로 유지
 - [폴더 업로드](decisions/ADR-046-folder-upload-original-paths.md): 이미지·데이터 파일의 선택 폴더부터 원본 상대 경로 보존
+- [동일 호스트 Blue-Green 무중단 배포 제안](plans/blue-green-deployment.md)
 - [배포 및 서버 설정 운영](operations/deployment.md): 호스트 서버의 비밀정보 YAML 관리, 외부 설정 추가 및 JAR 실행·배포 절차
 - [agent의 제안](agent-suggestions.md): 승인 전 추가 기능·개선안을 분류별 목록으로 기록
 - [공통 Python 실행기](decisions/ADR-062-common-python-plugin-runner.md): 단일 run 호출·포트 딕셔너리·필수 출력 검증·이미지 회전 샘플
