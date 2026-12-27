@@ -59,7 +59,7 @@ public record StageExecutionProperties(Path workDirectory, Duration timeout, Int
 
     public enum ProcessGroupMode { AUTO, SYSTEMD, WINDOWS_JOB }
     public enum ExecutionOs { LINUX, WINDOWS }
-    public enum ExecutionGroupType { SYSTEMD, WINDOWS_JOB }
+    public enum ExecutionGroupType { SYSTEMD, WINDOWS_JOB, DOCKER }
     public record ExecutionGroup(ExecutionOs os, ExecutionGroupType type) {}
 
     public record ProcessGroup(ProcessGroupMode mode, Duration terminationGracePeriod, Duration commandTimeout) {

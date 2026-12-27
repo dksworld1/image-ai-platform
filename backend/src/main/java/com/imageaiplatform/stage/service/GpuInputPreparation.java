@@ -38,12 +38,12 @@ public class GpuInputPreparation {
     }
 
     public void prepare(RunRow run, ProcessorRunRow processor, AttemptRow attempt, Lease lease) throws IOException {
-        if (!"STARTING".equals(lease.state()) || !run.runId().equals(processor.runId())
-                || !processor.processorRunId().equals(attempt.processorRunId()) || !attempt.attemptId().equals(lease.attemptId()))
+        if (lease!=null && (!"STARTING".equals(lease.state()) || !run.runId().equals(processor.runId())
+                || !processor.processorRunId().equals(attempt.processorRunId()) || !attempt.attemptId().equals(lease.attemptId())))
             throw new IllegalArgumentException("GPU 임대와 실행 시도가 일치하지 않습니다.");
         var version = processor.processorVersionId();
         var plugin = runs.runPlugin(processor.processorRunId());
-        if (plugin == null || !Boolean.TRUE.equals(plugin.gpuRequired()) || !"PYTHON_SCRIPT".equals(plugin.executionType())
+        if (plugin == null || (lease!=null)!=Boolean.TRUE.equals(plugin.gpuRequired()) || !"PYTHON_SCRIPT".equals(plugin.executionType())
                 || !"2".equals(plugin.contractVersion()))
             throw new IllegalArgumentException("지원하지 않는 GPU 실행 계약입니다.");
         var directory = createDirectory(run, attempt);
@@ -73,7 +73,7 @@ public class GpuInputPreparation {
         var parameters = ProcessorRequest.object(processor.parametersJson());
         var request = ProcessorRequest.create(directory, plugin.contractVersion(), parameters, inputs, ports,
                 definitions.processorOutputs(version), runs).body();
-        request.put("gpu", Map.of("leaseId", lease.leaseId(), "deviceUuid", lease.gpuUuid(), "reservedMiB", lease.reservedMib()));
+        if(lease!=null && !"DOCKER".equals(run.executionMode())) request.put("gpu", Map.of("leaseId", lease.leaseId(), "deviceUuid", lease.gpuUuid(), "reservedMiB", lease.reservedMib()));
         var logging = settings.pluginLogging();
         var options = new LinkedHashMap<String,Object>();
         options.put("level", logging.level());
@@ -81,10 +81,12 @@ public class GpuInputPreparation {
         options.put("maxTotalSizeMiB", logging.maxTotalSizeMib());
         request.put("execution", Map.of("logging", options));
         Files.write(directory.resolve("request.json"), ProcessorRequest.JSON.writeValueAsBytes(request), StandardOpenOption.CREATE_NEW);
+        var scripts="DOCKER".equals(run.executionMode())
+                ? Files.createDirectory(directory.resolveSibling(attempt.attemptId()+"-runtime")) : directory;
         for (String script : new String[]{"plugin_runner.py", "plugin_logs.py", "plugin_supervisor.py", "windows_job.py"}) {
             try (var source = GpuInputPreparation.class.getResourceAsStream("/python/" + script)) {
                 if (source == null) throw new IOException("공통 실행 파일이 없습니다: " + script);
-                Files.copy(source, directory.resolve(script));
+                Files.copy(source, scripts.resolve(script));
             }
         }
         Files.createFile(directory.resolve("launch.ready"));

@@ -34,19 +34,20 @@ public class GpuRecoveryScheduler {
     private final PipelineExecutionService pipelines;
     private final StageExecutionProperties settings;
     private final Duration interval;
+    private final DockerAttemptService docker;
     private final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("gpu-recovery-").factory());
 
     public GpuRecoveryScheduler(JavaInstanceRegistry instances,JavaInstanceLiveness liveness,GpuLeaseDao leases,
             StageExecutionDao runs,GpuExecutionService execution,GpuCompletionService completion,
             StageExecutionService stages,StageExecutionProperties settings,ModelTrainingService training,ModelInferenceService inference,
-            PipelineExecutionService pipelines,
+            PipelineExecutionService pipelines,DockerAttemptService docker,
             @Value("${app.stage-execution.recovery-interval}") Duration interval) {
         this.instances=instances;this.liveness=liveness;this.leases=leases;this.runs=runs;
         this.execution=execution;this.completion=completion;this.stages=stages;this.settings=settings;
         this.training=training;this.inference=inference;this.pipelines=pipelines;
         if(!interval.isPositive()) throw new IllegalArgumentException("복구 주기는 양수여야 합니다.");
-        this.interval=interval;
+        this.interval=interval; this.docker=docker;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -68,7 +69,7 @@ public class GpuRecoveryScheduler {
                         else execution.expireUnstarted(item.runId(),item.processorRunId(),lease);
                     } else if("RUNNING".equals(lease.state())) {
                         // 살아 있는 실행기의 RUNNING 커밋 직후에는 OS 시작이 아직 진행 중일 수 있다.
-                        if(!liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current)
+                        if(attempt.gpu().terminationRequestedAt()==null && !liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current)
                                 && attempt.gpu().executionDeadlineAt().isAfter(leases.now())) continue;
                         completion.reconcile(item.runId(),attempt);
                     }
@@ -76,6 +77,8 @@ public class GpuRecoveryScheduler {
                     log.warn("GPU 시도 {} 복구를 다음 주기에 재확인합니다.",item.attemptId(),failure);
                 }
             }
+            try { docker.sweep(current.hostId()); }
+            catch(RuntimeException failure) { log.warn("Docker 정리 주기 실패",failure); }
             for(var run:runs.recoverableRuns()) {
                 try { stages.recover(run); }
                 catch(RuntimeException failure) { log.warn("스테이지 {} 복구를 재확인합니다.",run.runId(),failure); }

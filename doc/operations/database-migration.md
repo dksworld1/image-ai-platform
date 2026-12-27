@@ -339,3 +339,7 @@ V23__create_dataset_files.sql은 dataset_file과 dataset_file_history의 구조�
 ## V56 GPU 감시 명령 보존
 
 앱 DB의 `processor_attempt.monitor_executable`은 Windows Job 감시용 Python 실행 명령입니다. 기존 행과 Linux·CPU 시도에는 NULL을 허용합니다. 과거 명령을 추정해 채우지 않습니다.
+
+## V57 Docker 실행
+
+앱 DB의 pipeline_run과 stage_run에 execution_mode를 추가하고 기존 행은 NATIVE로 유지합니다. processor_attempt에 Docker 식별자, 승인 및 정리 기록을 추가합니다. [ADR-126](../decisions/ADR-126-running-termination.md)에 따라 기존 코드가 생성하지 않던 CLEANING은 허용하지 않습니다. 적용 전 gpu_lease에서 해당 행을 확인하고 발견되면 실제 실행과 장치 사용 여부를 확인한 후 이관해야 합니다. V57은 미확인 임대를 자동 반납하지 않습니다.

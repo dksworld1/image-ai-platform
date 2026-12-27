@@ -46,7 +46,13 @@ public class GpuLeaseService {
     /** 새 예약의 커밋을 확인한 호출자에게만 임대를 반환한다. 탐색 중에는 DB 잠금을 유지하지 않는다. */
     @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public Optional<Lease> reserve(String runId, String processorRunId, String attemptId, String workRootKey) {
-        var group = settings.processGroup().resolve();
+        var run=runs.run(runId);
+        if(run==null) return Optional.empty();
+        var group = "DOCKER".equals(run.executionMode())
+                ? Optional.of(new StageExecutionProperties.ExecutionGroup(
+                    System.getProperty("os.name").startsWith("Windows") ? StageExecutionProperties.ExecutionOs.WINDOWS
+                            : StageExecutionProperties.ExecutionOs.LINUX,StageExecutionProperties.ExecutionGroupType.DOCKER))
+                : settings.processGroup().resolve();
         if (group.isEmpty()) return Optional.empty();
         if (!settings.workRootKey().equals(workRootKey) || attemptId == null || attemptId.isBlank())
             throw new IllegalArgumentException("시도 ID와 작업 루트 키가 필요합니다.");
@@ -136,7 +142,7 @@ public class GpuLeaseService {
             return null;
         }
         if (leases.claim(claim) != 1) return null;
-        String monitor = group.os() == StageExecutionProperties.ExecutionOs.WINDOWS
+        String monitor = group.type()==StageExecutionProperties.ExecutionGroupType.WINDOWS_JOB && group.os() == StageExecutionProperties.ExecutionOs.WINDOWS
                 ? settings.runtimes().stream().filter(runtime -> runtime.runtimeRef().equals(job.runtimeRef()))
                     .map(StageExecutionProperties.RuntimeSpec::executable).findFirst().orElse(null)
                 : null;

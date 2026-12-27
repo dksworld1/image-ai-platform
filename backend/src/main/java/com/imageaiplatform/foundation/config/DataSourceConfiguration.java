@@ -2,7 +2,9 @@ package com.imageaiplatform.foundation.config;
 
 import javax.sql.DataSource;
 import com.zaxxer.hikari.HikariDataSource;
+import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.apache.ibatis.session.defaults.DefaultSqlSessionFactory;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -107,6 +109,14 @@ public class DataSourceConfiguration {
     SqlSessionTemplate appSqlSessionTemplate(
             @Qualifier("appSqlSessionFactory") SqlSessionFactory sqlSessionFactory) {
         return new SqlSessionTemplate(sqlSessionFactory);
+    }
+
+    @Bean
+    SqlSessionTemplate appBatchSqlSessionTemplate(
+            @Qualifier("appSqlSessionFactory") SqlSessionFactory appFactory) {
+        // Spring은 팩토리별로 세션을 바인딩한다. 매퍼와 트랜잭션 연결은 공유하고 실행기만 분리한다.
+        var batchFactory = new DefaultSqlSessionFactory(appFactory.getConfiguration());
+        return new SqlSessionTemplate(batchFactory, ExecutorType.BATCH);
     }
 
     @Bean

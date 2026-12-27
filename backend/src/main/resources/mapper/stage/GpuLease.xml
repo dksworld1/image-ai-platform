@@ -14,7 +14,7 @@
     SELECT COALESCE(MAX(a.attempt_number),0)+1
     FROM processor_attempt a LEFT JOIN gpu_lease l ON l.attempt_id=a.attempt_id
     WHERE a.processor_run_id=#{value}
-    HAVING COUNT(*)=COUNT(CASE WHEN a.status='FAILED' AND a.execution_group_id IS NULL
+    HAVING COUNT(*)=COUNT(CASE WHEN a.status='FAILED' AND (a.execution_group_id IS NULL OR (a.execution_group_type='DOCKER' AND a.execution_approved_at IS NULL))
                                AND l.state='RELEASED' THEN 1 END)
   </select>
   <select id="inputs" resultType="com.imageaiplatform.stage.domain.GpuLeaseRows$Input" useCache="false" flushCache="true">
@@ -61,7 +61,7 @@
   </sql>
   <sql id="unstarted">
     attempt_id=#{lease.attemptId} AND processor_run_id=#{processorRunId}
-    AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING' AND execution_group_id IS NULL
+    AND owner_instance_id=#{lease.ownerInstanceId} AND status='RUNNING' AND (execution_group_id IS NULL OR (execution_group_type='DOCKER' AND execution_approved_at IS NULL))
   </sql>
   <update id="startPreparing">
     UPDATE gpu_lease SET state='STARTING', starting_at=#{now}, preparation_deadline_at=#{deadline},

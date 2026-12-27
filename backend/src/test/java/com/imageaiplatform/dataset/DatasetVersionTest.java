@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.imageaiplatform.auth.service.JwtTokenService;
+import com.imageaiplatform.dataset.dao.DatasetLabelDao;
+import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot;
+import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Assignment;
+import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Image;
+import com.imageaiplatform.dataset.domain.DatasetLabelSnapshot.Version;
 import com.imageaiplatform.dataset.service.DatasetVersionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,7 +17,11 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -57,6 +66,7 @@ class DatasetVersionTest {
     @Autowired @Qualifier("appDataSource") DataSource source;
     @Autowired @Qualifier("appTransactionManager") PlatformTransactionManager transactions;
     @Autowired JwtTokenService tokens;
+    @Autowired DatasetLabelDao labelDao;
     @Autowired DatasetVersionService service;
     JdbcTemplate jdbc;MockMvc mvc;byte[] png;
     final ObjectMapper json=new ObjectMapper();
@@ -147,6 +157,39 @@ class DatasetVersionTest {
                 .andExpect(jsonPath("$[0].settings.오염.color").value("#1080fa"))
                 .andExpect(jsonPath("$[0].settings.오염.attributes[0].defaultValue").value("B"));
         mvc.perform(get(path).header("Authorization", bearer("outsider"))).andExpect(status().isForbidden());
+    }
+
+    @Test void labelBatchRollback() throws Exception {
+        var imageId = upload("images", "batch.png", png, false, "").get("imageId").asText();
+        var versionId = version("d").get("versionId").asText();
+        var names = IntStream.range(0, 2000).mapToObj(i -> "L" + i).toList();
+        var assignments = names.stream().map(name -> new Assignment(name, null)).toList();
+        var version = new Version("batch", 1, "batch", OffsetDateTime.now());
+        var snapshot = new DatasetLabelSnapshot(version, names,
+                List.of(new Image(imageId, null, assignments)), Map.of(), null);
+        var tx = new TransactionTemplate(transactions);
+
+        // 마지막 배치의 중복 키 오류가 앞서 flush된 정의와 일반 세션의 버전 행까지 취소해야 한다.
+        var invalid = new ArrayList<>(assignments);
+        invalid.add(assignments.getFirst());
+        var broken = new DatasetLabelSnapshot(version, names,
+                List.of(new Image(imageId, null, invalid)), Map.of(), null);
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> labelDao.insert(versionId, broken, "creator")))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(labelDao.find(versionId, "batch")).isNull();
+
+        tx.executeWithoutResult(s -> {
+            labelDao.insert(versionId, snapshot, "creator");
+            assertThat(labelDao.find(versionId, "batch").images().getFirst().labels()).hasSize(2000);
+        });
+        var empty = new DatasetLabelSnapshot(version, List.of(),
+                List.of(new Image(imageId, null, List.of())), Map.of(), null);
+        tx.executeWithoutResult(s -> {
+            labelDao.overwrite(versionId, snapshot, empty, OffsetDateTime.now(), "member");
+            assertThat(labelDao.find(versionId, "batch").images().getFirst().labels()).isEmpty();
+            s.setRollbackOnly();
+        });
+        assertThat(labelDao.find(versionId, "batch").images().getFirst().labels()).hasSize(2000);
     }
 
     @Test void overwritesOnlyTheSelectedLabelVersion() throws Exception {

@@ -8,11 +8,13 @@
 
 [로컬 이미지 목록](../../backend/script/docker/images.json)의 `image-ai/pytorch-sklearn:torch251-cu124-v1`은 [빌드 스크립트](../../backend/script/docker/build-pytorch-sklearn.ps1)로 생성합니다. RTX 3060 Ti에서 scikit-learn 분류와 PyTorch CUDA 연산을 확인했습니다. 베이스의 ninja 플랫폼 경고는 그대로 남아 있습니다.
 
-## Docker 이미지 등록과 DB 이관 절차 — 설계안 · 미구현
+## Docker 이미지 등록과 DB 이관 절차
 
-실행 호스트에 운영자가 이미지를 미리 등록하는 방식으로 계획합니다. 개발·운영 모두 이미지 파일을 전달해 `docker load`로 등록하며 Nexus에서 이미지를 내려받지 않습니다. [이미지 빌드와 사전 배포](../plans/backend/docker-plugin-runtime.md#이미지-빌드와-사전-배포)에 따라 로컬 이미지 이름과 GPU 지원 여부를 확인합니다.
+실행 호스트에 운영자가 이미지를 미리 등록합니다. 개발·운영 모두 이미지 파일을 전달해 `docker load`로 등록하며 Nexus에서 이미지를 내려받지 않습니다. [이미지 빌드와 사전 배포](../plans/backend/docker-plugin-runtime.md#이미지-빌드와-사전-배포)에 따라 로컬 이미지 이름과 GPU 지원 여부를 확인합니다.
 
-[ADR-114](../decisions/ADR-114-docker-image-root.md)에 따라 `application.yaml`의 `app.stage-execution.docker.image-root`에 로컬 이미지 이름의 공통 접두사(예: `image-ai`)를 지정하고 환경별 차이만 프로파일에서 재정의할 예정입니다. [조합 예시](../plans/backend/docker-plugin-runtime.md)를 참고하세요. 현재 서버에는 이 설정이 적용되지 않습니다.
+[ADR-114](../decisions/ADR-114-docker-image-root.md)에 따라 `application.yaml`의 `app.stage-execution.docker.image-root`에 로컬 이미지 이름의 공통 접두사(예: `image-ai`)를 지정하고 환경별 차이만 프로파일에서 재정의합니다. [조합 예시](../plans/backend/docker-plugin-runtime.md)를 참고하세요. 기본 모드는 native이며 Docker 사용 시 백엔드 계정에 로컬 Docker CLI 및 엔진 접근 권한이 필요합니다.
+
+Linux에서 백엔드는 비루트 서비스 계정으로 실행합니다. `app.stage-execution.docker.os.user`와 `os.group`을 서비스 계정의 UID와 기본 GID에 맞춥니다. 기본값은 각각 `"1000"`입니다. 실행기는 기동 시 두 값을 조합해 Linux의 `docker create --user 1000:1000`에 사용합니다. 이름을 지정하면 Docker가 이미지 안에서 해당 사용자와 그룹을 찾으므로 모든 대상 이미지에서 같은 UID와 GID로 등록된 이름을 사용합니다. 사용자 `root`와 UID 0은 허용하지 않습니다. Windows에서는 이미지의 기본 계정을 유지합니다. 해당 계정으로 플러그인과 공통 실행기 파일을 읽고 작업 디렉터리에 쓸 수 있어야 합니다. 이미지의 Python과 패키지도 이 사용자로 실행 가능해야 합니다. 복구 JVM도 같은 UID로 실행해 소유자만 읽을 수 있는 `exit.json`을 확인할 수 있게 합니다.
 
 ### 배포 단위와 역할
 
@@ -58,7 +60,7 @@ docker run --rm --pull=never --gpus device=GPU-여기에실제UUID --entrypoint 
 
 ### 3. DB 마이그레이션과 버전 연결
 
-[ADR-116](../decisions/ADR-116-runtime-ref.md)에 따라 V33의 필수 `processor_version.runtime_ref`(최대 200자)를 재사용합니다. `execution_type='PYTHON_SCRIPT'`는 유지합니다. 아래는 구현 후 사용할 Docker 설정 예시입니다.
+[ADR-116](../decisions/ADR-116-runtime-ref.md)에 따라 V33의 필수 `processor_version.runtime_ref`(최대 200자)를 재사용합니다. `execution_type='PYTHON_SCRIPT'`는 유지합니다. 아래는 Docker 설정 예시입니다.
 
 ```yaml
 app:
@@ -66,9 +68,19 @@ app:
     execution-mode: docker
     docker:
       image-root: image-ai
+      python: python
+      os:
+        user: "1000"
+        group: "1000"
 ```
 
-1. **최초 도입** — 운영 DB를 백업하고 활성 스테이지·프로세서 버전 연결을 기록합니다. 이미지 매핑용 DDL과 기존 행 일괄 변경은 필요 없습니다. 시도별 복구 정보 저장을 위한 구조 변경은 별도로 검토합니다.
+[ADR-122](../decisions/ADR-122-execution-mode-cleanup.md)에 따라 설정 변경이 새 파이프라인에만 적용됩니다. 기존 실행의 후속 단계가 끝날 때까지 원래 런타임과 이미지를 유지합니다. GPU 반납 후에도 미정리 컨테이너가 남을 수 있으므로 모드 전환 후 Docker 접근을 중단하기 전에 CPU·GPU 양쪽의 정리 완료를 확인합니다.
+
+[ADR-124](../decisions/ADR-124-container-absence.md)의 장기 미발견 기본값은 `app.stage-execution.docker.cleanup` 아래 `absence-confirmation-duration: 24h`와 `absence-confirmation-count: 3`입니다. 두 조건과 최종 부재 확인이 모두 필요합니다. 데몬 장애나 대상 불일치가 계속되면 연결 대상과 권한을 점검합니다. ABSENT_CONFIRMED는 실제 삭제 시각을 보증하지 않습니다.
+
+[ADR-125](../decisions/ADR-125-runtime-recovery.md) 적용 후에는 Docker 연결 대상 변경이나 재설치 전에 기존 데몬에서 실행과 정리가 끝났는지 확인합니다. 저장한 데몬 ID가 다르면 자동 삭제와 부재 확정이 중단됩니다. 기존 ID를 새 값으로 덮어쓰지 말고 원래 연결 대상과 잔존 작업을 확인합니다.
+
+1. **최초 도입** — 운영 DB를 백업하고 활성 스테이지·프로세서 버전 연결을 기록합니다. 이미지 매핑용 DDL은 필요 없습니다. 실행 모드와 컨테이너 정리 기록용 V57을 적용하고 도입 전 파이프라인의 모드는 NATIVE로 이관합니다.
 2. **매핑** — Docker용 버전을 등록할 때 `runtimeRef`에 `vision/yolo:v1`을 전달합니다. DB의 `runtime_ref`와 루트를 조합한 `image-ai/vision/yolo:v1`이 로컬에 없으면 실행을 거부합니다. 같은 버전을 `native`에서도 사용하려면 `app.stage-execution.runtimes`에 `vision/yolo:v1`을 키로 Python 실행 파일을 연결합니다.
 3. **로컬** — 기존 `local-python` 버전을 보존합니다. `application-local.yaml`에서 추가하는 `db/seed/app/local/`의 멱등 seed로 Docker 테스트용 새 버전과 스테이지 연결을 등록합니다. 빈 DB와 기존 DB에서 모두 확인합니다.
 4. **운영** — 기본 설정은 `db/migration/app/`과 `db/seed/app/common/`만 읽습니다. 모든 환경에 존재하는 공통 버전만 공통 seed로 연결합니다. 운영 전용 버전의 DML은 별도 운영 seed 경로와 해당 프로파일의 Flyway 위치를 먼저 정의한 후 적용합니다. 현재 운영 전용 경로는 기본 로딩 대상이 아닙니다. 로컬 샘플 ID를 운영에 복사하지 않습니다.

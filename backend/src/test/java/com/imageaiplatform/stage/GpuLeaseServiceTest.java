@@ -59,6 +59,9 @@ class GpuLeaseServiceTest {
     @Autowired StageExecutionProperties settings;
     @MockitoSpyBean GpuLeaseDao dao;
     @MockitoBean GpuDiscovery discovery;
+    @MockitoBean com.imageaiplatform.stage.domain.DockerClient docker;
+    @Autowired com.imageaiplatform.stage.service.DockerAttemptService dockerService;
+    @Autowired com.imageaiplatform.stage.dao.DockerAttemptDao dockerStore;
     @MockitoBean GpuInputPreparation preparation;
     @MockitoBean GpuExecutionEvidence evidence;
     @MockitoBean JavaInstanceRegistry registry;
@@ -264,6 +267,49 @@ class GpuLeaseServiceTest {
         assertReleased("FAILED", "FAILED");
         assertThat(dao.leaseForAttempt("a1").reason()).isEqualTo("INPUT_IO_ERROR");
         assertThat(runs.attempts("r1").getFirst().error()).isEqualTo("입력 파일에 접근할 권한이 없습니다.");
+    }
+
+    @Test void dockerNamedButNeverStartedCanRecoverAndConfirmAbsence() {
+        jdbc.update("UPDATE stage_run SET execution_mode='DOCKER' WHERE run_id='r1'");
+        try {
+            var starting=execution.prepare("r1","p1",reserve()).orElseThrow();
+            var target=new com.imageaiplatform.stage.domain.DockerClient.Target("a1","name","daemon","image",null,starting.leaseId());
+            dockerStore.name(target);
+            assertThat(execution.recoverUnstarted("r1","p1",starting)).isTrue();
+            assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
+            var absent=new com.imageaiplatform.stage.domain.DockerClient.Container(null,"absent");
+            when(docker.inspect(target)).thenReturn(absent);
+            dockerService.cleanup("a1");
+            dockerService.cleanup("a1");
+            assertThat(dockerStore.job("a1").count()).isOne();
+            jdbc.update("UPDATE processor_attempt SET container_absent_since=?,container_last_checked_at=?,container_absence_count=2 WHERE attempt_id='a1'",
+                    dao.now().minusHours(25),dao.now().minusMinutes(1));
+            dockerService.cleanup("a1");
+            assertThat(dockerStore.job("a1").reason()).isEqualTo("ABSENT_CONFIRMED");
+            assertThat(jdbc.queryForObject("SELECT container_deleted_at IS NULL FROM processor_attempt WHERE attempt_id='a1'",Boolean.class)).isTrue();
+            when(docker.inspect(target)).thenReturn(new com.imageaiplatform.stage.domain.DockerClient.Container("late","created"));
+            dockerService.cleanup("a1");
+            assertThat(dockerStore.job("a1").reason()).isNull();
+            assertThat(dockerStore.job("a1").target().id()).isEqualTo("late");
+            assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
+        } finally { jdbc.update("UPDATE stage_run SET execution_mode='NATIVE' WHERE run_id='r1'"); }
+    }
+
+    @Test void terminationIntentKeepsRunningUntilStopped() {
+        var starting=execution.prepare("r1","p1",reserve()).orElseThrow();
+        execution.authorizeStart("r1","p1",starting).orElseThrow();
+        jdbc.update("UPDATE processor_attempt SET execution_deadline_at=? WHERE attempt_id='a1'",dao.now().minusSeconds(1));
+        var stoppedAt=dao.now();
+        when(evidence.inspect(any(),any(),anyString(),any())).thenReturn(
+                new GpuExecutionEvidence.Decision(false,false,true,null,"EXECUTION_ACTIVE"),
+                new GpuExecutionEvidence.Decision(true,false,true,stoppedAt,"EXECUTION_TIMEOUT"));
+        assertThat(completion.reconcile("r1",dao.lockAttempt("a1"))).isEqualTo(GpuCompletionService.Outcome.PENDING);
+        assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RUNNING");
+        var saved=dao.lockAttempt("a1");
+        assertThat(saved.gpu().terminationRequestedAt()).isNotNull();
+        assertThat(completion.reconcile("r1",saved)).isEqualTo(GpuCompletionService.Outcome.FAILED);
+        assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
+        assertThat(dao.lockAttempt("a1").gpu().terminationRequestedAt()).isEqualTo(saved.gpu().terminationRequestedAt());
     }
 
     @Test void revokedPermissionAfterPreparationPreventsStart() {

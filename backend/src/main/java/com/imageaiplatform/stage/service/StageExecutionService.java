@@ -22,6 +22,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -37,6 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @EnableConfigurationProperties(StageExecutionProperties.class)
 public class StageExecutionService {
+    @org.springframework.beans.factory.annotation.Value("${app.stage-execution.execution-mode:native}")
+    private com.imageaiplatform.stage.domain.ExecutionMode executionMode;
     private static final String PERMISSION_DENIED = "PERMISSION_DENIED";
     private final PipelineExecutionDao pipelines;
     private final StageService stages;private final StageDao definitions;private final StageExecutionDao dao;
@@ -47,21 +50,22 @@ public class StageExecutionService {
     private final GpuExecutionEvidence evidence;
     private final GpuLeaseDao leases;
     private final JavaInstanceRegistry instances;
+    private final DockerAttemptService docker;
     private final GpuExecutionService gpuExecution;
     private final JavaInstanceLiveness liveness;
     public StageExecutionService(PipelineExecutionDao pipelines,StageService stages,StageDao definitions,StageExecutionDao dao,ArtifactService artifacts,
             ProcessorAccessService processorAccess,PythonScriptRunner runner,StageExecutionProperties settings,StageExecutionCoordinator coordinator,
             GpuNodeExecutor gpuExecutor,GpuExecutionEvidence evidence,GpuLeaseDao leases,JavaInstanceRegistry instances,
-            GpuExecutionService gpuExecution,JavaInstanceLiveness liveness,
+            GpuExecutionService gpuExecution,JavaInstanceLiveness liveness,DockerAttemptService docker,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager){
         this.pipelines=pipelines;this.stages=stages;this.definitions=definitions;this.dao=dao;this.artifacts=artifacts;
-        this.processorAccess=processorAccess;this.runner=runner;this.settings=settings;this.coordinator=coordinator;this.transaction=new TransactionTemplate(manager);
+        this.processorAccess=processorAccess;this.runner=runner;this.settings=settings;this.coordinator=coordinator;this.docker=docker;this.transaction=new TransactionTemplate(manager);
         this.gpuExecutor=gpuExecutor;this.evidence=evidence;this.leases=leases;
         this.instances=instances;
         this.gpuExecution=gpuExecution;this.liveness=liveness;
     }
     private record ProcessorContext(String processorRunId, PluginRow plugin, PythonScriptRunner.Launch launch,
-                                    String parametersJson) {}
+                                    String parametersJson,boolean docker) {}
     private record StageContext(PipelineExecutionContext pipeline, RunRow run, StageDefinition definition,
                                 Map<String,ProcessorContext> processors, Map<String,String> inputs) {
         StageContext {
@@ -75,29 +79,29 @@ public class StageExecutionService {
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
     @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Detail execute(String stageId,String versionId,Request request){
-        return admit(stageId,versionId,request,false,id->{},null);
+        return admit(stageId,versionId,request,false,id->{},null,executionMode.name());
     }
 
     /** 업무 실행 연결을 스테이지 접수와 같은 트랜잭션에서 확정한다. */
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
     @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Detail executeLinked(String stageId,String versionId,Request request,Boolean useGpu,java.util.function.Consumer<String> link) {
-        return admit(stageId,versionId,request,false,link,useGpu);
+        return admit(stageId,versionId,request,false,link,useGpu,executionMode.name());
     }
 
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
     @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Detail accept(String stageId,String versionId,Request request) {
-        return admit(stageId,versionId,request,true,id->{},null);
+        return admit(stageId,versionId,request,true,id->{},null,executionMode.name());
     }
 
     /** 상위 실행 행을 잠근 트랜잭션에서 스테이지 실행과 연결을 함께 저장한다. */
     @org.springframework.transaction.annotation.Transactional("appTransactionManager")
     public Detail acceptPipeline(String stageId,String versionId,Request request,PipelineExecutionContext context,java.util.function.Consumer<String> link) {
-        return admit(stageId,versionId,request,true,link,context.useGpu());
+        return admit(stageId,versionId,request,true,link,context.useGpu(),context.executionMode());
     }
 
-    private Detail admit(String stageId,String versionId,Request request,boolean asynchronous,java.util.function.Consumer<String> link,Boolean useGpu) {
+    private Detail admit(String stageId,String versionId,Request request,boolean asynchronous,java.util.function.Consumer<String> link,Boolean useGpu,String mode) {
         require(settings.workDirectory()!=null&&settings.timeout()!=null&&!settings.timeout().isNegative()&&!settings.timeout().isZero()&&settings.maxLogBytes()!=null&&settings.maxLogBytes()>0&&settings.maxLogBytes()<=1048576,"실행 작업 경로·제한 시간·로그 설정을 확인해 주세요.");
         var definition=stages.get(stageId,versionId);
         var actor=actor();
@@ -114,7 +118,7 @@ public class StageExecutionService {
                 boolean required=definitions.processorInputs(node.processorVersionId()).stream().anyMatch(p->p.portName().equals(b.targetPort())&&Boolean.TRUE.equals(p.required()));
                 require(!required||request.inputs().containsKey(b.inputKey()),"필수 외부 입력이 없습니다: "+b.inputKey());
             }
-            var value=new RunRow(runId,versionId,definition.stage().workspaceId(),"RUNNING",null,time,null,time,time,actor,actor);dao.insertRunRow(value);
+            var value=new RunRow(runId,versionId,definition.stage().workspaceId(),"RUNNING",null,time,null,time,time,actor,actor,mode);dao.insertRunRow(value);
             var ownership=new HashMap<String,Object>();
             ownership.put("runId",runId);ownership.put("owner",instances.current().instanceId());
             ownership.put("previous",null);ownership.put("now",time);ownership.put("actor",actor);
@@ -128,7 +132,7 @@ public class StageExecutionService {
                 var plugin=dao.plugin(node.processorVersionId());
                 require(plugin!=null,"공개된 프로세서 버전이 필요합니다.");
                 Boolean gpu=useGpu!=null ? useGpu : plugin.gpuRequired();
-                if(Boolean.TRUE.equals(gpu) && settings.processGroup().resolve().isEmpty())
+                if(!"DOCKER".equals(mode) && Boolean.TRUE.equals(gpu) && settings.processGroup().resolve().isEmpty())
                     throw new StageConflictException("현재 OS와 GPU 실행 그룹 설정이 일치하지 않습니다.");
                 var parameters=new LinkedHashMap<>(ProcessorRequest.object(plugin.parameterDefaultsJson()));
                 parameters.putAll(node.parameters());
@@ -172,7 +176,7 @@ public class StageExecutionService {
             var plugin=dao.runPlugin(processor.processorRunId());
             if(pipeline!=null && pipeline.useGpu()!=null && !pipeline.useGpu().equals(plugin.gpuRequired()))
                 throw new StageConflictException("저장된 프로세서 장치와 파이프라인 정책이 일치하지 않습니다.");
-            plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,recovery?null:runner.resolve(plugin),processor.parametersJson()));
+            plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,recovery?null:runner.resolve(plugin,"DOCKER".equals(run.executionMode())),processor.parametersJson(),"DOCKER".equals(run.executionMode())));
         }
         var inputs=new LinkedHashMap<String,String>();
         var stored=dao.inputs(run.runId());
@@ -207,32 +211,34 @@ public class StageExecutionService {
                     ports.stream().filter(p->p.portId().equals(output.processorOutputId())).findFirst()
                             .ifPresent(p->outputs.put(p.portName(),output.artifactId()));
                 }
-                return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(outputs,null));
+                return CompletableFuture.completedFuture(new NodeResult(outputs,null));
             }
             if("FINALIZING".equals(existing.status()) || "RUNNING".equals(existing.status())) {
                 var attempt=dao.attempts(runId).stream().filter(a->a.processorRunId().equals(plan.processorRunId())
-                        && ("RUNNING".equals(a.status())||"FINALIZING".equals(a.status()))).findFirst().orElse(null);
+                        && ("STARTING".equals(a.status())||"RUNNING".equals(a.status())||"FINALIZING".equals(a.status()))).findFirst().orElse(null);
                 if(attempt==null || attempt.gpu()==null)
-                    return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 실행 상태를 확인할 수 없습니다."));
+                    return CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 실행 상태를 확인할 수 없습니다."));
                 if("FINALIZING".equals(attempt.status()))
-                    return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeGpu(run,plan,id));
+                    return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeAttempt(run,plan,id));
+                if(plan.docker() && !Boolean.TRUE.equals(plan.plugin().gpuRequired()))
+                    return finishDockerCpu(run,plan,attempt.attemptId());
                 var lease=leases.leaseForAttempt(attempt.attemptId());
                 if(lease!=null && ("RESERVED".equals(lease.state())||"STARTING".equals(lease.state()))) {
                     if(liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),instances.current())
                             && gpuExecution.recoverUnstarted(runId,plan.processorRunId(),lease))
-                        return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),id->finalizeGpu(run,plan,id));
+                        return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),id->finalizeAttempt(run,plan,id));
                 }
                 if(lease!=null && "RUNNING".equals(lease.state()))
-                    return gpuExecutor.resume(runId,attempt,id->finalizeGpu(run,plan,id));
+                    return gpuExecutor.resume(runId,attempt,id->finalizeAttempt(run,plan,id));
                 if(lease!=null && "RELEASED".equals(lease.state()) && "FINALIZING".equals(attempt.status()))
-                    return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeGpu(run,plan,id));
-                return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 GPU 임대 상태를 확인할 수 없습니다."));
+                    return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeAttempt(run,plan,id));
+                return CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 GPU 임대 상태를 확인할 수 없습니다."));
             }
             if(!"WAITING".equals(existing.status()))
-                return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 프로세서 실행이 실패했습니다."));
+                return CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 프로세서 실행이 실패했습니다."));
             if(Boolean.TRUE.equals(plan.plugin().gpuRequired()))
-                return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),attemptId->finalizeGpu(run,plan,attemptId));
-            return java.util.concurrent.CompletableFuture.completedFuture(executeProcessor(run,plan,Map.copyOf(inputs)));
+                return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),attemptId->finalizeAttempt(run,plan,attemptId));
+            return executeProcessor(run,plan,Map.copyOf(inputs));
         });
         if(scheduled.error()!=null) {
             tx(()->{dao.skipWaiting(values(runId,"SKIPPED",scheduled.error()));dao.finishRun(values(runId,"FAILED",scheduled.error()));return null;});
@@ -257,9 +263,10 @@ public class StageExecutionService {
 
     }
 
-    private NodeResult executeProcessor(RunRow run,ProcessorContext plan,Map<String,String> inputs) {
+    private CompletableFuture<NodeResult> executeProcessor(RunRow run,ProcessorContext plan,Map<String,String> inputs) {
         var runId=run.runId();var attemptId=id();var actor=run.createdBy();
         boolean attemptStarted=false;
+        boolean dockerManaged=false;
         PythonScriptRunner.Result result=null;
         try {
             var ports=definitions.processorInputs(plan.plugin().processorVersionId());
@@ -269,10 +276,17 @@ public class StageExecutionService {
                     throw new AccessDeniedException("상위 실행이 종료되었습니다.");
                 checkRunAccess(run);
                 var at=now();dao.processorStatus(values(plan.processorRunId(),"RUNNING",null));
-                dao.insertAttemptRow(new AttemptRow(attemptId,plan.processorRunId(),1,"RUNNING",null,"","",null,at,null,null,at,at,actor,actor));
+                dao.insertAttemptRow(new AttemptRow(attemptId,plan.processorRunId(),1,plan.docker()?"STARTING":"RUNNING",null,"","",null,at,null,
+                        plan.docker()?docker.cpuInfo(runId,attemptId):null,at,at,actor,actor));
                 for(var p:ports)if(inputs.containsKey(p.portName()))dao.insertAttemptInputRow(new AttemptInputRow(id(),attemptId,p.portId(),inputs.get(p.portName()),at,at,actor,actor));return null;
             });
             attemptStarted=true;
+            if(plan.docker()) {
+                var launch=launchForStart(plan);
+                dockerManaged=true; // 이후 상태 전이는 Docker 감시 경로가 담당한다.
+                docker.launchCpu(run,plan.processorRunId(),attemptId,launch);
+                return finishDockerCpu(run,plan,attemptId);
+            }
             var requestedDirectory=settings.workDirectory().toAbsolutePath().normalize().resolve(runId).resolve(attemptId);Files.createDirectories(requestedDirectory);var directory=requestedDirectory.toRealPath();
             var inputManifest=materialize(directory,inputs);
             var request=ProcessorRequest.create(directory,plan.plugin().contractVersion(),ProcessorRequest.object(plan.parametersJson()),inputManifest,
@@ -280,7 +294,7 @@ public class StageExecutionService {
             var outputDirs=request.outputDirs();
             checkRunAccess(run);
             result=runner.run(launchForStart(plan),directory,request.body());
-            if(!result.status().equals("SUCCEEDED")){fail(plan.processorRunId(),attemptId,result,result.error());return new NodeResult(Map.of(),result.error());}
+            if(!result.status().equals("SUCCEEDED")){fail(plan.processorRunId(),attemptId,result,result.error());return CompletableFuture.completedFuture(new NodeResult(Map.of(),result.error()));}
             var files=validateOutputs(directory,outputDirs,result.outputs(),request.outputPorts());
             checkRunAccess(run);
             var outputPlans=prepareOutputs(run,attemptId,directory,outputDirs,files,plan.plugin().processorVersionId());
@@ -290,10 +304,11 @@ public class StageExecutionService {
                 var registered=commitOutputs(run,attemptId,outputPlans);
                 dao.finishAttempt(attemptValues(attemptId,completed,null));dao.processorStatus(values(plan.processorRunId(),"SUCCEEDED",null));return registered;
             });
-            return new NodeResult(outputs,null);
+            return CompletableFuture.completedFuture(new NodeResult(outputs,null));
         }catch(Exception failure){
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:
                     failure instanceof IllegalArgumentException||failure instanceof ArtifactConflictException?failure.getMessage():"입출력 준비 또는 결과 저장에 실패했습니다.";
+            if(dockerManaged) throw new IllegalStateException(message,failure);
             if(attemptStarted){
                 if(result==null)result=new PythonScriptRunner.Result("FAILED",null,"","",message,Map.of());
                 fail(plan.processorRunId(),attemptId,result,message);
@@ -301,11 +316,16 @@ public class StageExecutionService {
                 tx(()->{dao.processorStatus(values(plan.processorRunId(),
                         Boolean.TRUE.equals(dao.pipelineAllowsStart(runId))?"FAILED":"SKIPPED",message));return null;});
             }
-            return new NodeResult(Map.of(),message);
+            return CompletableFuture.completedFuture(new NodeResult(Map.of(),message));
         }
     }
 
-    private NodeResult finalizeGpu(RunRow run,ProcessorContext plan,String attemptId) {
+    private CompletableFuture<NodeResult> finishDockerCpu(RunRow run,ProcessorContext plan,String id) {
+        if(!docker.awaitCpu(id)) return CompletableFuture.completedFuture(new NodeResult(Map.of(),"Docker CPU 실행에 실패했습니다."));
+        return gpuExecutor.finalizeExisting(id,key->finalizeAttempt(run,plan,key));
+    }
+
+    private NodeResult finalizeAttempt(RunRow run,ProcessorContext plan,String attemptId) {
         try {
             var attempt=dao.attempts(run.runId()).stream().filter(a->a.attemptId().equals(attemptId)).findFirst().orElseThrow();
             var directory=evidence.directory(attempt);
@@ -345,7 +365,7 @@ public class StageExecutionService {
         } catch(java.io.UncheckedIOException failure) {
             throw failure;
         } catch(IllegalArgumentException | ArtifactConflictException | AccessDeniedException | NoSuchElementException failure) {
-            String message=isPermissionDenied(failure)?PERMISSION_DENIED:"GPU 결과 검증에 실패했습니다.";
+            String message=isPermissionDenied(failure)?PERMISSION_DENIED:"프로세서 결과 검증에 실패했습니다.";
             tx(()->{
                 leases.lockRun(run.runId());
                 var processor=leases.lockProcessor(plan.processorRunId());
@@ -453,7 +473,7 @@ public class StageExecutionService {
     }
 
     private PythonScriptRunner.Launch launchForStart(ProcessorContext plan) {
-        return plan.launch()!=null?plan.launch():runner.resolve(plan.plugin());
+        return plan.launch()!=null?plan.launch():runner.resolve(plan.plugin(),plan.docker());
     }
 
     private static boolean isPermissionDenied(Exception failure) {

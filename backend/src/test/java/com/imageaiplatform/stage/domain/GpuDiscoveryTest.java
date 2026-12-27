@@ -56,6 +56,7 @@ class GpuDiscoveryTest {
     @Test
     void timesOutWhenReadingProcessOutputBlocks() throws Exception {
         var process = mock(Process.class);
+        when(process.getErrorStream()).thenReturn(InputStream.nullInputStream());
         var handle = mock(ProcessHandle.class);
         var stdout = mock(InputStream.class);
         var blocked = new CountDownLatch(1);
@@ -76,6 +77,7 @@ class GpuDiscoveryTest {
     @Test
     void preservesInterruptionAndStopsTheProcess() {
         var process = mock(Process.class);
+        when(process.getErrorStream()).thenReturn(InputStream.nullInputStream());
         var handle = mock(ProcessHandle.class);
         when(process.isAlive()).thenReturn(true);
         when(process.toHandle()).thenReturn(handle);
@@ -99,6 +101,7 @@ class GpuDiscoveryTest {
 
     private static Process completedProcess(String output, int exitCode) throws InterruptedException {
         var process = mock(Process.class);
+        when(process.getErrorStream()).thenReturn(InputStream.nullInputStream());
         when(process.getInputStream()).thenReturn(new ByteArrayInputStream(output.getBytes(UTF_8)));
         when(process.waitFor()).thenReturn(exitCode);
         return process;

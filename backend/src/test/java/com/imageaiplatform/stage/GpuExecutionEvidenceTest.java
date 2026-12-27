@@ -28,7 +28,7 @@ class GpuExecutionEvidenceTest {
         when(gpu.executionDeadlineAt()).thenReturn(now.minusSeconds(1));
         when(groups.inspect(any(),anyString(),any())).thenReturn(
                 new ExecutionGroupStatus(ExecutionGroupStatus.State.UNKNOWN,null,List.of()));
-        var evidence=new GpuExecutionEvidence(groups,null,null);
+        var evidence=new GpuExecutionEvidence(new com.imageaiplatform.stage.domain.ExecutionRuntimeSelector(groups,null),null,null);
         var decision=evidence.inspect(attempt,null,"python",now);
         assertThat(decision.stopped()).isFalse();
         assertThat(decision.timedOut()).isTrue();
@@ -50,7 +50,7 @@ class GpuExecutionEvidenceTest {
         when(groups.closeReady(attempt)).thenReturn(true);
         var dir=Files.createDirectories(root.resolve("run/attempt"));
         var exit=dir.resolve("exit.json");
-        var evidence=new GpuExecutionEvidence(groups,null,settings);
+        var evidence=new GpuExecutionEvidence(new com.imageaiplatform.stage.domain.ExecutionRuntimeSelector(groups,null),null,settings);
         var lease=mock(Lease.class);
         assertThat(evidence.inspect(attempt,lease,"python",now).reason()).isEqualTo("EXIT_MISSING");
         String json="""

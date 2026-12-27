@@ -19,7 +19,7 @@ DatasetVersionService·DatasetVersionDao/MyBatis 구현과 V27의 3개 테이블
 
 라벨 관리 화면은 `write-excel-file`과 `read-excel-file`을 필요할 때 불러와 브라우저에서 엑셀을 생성하고 읽습니다. 업로드한 입력값은 검증 후 편집 상태에 적용하고, 사용자가 저장할 때 기존 라벨 스냅샷 API로 전송합니다. [ADR-074](../decisions/ADR-074-label-workbook.md)
 
-`dataset` 모듈의 DatasetLabelService는 영구 데이터셋 버전에 속하는 라벨 스냅샷을 관리합니다. JdbcDatasetLabelDao는 app 데이터소스를 명시적으로 사용합니다. 기존 데이터셋 잠금으로 라벨 버전 번호 발급과 부모 버전의 삭제를 직렬화하고, 정의·전체 이미지·다중 라벨 매핑을 app 트랜잭션에서 확정합니다. 데이터셋 이미지 바이트는 기존 버전과 공유합니다. [ADR-063](../decisions/ADR-063-dataset-label-snapshots.md), [테이블 정의](../db-schema/tables/dataset/dataset-label-version.md)
+`dataset` 모듈의 DatasetLabelService는 영구 데이터셋 버전에 속하는 라벨 스냅샷을 관리합니다. MyBatisDatasetLabelDao는 일반 세션으로 버전과 라벨셋을 처리하고 MyBatisDatasetLabelBatchDao는 전용 배치 세션으로 정의·이미지·매핑을 일괄 저장합니다. 두 세션은 [ADR-127](../decisions/ADR-127-mybatis-label-batch.md)에 따라 같은 app 트랜잭션을 사용합니다. 기존 데이터셋 잠금으로 라벨 버전 번호 발급과 부모 버전의 삭제를 직렬화하고, 정의·전체 이미지·다중 라벨 매핑을 app 트랜잭션에서 확정합니다. 데이터셋 이미지 바이트는 기존 버전과 공유합니다. [ADR-063](../decisions/ADR-063-dataset-label-snapshots.md), [테이블 정의](../db-schema/tables/dataset/dataset-label-version.md)
 
 데이터셋의 재사용 라벨셋은 V38의 `dataset_label_set`에 저장합니다. V46부터 라벨 버전마다 마지막으로 저장한 `label_set_id`를 참조해 편집 화면에서 최신 라벨셋을 불러옵니다. 저장된 스냅샷은 버전을 저장할 때만 갱신합니다. [ADR-064](../decisions/ADR-064-dataset-label-sets.md), [ADR-076](../decisions/ADR-076-label-set-selection.md), [ADR-077](../decisions/ADR-077-remember-label-set.md)
 
@@ -166,7 +166,7 @@ Spring 초기화 전 필요한 런타임 설정은 클래스패스 `config/runti
 
 [ADR-072](../decisions/ADR-072-user-preferences.md)에 따라 개인 설정은 app DB에서 계정별로 관리합니다. AuthService가 활성 계정을 확인하고 인증 주체의 내부 키로 AuthUserDao를 호출합니다. 프런트는 로그인 후 공통 레이아웃에서 테마를 조회하고 로그인 화면에만 브라우저 캐시를 사용합니다.
 
-[ADR-070](../decisions/ADR-070-fixed-refresh-session.md)에 따라 액세스 JWT 검증은 무상태로 유지하고 갱신 세션은 app DB에 둡니다. AuthService는 app 트랜잭션 안에서 JdbcRefreshTokenDao의 조건부 갱신과 활성 계정 확인을 처리합니다. 브라우저는 탭별 세션 ID와 액세스 토큰을 저장하고 리프레시 토큰은 HttpOnly 쿠키로 전송합니다.
+[ADR-070](../decisions/ADR-070-fixed-refresh-session.md)에 따라 액세스 JWT 검증은 무상태로 유지하고 갱신 세션은 app DB에 둡니다. AuthService는 app 트랜잭션 안에서 MyBatisRefreshTokenDao의 조건부 갱신과 활성 계정 확인을 처리합니다. 브라우저는 탭별 세션 ID와 액세스 토큰을 저장하고 리프레시 토큰은 HttpOnly 쿠키로 전송합니다.
 
 사용자 식별은 user_key(변경 불가 내부 키), user_id(로그인 아이디), username(실명)으로 분리합니다. 로그인은 userId 요청으로 계정을 찾고 JWT sub에는 user_key를 넣습니다. 서비스 권한 판정·역할 연결·생성자·수정자는 내부 키만 사용합니다. 헤더는 서버 응답의 로그인 아이디와 존재하는 실명을 표시하고 이전 username 전용 탭 세션은 제거합니다. [ADR-031](../decisions/ADR-031-user-identity-fields.md)을 따릅니다.
 
@@ -274,3 +274,7 @@ PipelineExecutionService는 상위 실행 행을 잠그고 확정된 그래프�
 ## GPU 스테이지 재개
 
 [ADR-120](../decisions/ADR-120-gpu-monitor-recovery.md)에 따라 복구 작업 제출과 소유권 변경을 함께 처리하고 커밋 이후에 재개합니다. 실행 중인 그룹 감시와 완료 결과 등록은 새 플러그인 실행 검증에서 분리합니다. [종료 증거 판정](../plans/backend/gpu-lease-design.md)을 따릅니다.
+
+## Docker 실행과 복구
+
+V57에서 파이프라인 및 단독 스테이지 실행 모드를 저장합니다. DockerAttemptDao는 MyBatisDockerAttemptDao와 mapper/stage/DockerAttempt.xml로 구현하며 appSqlSessionTemplate과 appTransactionManager를 사용합니다. 기본값은 NATIVE입니다. Docker는 로컬에 등록된 이미지로만 실행하며 CPU는 임대를 만들지 않습니다. GPU는 STARTING에서 컨테이너를 생성하고 ID와 RUNNING 커밋 후 시작합니다. 종료 요청은 [ADR-126](../decisions/ADR-126-running-termination.md)에 따라 처리합니다. 실행 종료와 컨테이너 정리는 독립적입니다. [Docker 실행 설계](../plans/backend/docker-plugin-runtime.md)를 참고합니다.

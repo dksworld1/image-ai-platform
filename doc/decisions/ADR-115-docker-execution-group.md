@@ -1,6 +1,6 @@
 # ADR-115: Docker 실행 그룹과 임대 행 잠금
 
-- 상태: 채택 · 미구현
+- 상태: 일부 대체 · 미구현. 2026-12-27부터 `docker start` 직전 재잠금과 종료 요청의 경합 처리는 [ADR-119](ADR-119-docker-launch-claim.md)를 따른다. 그룹 식별과 생성·시작 분리는 유지한다.
 - 날짜: 2026-12-26
 - 관련 기록: [ADR-114](ADR-114-docker-image-root.md), [Docker 실행환경 설계](../plans/backend/docker-plugin-runtime.md)
 

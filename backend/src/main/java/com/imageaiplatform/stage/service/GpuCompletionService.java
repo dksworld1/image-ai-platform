@@ -3,7 +3,7 @@ package com.imageaiplatform.stage.service;
 import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
 import com.imageaiplatform.stage.domain.GpuLeaseRows.Transition;
-import com.imageaiplatform.stage.domain.GpuProcessGroup;
+import com.imageaiplatform.stage.domain.ExecutionRuntimeSelector;
 import com.imageaiplatform.stage.domain.StageExecutionRows.AttemptRow;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,12 +16,13 @@ public class GpuCompletionService {
     public enum Outcome { PENDING, FINALIZING, FAILED }
     private final GpuLeaseDao dao;
     private final GpuExecutionEvidence evidence;
-    private final GpuProcessGroup groups;
+    private final ExecutionRuntimeSelector groups;
     private final TransactionTemplate transaction;
+    private final com.imageaiplatform.stage.dao.DockerAttemptDao docker;
 
-    public GpuCompletionService(GpuLeaseDao dao, GpuExecutionEvidence evidence, GpuProcessGroup groups,
+    public GpuCompletionService(GpuLeaseDao dao, GpuExecutionEvidence evidence, ExecutionRuntimeSelector groups,com.imageaiplatform.stage.dao.DockerAttemptDao docker,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager) {
-        this.dao=dao;
+        this.dao=dao; this.docker=docker;
         this.evidence=evidence;
         this.groups=groups;
         this.transaction=new TransactionTemplate(manager);
@@ -35,17 +36,26 @@ public class GpuCompletionService {
         if(lease==null || !"RUNNING".equals(lease.state())) return Outcome.PENDING;
         var decision=evidence.inspect(snapshot,lease,executable,dao.now());
         if(!decision.stopped()) {
-            if(decision.timedOut() || snapshot.gpu().terminationRequestedAt()!=null) {
+            if("RESTARTING".equals(decision.reason()) || decision.timedOut() || snapshot.gpu().terminationRequestedAt()!=null) {
                 boolean requested=Boolean.TRUE.equals(transaction.execute(tx->{
                     var current=lock(runId,snapshot,lease);
                     if(current==null) return false;
                     if(current.gpu().terminationRequestedAt()!=null) return true;
                     var now=dao.now();
+                    if("RESTARTING".equals(decision.reason())) {
+                        docker.terminate(current.attemptId(),now);
+                        return true;
+                    }
                     return dao.requestTermination(new Transition(lease,current.processorRunId(),now,null,"0",
                             null,null,null,null))==1;
                 }));
                 if(requested) {
-                    try { groups.stop(snapshot,executable); }
+                    try {
+                        groups.closeReady(snapshot);
+                    } catch(java.io.IOException | RuntimeException unavailable) {
+                        // 시작권 미확인 상태에서는 종료를 요청하되 반납하지 않는다.
+                    }
+                    try { groups.runtime(snapshot).stop(snapshot,executable); }
                     catch(RuntimeException unavailable) { /* 다음 주기에 재확인한다. */ }
                 }
             }

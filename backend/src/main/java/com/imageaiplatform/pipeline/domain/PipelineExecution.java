@@ -7,7 +7,7 @@ import java.util.Map;
 public final class PipelineExecution {
     private PipelineExecution() {}
     public record Request(Map<String,String> inputs, Boolean useGpu) {}
-    public record Run(String pipelineRunId, String pipelineVersionId, String workspaceId, Boolean useGpu, String status,
+    public record Run(String pipelineRunId, String pipelineVersionId, String workspaceId, Boolean useGpu, @com.fasterxml.jackson.annotation.JsonIgnore String executionMode, String status,
             String error, OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime createdAt,
             OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record Input(String pipelineRunInputId, String pipelineRunId, String pipelineInputId,

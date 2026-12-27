@@ -1,6 +1,6 @@
 package com.imageaiplatform.stage.service;
 
-import com.imageaiplatform.stage.domain.GpuProcessGroup;
+import com.imageaiplatform.stage.domain.ExecutionRuntimeSelector;
 import com.imageaiplatform.stage.domain.PythonScriptRunner;
 import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
@@ -26,7 +26,7 @@ public class GpuNodeExecutor {
     private final GpuLeaseService admission;
     private final GpuExecutionService execution;
     private final GpuCompletionService completion;
-    private final GpuProcessGroup groups;
+    private final ExecutionRuntimeSelector groups;
     private final GpuLeaseDao leases;
     private final StageExecutionDao runs;
     private final StageExecutionCoordinator processors;
@@ -36,7 +36,7 @@ public class GpuNodeExecutor {
             Thread.ofPlatform().daemon().name("gpu-admission-").factory());
 
     public GpuNodeExecutor(GpuLeaseService admission,GpuExecutionService execution,GpuCompletionService completion,
-            GpuProcessGroup groups,GpuLeaseDao leases,StageExecutionDao runs,StageExecutionCoordinator processors,
+            ExecutionRuntimeSelector groups,GpuLeaseDao leases,StageExecutionDao runs,StageExecutionCoordinator processors,
             StageExecutionProperties settings) {
         this.admission=admission; this.execution=execution; this.completion=completion; this.groups=groups;
         this.leases=leases; this.runs=runs; this.processors=processors; this.settings=settings;
@@ -76,15 +76,15 @@ public class GpuNodeExecutor {
             var context=SecurityContextHolder.getContext();
             gpu.submit(new DelegatingSecurityContextRunnable(()->{
                 try {
-                    var authorized=execution.authorizeStart(runId,processorId,prepared.get());
+                    var authorized=execution.authorizeStart(runId,processorId,prepared.get(),launch);
                     if(authorized.isEmpty()) {
                         result.complete(new NodeResult(Map.of(),"GPU 실행 승인이 취소되었습니다."));
                         return;
                     }
                     var attempt=authorized.get();
                     try {
-                        groups.start(attempt,launch,Duration.between(leases.now(),attempt.gpu().executionDeadlineAt()));
-                        execution.recordProcess(attempt,groups.inspect(attempt,launch.executable(),Duration.ZERO).mainPid());
+                        groups.runtime(attempt).start(attempt,launch,Duration.between(leases.now(),attempt.gpu().executionDeadlineAt()));
+                        if(launch.imageRef()==null) execution.recordProcess(attempt,groups.runtime(attempt).inspect(attempt,launch.executable(),Duration.ZERO).mainPid());
                     } catch(IOException | RuntimeException uncertain) {
                         // 시작 명령의 응답이 없어도 그룹이 생성되었을 수 있다. 종료 증거로 판정한다.
                     }

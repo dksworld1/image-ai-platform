@@ -15,7 +15,11 @@ import tools.jackson.databind.json.JsonMapper;
 /** 운영자가 등록한 배포물만 고정된 JSON 파일 계약으로 실행합니다. */
 @Component
 public class PythonScriptRunner {
-    public record Launch(String executable, Path entryPoint, String contractVersion) {}
+    public record Launch(String executable, Path entryPoint, String contractVersion, Path pluginRoot, String imageRef) {
+        public Launch(String executable,Path entryPoint,String contractVersion) {
+            this(executable,entryPoint,contractVersion,null,null);
+        }
+    }
     public record Result(String status, Integer exitCode, String stdout, String stderr,
                          String error, Map<String,List<String>> outputs) {}
     public record OutputFile(String path) {}
@@ -24,12 +28,14 @@ public class PythonScriptRunner {
     private final JsonMapper json=JsonMapper.builder().build();
     public PythonScriptRunner(StageExecutionProperties settings){this.settings=settings;}
 
-    public Launch resolve(PluginRow plugin) {
+    public Launch resolve(PluginRow plugin) { return resolve(plugin,false); }
+
+    public Launch resolve(PluginRow plugin,boolean docker) {
         if(plugin==null||!"PYTHON_SCRIPT".equals(plugin.executionType())||!"2".equals(plugin.contractVersion()))
             throw new IllegalArgumentException("지원하지 않는 프로세서 실행 계약입니다.");
         var deployment=settings.deployments().stream().filter(d->d.codeRef().equals(plugin.codeRef())).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("서버에 등록되지 않은 파이썬 배포물입니다."));
-        var runtime=settings.runtimes().stream().filter(r->r.runtimeRef().equals(plugin.runtimeRef())).findFirst()
+        var runtime=docker?null:settings.runtimes().stream().filter(r->r.runtimeRef().equals(plugin.runtimeRef())).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("서버에 등록되지 않은 실행 환경입니다."));
         try {
             var root=deployment.directory().toRealPath();
@@ -37,6 +43,10 @@ public class PythonScriptRunner {
             var entry=root.resolve(relative).normalize();
             if(relative.isAbsolute()||!entry.startsWith(root)||!entry.toRealPath().startsWith(root)||!Files.isRegularFile(entry))
                 throw new IllegalArgumentException("배포물 진입점 경로가 올바르지 않습니다.");
+            if(docker) {
+                DockerClient.validateRef(plugin.runtimeRef());
+                return new Launch(null,entry.toRealPath(),plugin.contractVersion(),root,plugin.runtimeRef());
+            }
             return new Launch(runtime.executable(),entry.toRealPath(),plugin.contractVersion());
         } catch(IOException e){throw new IllegalArgumentException("파이썬 배포물 진입점을 찾을 수 없습니다.");}
     }

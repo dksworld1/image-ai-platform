@@ -6,7 +6,7 @@ public final class StageExecutionRows {
     private StageExecutionRows() {}
     public record RecoveryRun(String runId, String ownerInstanceId) {}
     public record ActiveGpu(String runId, String processorRunId, String attemptId, String leaseId) {}
-    public record RunRow(String runId, String stageVersionId, String workspaceId, String status, String error, OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
+    public record RunRow(String runId, String stageVersionId, String workspaceId, String status, String error, OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy, @JsonIgnore String executionMode) {}
     public record ProcessorRunRow(String processorRunId, String runId, String processorNodeId, String processorVersionId,
             String status, String parametersJson, @JsonIgnore String waitingInstanceId, @JsonIgnore OffsetDateTime waitingDeadlineAt,
             OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy, Boolean useGpu) {}

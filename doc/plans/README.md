@@ -31,7 +31,7 @@
 | [플로우 편집 정의의 관계형 저장](backend/pipeline-flow-persistence-design.md) | 스테이지·파이프라인 편집·저장 구현 | React Flow·V33/V34·정의 저장/공개, 스테이지 실행 V35 구현·파이프라인 실행 후속 |
 | [파이썬 플러그인 프로세서 설계](backend/python-plugin-stage-design.md) | 공통 실행기 구현·Supervisor 로그 설계 채택 | 제한 병렬 스테이지·Python 계약 2·매니페스트 등록·로그 수집과 분할 |
 | [Blue-Green 무중단 배포](blue-green-deployment.md) | 검토 중 · 미구현 | 활성 포트 식별, Drain, 실행 인계와 롤백 |
-| [Docker 기반 Python 플러그인 실행환경](backend/docker-plugin-runtime.md) | 일부 채택 · 미구현 | 이미지 사전 배포, 생성·시작 분리와 임대 복구 |
+| [Docker 기반 Python 플러그인 실행환경](backend/docker-plugin-runtime.md) | 구현 · 검증 중 | 네이티브·Docker 실행기 분리, CPU·GPU 선택, 생성·시작 분리와 임대 복구 |
 | [GPU 임대 및 실행 복구 구현 계획과 인수인계](gpu-execution-implementation-plan.md) | 작업계획 · 진척 기록 | GPU-01~16, 중단 시 재개 위치, 장애 검증표 |
 | [파이프라인 실행 컨텍스트와 후속 스테이지 복구](backend/pipeline-stage-dispatch.md) | 구현 | DB 실행계획 재구성, 입력 준비와 실패 전파 |
 | [DB 기반 GPU 메모리 임대](backend/gpu-lease-design.md) | 핵심 설계 채택 · 미구현 | JVM 실행 여력·GPU별 단일 임대·지연 시작 차단·동일 호스트 스케줄러 복구 |

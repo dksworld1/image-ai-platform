@@ -1,7 +1,7 @@
 package com.imageaiplatform.stage.service;
 
 import com.imageaiplatform.stage.domain.ExecutionGroupStatus.State;
-import com.imageaiplatform.stage.domain.GpuProcessGroup;
+import com.imageaiplatform.stage.domain.ExecutionRuntimeSelector;
 import com.imageaiplatform.stage.domain.GroupCommand;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
 import com.imageaiplatform.stage.domain.StageExecutionRows.AttemptRow;
@@ -22,12 +22,12 @@ public class GpuExecutionEvidence {
     public record Exit(String attemptId, String executionGroupId, String status, Integer exitCode,
             OffsetDateTime startedAt, OffsetDateTime finishedAt, Boolean logCompleted, String error) {}
     public record Decision(boolean stopped, boolean success, boolean timedOut, OffsetDateTime finishedAt, String reason) {}
-    private final GpuProcessGroup groups;
+    private final ExecutionRuntimeSelector groups;
     private final GroupCommand commands;
     private final StageExecutionProperties settings;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public GpuExecutionEvidence(GpuProcessGroup groups, GroupCommand commands, StageExecutionProperties settings) {
+    public GpuExecutionEvidence(ExecutionRuntimeSelector groups, GroupCommand commands, StageExecutionProperties settings) {
         this.groups=groups;
         this.commands=commands;
         this.settings=settings;
@@ -48,23 +48,24 @@ public class GpuExecutionEvidence {
         var deadline=attempt.gpu().executionDeadlineAt();
         var unknown=new Decision(false,false,!deadline.isAfter(now),null,"EXECUTION_UNKNOWN");
         try {
-            var status=groups.inspect(attempt,executable,Duration.ZERO);
+            var status=groups.runtime(attempt).inspect(attempt,executable,Duration.ZERO);
+            if(status.state()==State.RESTARTING) return new Decision(false,false,false,null,"RESTARTING");
             if(status.state()==State.RUNNING || status.state()==State.STARTING) {
                 return new Decision(false,false,!deadline.isAfter(now),null,"EXECUTION_ACTIVE");
             }
             if(status.state()!=State.ABSENT && status.state()!=State.EMPTY) return unknown;
             // Supervisor가 늦게 시작하더라도 ready 파일을 획득할 수 없게 한다.
             boolean closed=groups.closeReady(attempt);
-            status=groups.inspect(attempt,executable,Duration.ZERO);
+            status=groups.runtime(attempt).inspect(attempt,executable,Duration.ZERO);
             if(status.state()!=State.ABSENT && status.state()!=State.EMPTY) return unknown;
-            if("LINUX".equals(attempt.gpu().executionOs()) && !gpuClear(lease.gpuUuid(),attempt)) return unknown;
+            if(lease!=null && "LINUX".equals(attempt.gpu().executionOs()) && !gpuClear(lease.gpuUuid(),attempt)) return unknown;
             var path=directory(attempt).resolve("exit.json");
             java.nio.file.attribute.BasicFileAttributes attributes;
             try {
                 attributes=Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
             } catch(java.nio.file.NoSuchFileException missing) {
                 // Windows Job 이름이 사라져도 핸들을 상속하지 않은 자식의 종료는 확인할 수 없다.
-                if(!closed && "WINDOWS".equals(attempt.gpu().executionOs())) return unknown;
+                if(!closed && "WINDOWS_JOB".equals(attempt.gpu().executionGroupType())) return unknown;
                 // claimed 이후 그룹이 비었거나 ready를 닫은 경우 실행은 더 이상 시작될 수 없다.
                 boolean timeout=!deadline.isAfter(now);
                 return new Decision(true,false,timeout,now,timeout?"EXECUTION_TIMEOUT":"EXIT_MISSING");
@@ -101,7 +102,7 @@ public class GpuExecutionEvidence {
 
     private boolean gpuClear(String uuid,AttemptRow attempt) throws IOException {
         String output=commands.run(List.of("nvidia-smi","--query-compute-apps=gpu_uuid,pid","--format=csv,noheader,nounits"));
-        String unit="image-ai-"+attempt.gpu().executionGroupId()+".service";
+        String unit=groups.runtime(attempt).cgroupId(attempt);
         for(String line:output.lines().toList()) {
             if(line.isBlank()) continue;
             String[] fields=line.split(",",-1);
@@ -110,7 +111,7 @@ public class GpuExecutionEvidence {
             var cgroup=Path.of("/proc",fields[1].strip(),"cgroup");
             // 사라진 PID는 다음 조회에서 재확인한다.
             for(String entry:Files.readAllLines(cgroup))
-                if(entry.contains("/"+unit)) return false;
+                if(entry.contains(unit)) return false;
         }
         return true;
     }

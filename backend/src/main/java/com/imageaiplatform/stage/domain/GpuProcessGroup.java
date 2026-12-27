@@ -16,7 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** GPU 실행 그룹은 CPU 직접 실행의 Process 정리 경로와 분리한다. */
 @Component
-public class GpuProcessGroup {
+public class GpuProcessGroup implements PluginExecutionRuntime {
     private static final ExecutionGroupStatus UNKNOWN = new ExecutionGroupStatus(State.UNKNOWN, null, List.of());
     private final StageExecutionProperties settings;
     private final SystemdExecutionGroup systemd;

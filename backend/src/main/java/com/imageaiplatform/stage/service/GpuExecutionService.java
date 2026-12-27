@@ -6,6 +6,9 @@ import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
 import com.imageaiplatform.stage.domain.GpuLeaseRows.Transition;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
 import com.imageaiplatform.stage.domain.StageExecutionRows.*;
+import com.imageaiplatform.stage.dao.DockerAttemptDao;
+import com.imageaiplatform.stage.domain.DockerClient;
+import com.imageaiplatform.stage.domain.PythonScriptRunner;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -26,14 +29,17 @@ public class GpuExecutionService {
     private final GpuInputPreparation inputs;
     private final StageExecutionProperties settings;
     private final TransactionTemplate transaction;
+    private final DockerClient docker;
+    private final DockerAttemptDao store;
 
     public GpuExecutionService(GpuLeaseDao dao, JavaInstanceRegistry instances, GpuLeaseService admission,
-            GpuInputPreparation inputs, StageExecutionProperties settings,
+            GpuInputPreparation inputs, StageExecutionProperties settings,DockerClient docker,DockerAttemptDao store,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager) {
         this.dao = dao;
         this.instances = instances;
         this.admission = admission;
         this.inputs = inputs;
+        this.docker=docker; this.store=store;
         this.settings = settings;
         this.transaction = new TransactionTemplate(manager);
     }
@@ -84,12 +90,49 @@ public class GpuExecutionService {
         }));
     }
 
+    @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
+    public Optional<AttemptRow> authorizeStart(String runId,String processorId,Lease starting,PythonScriptRunner.Launch launch) {
+        if(launch.imageRef()==null) return authorizeStart(runId,processorId,starting);
+        DockerClient.Target target;
+        String container;
+        try {
+            target=docker.plan(starting.attemptId(),launch,starting);
+            var relative=transaction.execute(tx->{
+                var job=lock(runId,processorId,starting,"STARTING");
+                if(job==null || job.attempt().gpu().preparedAt()==null || checkedTime(job)==null) return null;
+                store.name(target);
+                return job.attempt().gpu().workRelativePath();
+            });
+            if(relative==null) return Optional.empty();
+            var work=settings.workDirectory().toRealPath().resolve(relative);
+            if(!work.toRealPath().equals(work)) throw new IOException("작업 경로 변경");
+            container=docker.create(target,launch,work,starting);
+        } catch(IOException | RuntimeException error) {
+            transaction.executeWithoutResult(tx->{
+                var job=lock(runId,processorId,starting,"STARTING");
+                if(job!=null) release(job,dao.now(),"DOCKER_CREATE_FAILED");
+            });
+            return Optional.empty();
+        }
+        return Optional.ofNullable(transaction.execute(tx->{
+            var job=lock(runId,processorId,starting,"STARTING");
+            if(job==null || !target.name().equals(job.attempt().gpu().executionGroupId())) return null;
+            var now=checkedTime(job);
+            if(now==null) return null;
+            var deadline=now.plus(settings.timeout());
+            changed(dao.startRunning(new Transition(job.lease(),processorId,now,deadline,
+                    job.run().createdBy(),target.name(),null,null,null)));
+            store.approve(target,container,now,deadline);
+            return dao.lockAttempt(starting.attemptId());
+        }));
+    }
+
     /** GPU 작업을 받은 워커만 호출한다. 커밋해서 반환된 그룹 ID로만 OS 시작을 시도한다. */
     @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public Optional<AttemptRow> authorizeStart(String runId, String processorId, Lease starting) {
         return Optional.ofNullable(transaction.execute(tx -> {
             var job = lock(runId, processorId, starting, "STARTING");
-            if (job == null || job.attempt().gpu().preparedAt() == null) return null;
+            if (job == null || "DOCKER".equals(job.attempt().gpu().executionGroupType()) || job.attempt().gpu().preparedAt() == null) return null;
             var now = checkedTime(job);
             if (now == null) return null;
             var values = new Transition(job.lease(), processorId, now, now.plus(settings.timeout()),
@@ -137,7 +180,7 @@ public class GpuExecutionService {
                     || !expected.rowVersion().equals(lease.rowVersion())) return false;
             var attempt=dao.lockAttempt(lease.attemptId());
             if(attempt==null || !processorId.equals(attempt.processorRunId()) || !"RUNNING".equals(attempt.status())
-                    || attempt.gpu()==null || attempt.gpu().executionGroupId()!=null) return false;
+                    || attempt.gpu()==null || attempt.gpu().executionGroupId()!=null && !"DOCKER".equals(attempt.gpu().executionGroupType())) return false;
             var now=dao.now();
             var deadline="RESERVED".equals(lease.state())?lease.reservationDeadlineAt():lease.preparationDeadlineAt();
             if(expiry && (deadline==null || deadline.isAfter(now))) return false;
@@ -170,7 +213,7 @@ public class GpuExecutionService {
         if (attempt == null || !processorId.equals(attempt.processorRunId()) || !"RUNNING".equals(attempt.status()))
             return null;
         var gpu = attempt.gpu();
-        if (gpu == null || !lease.ownerInstanceId().equals(gpu.ownerInstanceId()) || gpu.executionGroupId() != null
+        if (gpu == null || !lease.ownerInstanceId().equals(gpu.ownerInstanceId()) || gpu.executionGroupId() != null && !"DOCKER".equals(gpu.executionGroupType())
                 || !settings.workRootKey().equals(gpu.workRootKey())) return null;
         return new Job(run, processor, lease, attempt);
     }

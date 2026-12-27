@@ -57,10 +57,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:stage-execution;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:stage-execution-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:stage-execution-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:stage-execution-archive;DB_CLOSE_DELAY=-1"})
 @ActiveProfiles("test")
 class StageExecutionTest {
-    static final Path ROOT=Path.of("target","stage-execution-"+UUID.randomUUID()).toAbsolutePath();
+    static final UUID TEST_ID=UUID.fromString(System.getProperty("dockerCrashId",UUID.randomUUID().toString()));
+    static final Path ROOT=Path.of("target","stage-execution-"+TEST_ID).toAbsolutePath();
     static final Path PLUGINS=ROOT.resolve("plugins");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(PLUGINS);
+        if(System.getProperty("dockerCrashId")!=null) {
+            r.add("datasource.app.url",()->System.getProperty("crashDb","jdbc:h2:file:"+ROOT.resolve("db")+";WRITE_DELAY=0"));
+            r.add("app.stage-execution.execution-mode",()->System.getProperty("crashMode"));
+        }
         Files.writeString(PLUGINS.resolve("copy.py"),"""
             import shutil
             from pathlib import Path
@@ -95,7 +100,7 @@ class StageExecutionTest {
                 return {'out':[{'path':path.as_posix()}]}
             """);
         Files.writeString(PLUGINS.resolve("bad-result.py"),"def run(inputs, parameters, work_directory):\n    return {}\n");
-        r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
+        r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->System.getProperty("dockerCrashId")!=null?"PT180S":Boolean.getBoolean("dockerIT")?"PT60S":"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
         r.add("app.stage-execution.gpu-wait-timeout",()->"PT1S");
         r.add("app.stage-execution.deployments[0].code-ref",()->"test-plugin");r.add("app.stage-execution.deployments[0].directory",()->PLUGINS.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");
@@ -156,7 +161,7 @@ class StageExecutionTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
     void awaitRun(String id)throws Exception {
-        for(int i=0;i<400;i++) {
+        for(int i=0;i<(Boolean.getBoolean("dockerIT")?3000:400);i++) {
             var state=jdbc.queryForObject("SELECT status FROM stage_run WHERE run_id=?",String.class,id);
             if(!"RUNNING".equals(state)) return;
             Thread.sleep(50);
@@ -192,7 +197,7 @@ class StageExecutionTest {
         assertThat(initial.inputArtifacts()).containsValue(input);
         assertThat(initial.useGpu()).isFalse();
         try(var pool=Executors.newFixedThreadPool(2)) {
-            for(int i=0;i<400;i++) {
+            for(int i=0;i<(Boolean.getBoolean("dockerIT")?3000:400);i++) {
                 var a=pool.submit(pipelineExecution::recoverPending);
                 var b=pool.submit(pipelineExecution::recoverPending);
                 a.get(10,TimeUnit.SECONDS);b.get(10,TimeUnit.SECONDS);
@@ -265,6 +270,172 @@ class StageExecutionTest {
         assertThat(result.at("/run/status").asText()).isEqualTo("FAILED");
         assertThat(result.get("attempts")).isEmpty();
     }
+    @Autowired com.imageaiplatform.stage.domain.StageExecutionProperties stageSettings;
+
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="dockerIT",matches="true")
+    void dockerCpuAndGpu() throws Exception {
+        var candidates=new GpuDiscovery(stageSettings).devices();
+        assertThat(candidates).isNotEmpty();
+        when(discovery.devices()).thenReturn(candidates);
+        jdbc.update("UPDATE processor_version SET runtime_ref='pytorch:torch251-cu124-v1' WHERE processor_version_id='pv'");
+        Files.move(PLUGINS.resolve("copy.py"),PLUGINS.resolve("docker_plugin.py"));
+        jdbc.update("UPDATE processor_version SET entry_point='docker_plugin.py' WHERE processor_version_id='pv'");
+        var source=Files.readString(PLUGINS.resolve("docker_plugin.py"));
+        for(boolean gpu:new boolean[]{false,true}) {
+            jdbc.update("UPDATE processor_version SET gpu_required=? WHERE processor_version_id='pv'",gpu);
+            Files.writeString(PLUGINS.resolve("docker_plugin.py"),"import torch\nassert torch.cuda.device_count()=="+(gpu?1:0)+"\n"
+                    +(gpu?"assert torch.ones(1,device='cuda:0').item()==1\n":"")+source);
+            if(!gpu) doThrow(new org.springframework.dao.TransientDataAccessResourceException("retry"))
+                    .doCallRealMethod().when(runDao).insertAttemptOutputRow(any());
+            var result=execute(request());
+            var id=result.at("/run/runId").asText();
+            assertThat(result.at("/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+            assertThat(runDao.run(id).executionMode()).isEqualTo("DOCKER");
+            assertThat(runDao.attempts(id)).hasSize(2);
+            for(var attempt:runDao.attempts(id)) {
+                assertThat(attempt.gpu().executionGroupType()).isEqualTo("DOCKER");
+                for(int n=0;n<200 && jdbc.queryForObject("SELECT container_cleaned_at IS NULL FROM processor_attempt WHERE attempt_id=?",Boolean.class,attempt.attemptId());n++)
+                    Thread.sleep(100);
+                assertThat(jdbc.queryForObject("SELECT container_cleanup_reason FROM processor_attempt WHERE attempt_id=?",String.class,attempt.attemptId())).isEqualTo("REMOVED");
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease WHERE state='RELEASED'",Integer.class)).isEqualTo(gpu?2:0);
+        }
+    }
+    @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="dockerIT",matches="true")
+    void dockerCrashRecovery() throws Exception {
+        verifyCrash(false);
+    }
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="dockerIT",matches="true")
+    void dockerConcurrentRecovery() throws Exception {
+        verifyCrash(true);
+    }
+
+    private void verifyCrash(boolean concurrent) throws Exception {
+        var id=UUID.randomUUID();
+        var root=ROOT.resolveSibling("stage-execution-"+id);
+        Files.createDirectories(root);
+        var launcher=worker(id,root,"docker",null);
+        try {
+            for(int i=0;i<900 && launcher.isAlive() && !Files.exists(root.resolve("ready"));i++) Thread.sleep(100);
+            assertThat(Files.exists(root.resolve("ready")) && launcher.isAlive()).as(root.resolve("docker.log").toString()).isTrue();
+        } finally {
+            launcher.destroyForcibly().waitFor();
+        }
+        var workers=new java.util.LinkedHashMap<String,Process>();
+        var server=concurrent?org.h2.tools.Server.createTcpServer("-tcpPort","0","-baseDir",root.toString(),"-ifExists").start():null;
+        try {
+            for(String name:concurrent?java.util.List.of("a","b"):java.util.List.of("native"))
+                workers.put(name,worker(id,root,name,server));
+            for(var entry:workers.entrySet()) {
+                var child=entry.getValue();
+                var log=root.resolve(entry.getKey()+".log").toString();
+                assertThat(child.waitFor(150,java.util.concurrent.TimeUnit.SECONDS)).as(log).isTrue();
+                assertThat(child.exitValue()).as(log).isZero();
+            }
+            if(concurrent) assertThat(java.util.List.of(Files.readString(root.resolve("a.claim")),
+                    Files.readString(root.resolve("b.claim")))).containsExactlyInAnyOrder("1","0");
+        } finally {
+            for(var child:workers.values()) child.destroyForcibly().waitFor();
+            if(server!=null) server.stop();
+        }
+    }
+
+    private Process worker(UUID id,Path root,String name,org.h2.tools.Server server) throws Exception {
+        var builder=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+                "-cp",System.getProperty("java.class.path"),"-DdockerCrashId="+id,
+                "-DcrashMode="+(name.equals("docker")?"docker":"native"));
+        if(server!=null) builder.command().addAll(java.util.List.of("-Dcontender="+name,
+                "-DcrashDb=jdbc:h2:tcp://127.0.0.1:"+server.getPort()+"/db;LOCK_TIMEOUT=15000"));
+        builder.command().add(CrashWorker.class.getName());
+        return builder.redirectErrorStream(true).redirectOutput(root.resolve(name+".log").toFile()).start();
+    }
+
+    // 두 JVM 모두 같은 복구 후보를 읽은 뒤 직접 recover를 호출한다.
+    static class Contender extends StageExecutionTest {
+        @MockitoBean com.imageaiplatform.stage.service.GpuRecoveryScheduler scheduler;
+        @Autowired com.imageaiplatform.stage.service.DockerAttemptService docker;
+    }
+
+    public static class CrashWorker {
+        public static void main(String[] args) {
+            try {
+                StageExecutionTest test=System.getProperty("contender")==null?new StageExecutionTest():new Contender();
+                new org.springframework.test.context.TestContextManager(test.getClass()).prepareTestInstance(test);
+                test.crashPhase();
+                System.exit(0);
+            } catch(Throwable failure) {
+                failure.printStackTrace();
+                System.exit(1);
+            }
+        }
+    }
+
+    private void crashPhase() throws Exception {
+        when(discovery.devices()).thenReturn(new GpuDiscovery(stageSettings).devices());
+        var ready=ROOT.resolve("ready");
+        if("docker".equals(System.getProperty("crashMode"))) {
+            setup();
+            jdbc.update("UPDATE processor_version SET gpu_required=TRUE,runtime_ref='pytorch:torch251-cu124-v1' WHERE processor_version_id='pv'");
+            var script=PLUGINS.resolve("copy.py");
+            Files.writeString(script,Files.readString(script).replace("    result={}","""
+                    \s   import time
+                    \s   Path('entered').touch(exist_ok=False)
+                    \s   for _ in range(1200):
+                    \s       if Path('continue').exists(): break
+                    \s       time.sleep(0.1)
+                    \s   result={}
+                    """));
+            mvc.perform(post("/api/stages/s/versions/sv/runs").contentType("application/json").content(request())
+                    .header("Authorization",bearer("owner"))).andExpect(status().isAccepted());
+            var id=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);
+            for(int i=0;i<600;i++) {
+                for(var a:runDao.attempts(id)) {
+                    if(Files.exists(ROOT.resolve("work").resolve(id).resolve(a.attemptId()).resolve("entered"))) {
+                        Files.writeString(ROOT.resolve("attempt"),a.attemptId());
+                        Files.createFile(ready);
+                        Thread.sleep(120000);
+                        throw new AssertionError("JVM 종료 대기 초과");
+                    }
+                }
+                Thread.sleep(100);
+            }
+            throw new AssertionError("컨테이너 진입 대기 초과");
+        }
+        jdbc=new JdbcTemplate(source);
+        var id=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);
+        var first=Files.readString(ROOT.resolve("attempt"));
+        assertThat(runDao.attempts(id)).singleElement().satisfies(a->assertThat(a.attemptId()).isEqualTo(first));
+        if(this instanceof Contender) {
+            var name=System.getProperty("contender");
+            var candidate=runDao.recoverableRuns().getFirst();
+            var peer=ROOT.resolve(name.equals("a")?"b.ready":"a.ready");
+            Files.createFile(ROOT.resolve(name+".ready"));
+            for(int i=0;i<600 && !Files.exists(peer);i++) Thread.sleep(50);
+            assertThat(peer).exists();
+            doAnswer(call->{
+                var count=(Integer)call.callRealMethod();
+                Files.writeString(ROOT.resolve(name+".claim"),count.toString());
+                return count;
+            }).when(runDao).setExecutionOwner(any());
+            execution.recover(candidate);
+            if("0".equals(Files.readString(ROOT.resolve(name+".claim")))) return;
+        }
+        Files.createFile(ROOT.resolve("work").resolve(id).resolve(first).resolve("continue"));
+        for(int i=0;i<600;i++) {
+            if(this instanceof Contender winner && i%20==0) winner.docker.sweep(registry.current().hostId());
+            if(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE container_cleanup_reason='REMOVED'",Integer.class)==2
+                    && "SUCCEEDED".equals(runDao.run(id).status())) break;
+            Thread.sleep(100);
+        }
+        assertThat(runDao.run(id).status()).isEqualTo("SUCCEEDED");
+        assertThat(runDao.attempts(id)).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE execution_group_type='DOCKER' AND container_cleanup_reason='REMOVED'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease WHERE state='RELEASED'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run_output",Integer.class)).isOne();
+    }
+
     @Test void executesGpuNodesThroughSupervisorAndReleasesTheirLeases() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"));
         when(discovery.devices()).thenReturn(java.util.List.of(new GpuDiscovery.Candidate(
@@ -334,7 +505,7 @@ class StageExecutionTest {
         var device=new Device("device","GPU",4096L,"ACTIVE",at,at,"0","0");
         leases.insertDevice(device);
         assertThat(leases.lockDevice("device")).isEqualTo(device);
-        runDao.insertRunRow(new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner"));
+        runDao.insertRunRow(new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner","NATIVE"));
         var cpu=new ProcessorRunRow("p1","r","n1","pv","RUNNING","{}",null,null,at,at,"owner","owner",null);
         var waiting=new ProcessorRunRow("p2","r","n2","pv","WAITING","{}","jvm",at.plusHours(1),at,at,"owner","owner",null);
         runDao.insertProcessorRunRow(cpu);
@@ -379,7 +550,7 @@ class StageExecutionTest {
         jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
         var at=OffsetDateTime.now();
         var owner=registry.current();
-        var run=new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner");
+        var run=new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner","NATIVE");
         var processor=new ProcessorRunRow("pr","r","n1","pv","RUNNING","{\"prefix\":\"입력\"}",null,null,at,at,"owner","owner",null);
         var gpu=new GpuAttemptRow(owner.hostId(),owner.instanceId(),null,"LINUX","SYSTEMD",null,null,null,null,null,null,"work","r/"+sourceState,null);
         var attempt=new AttemptRow(sourceState,"pr",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");

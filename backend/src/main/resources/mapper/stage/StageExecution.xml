@@ -17,8 +17,9 @@
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
+<arg column="execution_mode" javaType="java.lang.String"/>
 </constructor></resultMap>
-<insert id="insertRunRow">INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by) VALUES(#{runId},#{stageVersionId},#{workspaceId},#{status},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insertRunRow">INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,error,started_at,finished_at,created_at,updated_at,created_by,updated_by,execution_mode) VALUES(#{runId},#{stageVersionId},#{workspaceId},#{status},#{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{executionMode})</insert>
 <resultMap id="ProcessorRunRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$ProcessorRunRow"><constructor>
 <arg column="processor_run_id" javaType="java.lang.String"/>
 <arg column="run_id" javaType="java.lang.String"/>
@@ -164,8 +165,8 @@ ORDER BY a.started_at,a.attempt_id
 <select id="recoverableRuns" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$RecoveryRun" useCache="false" flushCache="true">
 SELECT r.run_id, r.execution_owner_instance_id AS owner_instance_id FROM stage_run r
 WHERE r.status='RUNNING' AND r.execution_owner_instance_id IS NOT NULL
-  AND EXISTS (SELECT 1 <include refid="runPluginTables"/>
-              WHERE p.run_id=r.run_id AND COALESCE(p.use_gpu,v.gpu_required)=TRUE)
+  AND (r.execution_mode='DOCKER' OR EXISTS (SELECT 1 <include refid="runPluginTables"/>
+              WHERE p.run_id=r.run_id AND COALESCE(p.use_gpu,v.gpu_required)=TRUE))
 </select>
 <select id="activeGpu" resultType="com.imageaiplatform.stage.domain.StageExecutionRows$ActiveGpu" useCache="false" flushCache="true">
 SELECT p.run_id, a.processor_run_id, a.attempt_id, l.lease_id

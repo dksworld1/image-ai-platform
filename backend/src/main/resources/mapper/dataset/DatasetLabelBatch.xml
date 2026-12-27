@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="labelBatch">
+  <sql id="audit">#{stamp.now}, #{stamp.now}, #{stamp.actor}, #{stamp.actor}</sql>
+  <insert id="insertDefinition">
+    INSERT INTO dataset_label_definition(label_version_id,name,settings_json,created_at,updated_at,created_by,updated_by)
+    SELECT #{stamp.id},t.label,t.attrs,<include refid="audit"/>
+    FROM UNNEST(#{keys,jdbcType=ARRAY},#{values,jdbcType=ARRAY}) t(label,attrs)
+  </insert>
+  <insert id="insertImage">
+    INSERT INTO dataset_label_image(label_version_id,version_id,image_id,attributes_json,created_at,updated_at,created_by,updated_by)
+    SELECT #{stamp.id},#{versionId},t.image,t.attrs,<include refid="audit"/>
+    FROM UNNEST(#{keys,jdbcType=ARRAY},#{values,jdbcType=ARRAY}) t(image,attrs)
+  </insert>
+  <insert id="insertMapping">
+    INSERT INTO dataset_image_label(label_version_id,image_id,label_name,attributes_json,created_at,updated_at,created_by,updated_by)
+    SELECT #{stamp.id},t.image,t.label,t.attrs,<include refid="audit"/>
+    FROM UNNEST(#{keys,jdbcType=ARRAY},#{names,jdbcType=ARRAY},#{values,jdbcType=ARRAY}) t(image,label,attrs)
+  </insert>
+  <update id="updateDefinition">
+    UPDATE dataset_label_definition SET settings_json=#{settings,jdbcType=CLOB},updated_at=#{now},updated_by=#{actor}
+    WHERE label_version_id=#{id} AND name=#{name}
+  </update>
+  <update id="updateImage">
+    UPDATE dataset_label_image SET attributes_json=#{attributes,jdbcType=CLOB},updated_at=#{now},updated_by=#{actor}
+    WHERE label_version_id=#{id} AND image_id=#{imageId}
+  </update>
+  <update id="updateMapping">
+    UPDATE dataset_image_label SET attributes_json=#{attributes,jdbcType=CLOB},updated_at=#{now},updated_by=#{actor}
+    WHERE label_version_id=#{id} AND image_id=#{imageId} AND label_name=#{name}
+  </update>
+  <delete id="deleteMapping">
+    DELETE FROM dataset_image_label WHERE label_version_id=#{id} AND image_id=#{imageId} AND label_name=#{name}
+  </delete>
+  <delete id="deleteDefinition">
+    DELETE FROM dataset_label_definition WHERE label_version_id=#{id} AND name=#{name}
+  </delete>
+</mapper>

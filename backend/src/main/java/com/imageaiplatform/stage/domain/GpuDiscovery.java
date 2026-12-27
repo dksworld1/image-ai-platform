@@ -1,6 +1,5 @@
 package com.imageaiplatform.stage.domain;
 
-import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -22,18 +21,16 @@ public class GpuDiscovery {
 
     public List<Candidate> devices() {
         try {
-            return devices(new ProcessBuilder("nvidia-smi", "--query-gpu=uuid,name,memory.total",
-                    "--format=csv,noheader,nounits")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD)
-                    .start());
-        } catch (IOException unavailable) {
+            return devices(GroupCommand.start(List.of("nvidia-smi", "--query-gpu=uuid,name,memory.total",
+                    "--format=csv,noheader,nounits"), "nvidia-smi"));
+        } catch (IllegalStateException unavailable) {
             return List.of();
         }
     }
 
     List<Candidate> devices(Process process) {
         try {
-            return parse(GroupCommand.read(process, commandTimeout));
+            return parse(GroupCommand.read(process, commandTimeout, "nvidia-smi"));
         } catch (IllegalStateException failed) {
             return List.of();
         }

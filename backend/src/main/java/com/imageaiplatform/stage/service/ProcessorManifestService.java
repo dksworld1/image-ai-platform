@@ -20,6 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class ProcessorManifestService {
+    @org.springframework.beans.factory.annotation.Value("${app.stage-execution.execution-mode:native}")
+    private com.imageaiplatform.stage.domain.ExecutionMode mode;
     private final ProcessorManifestReader reader;private final ProcessorManifestDao dao;private final StageDao spaces;
     private final StageExecutionProperties settings;private final JsonMapper json=JsonMapper.builder().build();
     public ProcessorManifestService(ProcessorManifestReader reader,ProcessorManifestDao dao,StageDao spaces,StageExecutionProperties settings){this.reader=reader;this.dao=dao;this.spaces=spaces;this.settings=settings;}
@@ -29,7 +31,9 @@ public class ProcessorManifestService {
     public Registered register(String workspaceId,String codeRef,String runtimeRef){
         var actor=SecurityContextHolder.getContext().getAuthentication().getName();
         if(workspaceId==null||!Boolean.TRUE.equals(spaces.isManager(workspaceId,actor)))throw new AccessDeniedException("활성 공간 운영자만 모듈을 등록할 수 있습니다.");
-        if(runtimeRef==null||runtimeRef.isBlank()||runtimeRef.length()>200||settings.runtimes().stream().noneMatch(r->r.runtimeRef().equals(runtimeRef)))
+        if(mode==com.imageaiplatform.stage.domain.ExecutionMode.DOCKER)
+            com.imageaiplatform.stage.domain.DockerClient.validateRef(runtimeRef);
+        else if(runtimeRef==null||runtimeRef.isBlank()||runtimeRef.length()>200||settings.runtimes().stream().noneMatch(r->r.runtimeRef().equals(runtimeRef)))
             throw new IllegalArgumentException("DB에 저장할 서버 실행 환경 runtimeRef를 명시해 주세요. 매니페스트 값으로 대체하지 않습니다.");
         var manifest=reader.read(codeRef);
         if(dao.lockWorkspace(workspaceId)==null)throw new AccessDeniedException("활성 공간이 필요합니다.");

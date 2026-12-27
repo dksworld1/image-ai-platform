@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="datasetLabel">
+  <select id="listSets" resultType="com.imageaiplatform.dataset.dao.impl.MyBatisDatasetLabelDao$LabelSetRow">
+    SELECT label_set_id, name, labels_json, settings_json FROM dataset_label_set WHERE dataset_id=#{value} ORDER BY name
+  </select>
+  <select id="hasSet" resultType="java.lang.Boolean">
+    SELECT EXISTS(SELECT 1 FROM dataset_label_set WHERE dataset_id=#{dataset} AND label_set_id=#{id})
+  </select>
+  <insert id="insertSet">
+    INSERT INTO dataset_label_set(label_set_id,dataset_id,name,labels_json,settings_json,created_at,updated_at,created_by,updated_by)
+    VALUES(#{id},#{dataset},#{name},#{labels},#{settings},#{now},#{now},#{actor},#{actor})
+  </insert>
+  <update id="updateSet">
+    UPDATE dataset_label_set SET name=#{name},labels_json=#{labels},settings_json=#{settings},updated_at=#{now},updated_by=#{actor}
+    WHERE dataset_id=#{dataset} AND label_set_id=#{id}
+  </update>
+  <select id="list" resultType="com.imageaiplatform.dataset.domain.DatasetLabelSnapshot$Version">
+    SELECT label_version_id,version_number,name,created_at FROM dataset_label_version
+    WHERE version_id=#{value} AND is_deleted=FALSE ORDER BY version_number DESC
+  </select>
+  <select id="header" resultType="com.imageaiplatform.dataset.dao.impl.MyBatisDatasetLabelDao$Header" flushCache="true" useCache="false">
+    SELECT label_version_id,version_number,name,created_at,label_set_id FROM dataset_label_version
+    WHERE version_id=#{version} AND label_version_id=#{id} AND is_deleted=FALSE
+  </select>
+  <select id="definitions" resultType="com.imageaiplatform.dataset.dao.impl.MyBatisDatasetLabelDao$Definition">
+    SELECT name,settings_json FROM dataset_label_definition WHERE label_version_id=#{value} ORDER BY name
+  </select>
+  <select id="images" resultType="com.imageaiplatform.dataset.dao.impl.MyBatisDatasetLabelDao$ImageRow">
+    SELECT image_id,attributes_json FROM dataset_label_image WHERE label_version_id=#{value} ORDER BY image_id
+  </select>
+  <select id="mappings" resultType="com.imageaiplatform.dataset.dao.impl.MyBatisDatasetLabelDao$Mapping">
+    SELECT image_id,label_name,attributes_json FROM dataset_image_label WHERE label_version_id=#{value} ORDER BY label_name
+  </select>
+  <select id="nextNumber" resultType="java.lang.Integer">
+    SELECT COALESCE(MAX(version_number),0)+1 FROM dataset_label_version WHERE version_id=#{value}
+  </select>
+  <insert id="insert">
+    INSERT INTO dataset_label_version(label_version_id,version_id,version_number,name,label_set_id,created_at,updated_at,created_by,updated_by)
+    VALUES(#{snapshot.version.labelVersionId},#{version},#{snapshot.version.versionNumber},#{snapshot.version.name},
+      #{snapshot.labelSetId,jdbcType=VARCHAR},#{snapshot.version.createdAt},#{snapshot.version.createdAt},#{actor},#{actor})
+  </insert>
+  <update id="overwrite">
+    UPDATE dataset_label_version SET label_set_id=#{setId,jdbcType=VARCHAR},updated_at=#{now},updated_by=#{actor}
+    WHERE version_id=#{version} AND label_version_id=#{id}
+  </update>
+  <update id="markDeleted">
+    UPDATE dataset_label_version SET is_deleted=TRUE,updated_at=#{now},updated_by=#{actor}
+    WHERE version_id=#{version} AND label_version_id=#{id} AND is_deleted=FALSE
+  </update>
+</mapper>

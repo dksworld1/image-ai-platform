@@ -17,6 +17,24 @@ app:
   training:
     max-concurrent-runs: 2
   stage-execution:
+    execution-mode: native
+    docker:
+      # 로컬에 등록한 이미지 이름의 공통 접두사. DB의 runtime_ref 앞에 붙이며 이미지를 내려받지 않는다.
+      image-root: image-ai
+      # 컨테이너 안에서 plugin_supervisor.py를 실행할 Python 명령 또는 절대 경로 (예: /opt/venv/bin/python).
+      # docker create --entrypoint에 전달하므로 호스트 경로나 추가 인자는 넣지 않는다.
+      python: python
+      os:
+        # Linux에서 --user 사용자:그룹으로 전달한다. 이름은 이미지 내부 계정 기준이다.
+        # 종료 파일을 읽을 수 있도록 Java 서비스 계정과 같은 UID를 사용한다.
+        user: "1000"
+        # 컨테이너 실행 그룹의 이름 또는 GID.
+        group: "1000"
+      cleanup:
+        # 컨테이너 부재를 확정하려면 최초 미발견 이후 최소 경과 시간과 확인 횟수를 모두 충족해야 한다.
+        absence-confirmation-duration: 24h
+        # 컨테이너가 없음을 확인해야 하는 최소 횟수.
+        absence-confirmation-count: 3
     work-directory: ./data/stage-runs
     work-root-key: work
     timeout: PT5M

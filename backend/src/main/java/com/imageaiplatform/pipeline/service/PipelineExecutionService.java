@@ -27,6 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 확정된 파이프라인 그래프를 실행 이력과 대조하여 준비된 스테이지만 접수한다. */
 @Service
 public class PipelineExecutionService {
+    @org.springframework.beans.factory.annotation.Value("${app.stage-execution.execution-mode:native}")
+    private com.imageaiplatform.stage.domain.ExecutionMode executionMode;
     private static final Logger log=LoggerFactory.getLogger(PipelineExecutionService.class);
     private final PipelineDao definitions;
     private final PipelineExecutionDao runs;
@@ -65,7 +67,7 @@ public class PipelineExecutionService {
                 if(!"AVAILABLE".equals(artifact.status()))throw new IllegalArgumentException("사용할 수 없는 아티팩트입니다.");
             }
             var now=now();var runId=id();
-            runs.insert(new Run(runId,versionId,pipeline.workspaceId(),request.useGpu(),"RUNNING",null,now,null,now,now,actor,actor));
+            runs.insert(new Run(runId,versionId,pipeline.workspaceId(),request.useGpu(),executionMode.name(),"RUNNING",null,now,null,now,now,actor,actor));
             for(var input:inputs)runs.insert(new Input(id(),runId,input.pipelineInputId(),
                     request.inputs().get(input.inputName()),now,now,actor,actor));
             return runId;

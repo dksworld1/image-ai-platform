@@ -14,7 +14,7 @@ GPU 예약과 반납을 프로세서 시도별로 기록합니다. 장치와 함
 | `attempt_id` | `VARCHAR(36)` | 불가 | 없음 | [프로세서 시도](processor-attempt.md) FK·UNIQUE |
 | `owner_instance_id` | `VARCHAR(36)` | 불가 | 없음 | [소유 JVM](java-instance.md) FK |
 | `reserved_mib` | `BIGINT` | 불가 | 없음 | 예약한 메모리(MiB). `CHECK (reserved_mib > 0)` |
-| `state` | `VARCHAR(20)` | 불가 | 없음 | `RESERVED`, `STARTING`, `RUNNING`, `CLEANING`, `RELEASED`만 허용 |
+| `state` | `VARCHAR(20)` | 불가 | 없음 | `RESERVED`, `STARTING`, `RUNNING`, `RELEASED`만 허용 |
 | `row_version` | `BIGINT` | 불가 | `0` | 행 갱신 버전. `CHECK (row_version >= 0)` |
 | `starting_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | 없음 | `STARTING` 전환 시각 |
 | `reservation_deadline_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | 없음 | 예약 기한 |

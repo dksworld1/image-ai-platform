@@ -6,8 +6,16 @@
 
 - [파이프라인 실행과 후속 스테이지 중복 방지](decisions/ADR-113-pipeline-execution.md)
 - [Docker 이미지 루트와 플러그인 상대 경로 분리](decisions/ADR-114-docker-image-root.md)
-- [Docker 실행 그룹과 임대 행 잠금](decisions/ADR-115-docker-execution-group.md)
+- [Docker 실행 그룹과 임대 행 잠금](decisions/ADR-115-docker-execution-group.md) · 시작 직전 재잠금은 ADR-119로 대체
+- [Docker와 네이티브의 파일 기반 시작권 통일](decisions/ADR-119-docker-launch-claim.md)
 - [GPU 실행 감시와 스테이지 재개](decisions/ADR-120-gpu-monitor-recovery.md)
+- [네이티브와 Docker 실행기 분리](decisions/ADR-121-plugin-execution-runtime.md)
+- [파이프라인 실행 모드 고정과 컨테이너 정리](decisions/ADR-122-execution-mode-cleanup.md)
+- [Docker 컨테이너 생성 후 실행 승인](decisions/ADR-123-docker-create-before-running.md)
+- [Docker 컨테이너 장기 미발견 판정](decisions/ADR-124-container-absence.md)
+- [실행 승인 판정과 종료·정리 복구](decisions/ADR-125-runtime-recovery.md)
+- [RUNNING 종료 요청 통합](decisions/ADR-126-running-termination.md)
+- [라벨 일괄 저장과 MyBatis 실행기 분리](decisions/ADR-127-mybatis-label-batch.md)
 - [실행 장치 정책과 복구](decisions/ADR-117-execution-device.md)
 - [DB 기반 파이프라인 실행 컨텍스트](decisions/ADR-118-pipeline-context.md)
 - [프로세서 실행환경 참조 재사용](decisions/ADR-116-runtime-ref.md)

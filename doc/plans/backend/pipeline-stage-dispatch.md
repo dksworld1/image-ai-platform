@@ -15,6 +15,8 @@ CPU와 GPU에 공통 적용합니다. 무중단 배포와 이미 실행한 플�
 
 ## 실행 컨텍스트
 
+**V57 구현** — [ADR-122](../../decisions/ADR-122-execution-mode-cleanup.md)에 따라 아래 현재 구현에 `pipeline_run.execution_mode`를 추가합니다. 최초 접수 시 Spring 설정에서 NATIVE 또는 DOCKER를 확정하고 정상 실행과 DB 복구 모두 PipelineExecutionContext에 같은 값을 담습니다. 장치 정책과 별도로 모든 후속 스테이지, 대기 노드, 재시도에 상속합니다. 설정 변경은 새 파이프라인부터 적용합니다. [Docker 실행 설계](docker-plugin-runtime.md)의 모드 선택 및 정리 규칙을 따릅니다.
+
 [ADR-118](../../decisions/ADR-118-pipeline-context.md)에 따라 DB에 저장된 값에서 정상 진행과 복구에 사용할 실행 정보를 구성합니다.
 
 | 범위 | 고정 정보 | DB 원본 |
