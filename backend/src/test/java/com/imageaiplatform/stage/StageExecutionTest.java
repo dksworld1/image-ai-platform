@@ -276,18 +276,39 @@ class StageExecutionTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease WHERE state='RELEASED'",Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE execution_group_id IS NOT NULL AND execution_finished_at IS NOT NULL",
                 Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE monitor_executable='python'",Integer.class)).isEqualTo(2);
+        // 마지막 프로세서 완료 후 스테이지 출력 커밋 직전에 JVM이 종료된 상태를 재현한다.
+        registerDeadJvm("completed-jvm");
+        var runId=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);
+        jdbc.update("DELETE FROM stage_run_output WHERE run_id=?",runId);
+        jdbc.update("UPDATE stage_run SET status='RUNNING',finished_at=NULL,execution_owner_instance_id='completed-jvm' WHERE run_id=?",runId);
+        jdbc.update("UPDATE processor_version SET runtime_ref='removed' WHERE processor_version_id='pv'");
+        execution.recover(new RecoveryRun(runId,"completed-jvm"));
+        awaitRun(runId);
+        assertThat(runDao.run(runId).status()).isEqualTo("SUCCEEDED");
+        assertThat(runDao.attempts(runId)).hasSize(2);
+    }
+    private void registerDeadJvm(String instanceId) {
+        var current=registry.current();
+        var now=leases.now();
+        var dead=new com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance(instanceId,current.hostId(),
+                current.bootId(),current.pidNamespace(),2147483646L,now,now,now,"0","0");
+        leases.insertInstance(dead);
     }
     @Test void takesOverDeadJvmAndResumesWaitingGpuStageOnce() throws Exception {
         var current=registry.current();
-        var now=leases.now();
-        var dead=new com.imageaiplatform.stage.domain.GpuLeaseRows.JavaInstance("dead-jvm",current.hostId(),
-                current.bootId(),current.pidNamespace(),2147483646L,now,now,now,"0","0");
-        leases.insertInstance(dead);
+        registerDeadJvm("dead-jvm");
         jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
         jdbc.update("INSERT INTO stage_run(run_id,stage_version_id,workspace_id,status,started_at,created_by,execution_owner_instance_id) VALUES('recover','sv','a','RUNNING',CURRENT_TIMESTAMP,'owner','dead-jvm')");
         jdbc.update("INSERT INTO stage_run_input(run_input_id,run_id,stage_input_id,artifact_id,created_by) VALUES('ri','recover','si',?,'owner')",input);
         jdbc.update("INSERT INTO processor_run(processor_run_id,run_id,processor_node_id,processor_version_id,status,parameters_json,created_by) VALUES('rp1','recover','n1','pv','WAITING','{}','owner'),('rp2','recover','n2','pv','WAITING','{}','owner')");
         var candidate=new RecoveryRun("recover","dead-jvm");
+        org.mockito.Mockito.doThrow(new org.springframework.dao.TransientDataAccessResourceException("retry"))
+                .doCallRealMethod().when(runDao).processors("recover");
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->execution.recover(candidate))
+                .isInstanceOf(org.springframework.dao.TransientDataAccessResourceException.class);
+        assertThat(jdbc.queryForObject("SELECT execution_owner_instance_id FROM stage_run WHERE run_id='recover' AND status='RUNNING'",String.class))
+                .isEqualTo("dead-jvm");
         execution.recover(candidate);
         execution.recover(candidate);
         awaitRun("recover");
@@ -323,7 +344,7 @@ class StageExecutionTest {
         runDao.insertAttemptRow(legacy);
         jdbc.update("UPDATE processor_run SET status='RUNNING',waiting_instance_id=NULL WHERE processor_run_id='p2'");
         var gpu=new GpuAttemptRow("host","jvm",at.plusSeconds(1),"LINUX","SYSTEMD",UUID.randomUUID().toString(),
-                456L,at.plusSeconds(2),at.plusMinutes(5),at.plusMinutes(6),null,"work","r/gpu");
+                456L,at.plusSeconds(2),at.plusMinutes(5),at.plusMinutes(6),null,"work","r/gpu",null);
         var attempt=new AttemptRow("gpu","p2",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");
         runDao.insertAttemptRow(attempt);
         assertThat(runDao.attempts("r")).containsExactly(legacy,attempt);
@@ -360,7 +381,7 @@ class StageExecutionTest {
         var owner=registry.current();
         var run=new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner");
         var processor=new ProcessorRunRow("pr","r","n1","pv","RUNNING","{\"prefix\":\"입력\"}",null,null,at,at,"owner","owner",null);
-        var gpu=new GpuAttemptRow(owner.hostId(),owner.instanceId(),null,"LINUX","SYSTEMD",null,null,null,null,null,null,"work","r/"+sourceState);
+        var gpu=new GpuAttemptRow(owner.hostId(),owner.instanceId(),null,"LINUX","SYSTEMD",null,null,null,null,null,null,"work","r/"+sourceState,null);
         var attempt=new AttemptRow(sourceState,"pr",1,"RUNNING",null,"","",null,at,null,gpu,at,at,"owner","owner");
         var lease=new Lease("lease",owner.hostId(),"GPU-1",sourceState,owner.instanceId(),4096L,"STARTING",1L,
                 at,at.plusMinutes(1),at.plusMinutes(10),null,null,at,at,"owner","owner");

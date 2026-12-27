@@ -270,3 +270,7 @@ LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬
 [실행 컨텍스트](../plans/backend/pipeline-stage-dispatch.md)는 공개 버전과 실행별 DB 행으로 구성합니다. 상위 정책과 입력은 PipelineExecutionContext에 담고, 정상 접수와 복구가 동일한 경로로 StageContext와 ProcessorContext를 재구성합니다.
 
 PipelineExecutionService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지는 기존 실행 서비스로 접수하며 커밋 후 제출합니다. GPU 복구 스케줄러도 같은 대조를 수행합니다. 실행 계약과 저장 구조는 [ADR-113](../decisions/ADR-113-pipeline-execution.md), [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.
+
+## GPU 스테이지 재개
+
+[ADR-120](../decisions/ADR-120-gpu-monitor-recovery.md)에 따라 복구 작업 제출과 소유권 변경을 함께 처리하고 커밋 이후에 재개합니다. 실행 중인 그룹 감시와 완료 결과 등록은 새 플러그인 실행 검증에서 분리합니다. [종료 증거 판정](../plans/backend/gpu-lease-design.md)을 따릅니다.

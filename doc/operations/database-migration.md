@@ -335,3 +335,7 @@ V23__create_dataset_files.sql은 dataset_file과 dataset_file_history의 구조�
 새 DB 및 기존 버전에서 V23 적용과 repeatable seed 재실행은 선별 테스트에서 확인했습니다. 실제 로컬 실행 DB 적용 여부는 아래 실행 결과로 구분합니다. 기존 이미지 데이터·파일을 데이터 파일로 이관하지 않습니다.
 
 실행 결과: 2026-11-13 20:54(KST), 기존 8080 서버를 종료하고 bin/start-local-backend.ps1을 재실행했습니다. local app 파일 DB에 V23 및 공통·local 파일 권한 seed를 적용하고 서버 기동을 확인했습니다. /api/health는 HTTP 200, {"status":"UP"}를 반환했습니다. 다른 환경 DB에는 적용하지 않았습니다.
+
+## V56 GPU 감시 명령 보존
+
+앱 DB의 `processor_attempt.monitor_executable`은 Windows Job 감시용 Python 실행 명령입니다. 기존 행과 Linux·CPU 시도에는 NULL을 허용합니다. 과거 명령을 추정해 채우지 않습니다.

@@ -24,6 +24,7 @@
 | `work_root_key` | `VARCHAR(100)` | 허용 | `없음` |
 | `work_relative_path` | `VARCHAR(1024)` | 허용 | `없음` |
 | `prepared_at` | `TIMESTAMP WITH TIME ZONE` | 허용 | `없음` |
+| `monitor_executable` | `TEXT` | 허용 | `없음` |
 | `execution_os` | `VARCHAR(20)` | 허용 | `없음` |
 | `execution_group_type` | `VARCHAR(20)` | 허용 | `없음` |
 | `execution_group_id` | `VARCHAR(36)` | 허용 | `없음` |

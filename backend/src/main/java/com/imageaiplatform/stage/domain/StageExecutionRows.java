@@ -16,7 +16,7 @@ public final class StageExecutionRows {
     public record GpuAttemptRow(String hostId, String ownerInstanceId, OffsetDateTime preparedAt,
             String executionOs, String executionGroupType, String executionGroupId, Long processId, OffsetDateTime processStartedAt,
             OffsetDateTime executionDeadlineAt, OffsetDateTime terminationRequestedAt, OffsetDateTime executionFinishedAt,
-            String workRootKey, String workRelativePath) {}
+            String workRootKey, String workRelativePath, @JsonIgnore String monitorExecutable) {}
     public record InputRow(String runInputId, String runId, String stageInputId, String artifactId, String datasetId, String datasetVersionId, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record AttemptInputRow(String attemptInputId, String attemptId, String processorInputId, String artifactId, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record AttemptOutputRow(String attemptOutputId, String attemptId, String processorOutputId, String artifactId, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}

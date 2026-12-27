@@ -57,7 +57,7 @@
 | `processor_run` 확장 | `waiting_instance_id` nullable FK → `java_instance.instance_id`, `waiting_deadline_at` | 복구한 대기 작업의 담당 JVM과 최초 GPU 대기 기한 |
 | `gpu_device` | `gpu_uuid` PK, `gpu_name`, `total_mib`, `status` | GPU당 한 행. 모든 백엔드가 이 행을 잠금 |
 | `gpu_lease` | `lease_id` PK, `host_id` NOT NULL, `gpu_uuid` FK, `attempt_id`, `owner_instance_id`, `reserved_mib`, `state`, `row_version`, `starting_at`, `reservation_deadline_at`, `preparation_deadline_at`, `released_at`, `reason` | 시도별 예약과 회수 이력. `attempt_id` 고유 |
-| 프로세서 실행 시도 | `attempt_id`, `host_id`, `owner_instance_id`, `execution_os`, `execution_group_type`, `execution_group_id`, `process_id`, `process_started_at`, `execution_deadline_at` | 실행 환경과 그룹 추적. 임대는 시도당 0~1건 |
+| 프로세서 실행 시도 | `attempt_id`, `host_id`, `owner_instance_id`, `execution_os`, `monitor_executable`, `execution_group_type`, `execution_group_id`, `process_id`, `process_started_at`, `execution_deadline_at` | 실행 환경과 그룹 추적. 임대는 시도당 0~1건 |
 | 프로세서 버전의 GPU 필요 여부 | `gpu_required` | 작업별 메모리 요구량은 입력받지 않음 |
 
 예약을 생성할 때 실행 호스트의 `host_id`와 JVM 기동마다 발급한 `owner_instance_id`를 기록합니다. 스케줄러는 임대를 인수하지 않으며 완료·반납 후에도 두 값을 보존합니다. `host_id`는 추적에만 사용합니다.
@@ -434,6 +434,12 @@ Supervisor가 Runner를 시작하기 전에 Python 표준 라이브러리 ctypes
 - Linux에서 Java만 강제 종료하고 재기동하여 동일 UUID의 Supervisor와 Runner가 유지되고 중복 실행되지 않는지 확인합니다.
 - 시작 요청 지연, Supervisor 단독 장애, 종료 신호를 무시하는 자손, PID 저장 전 장애, 관리자 조회 실패를 재현합니다. 대상 그룹 외의 다른 작업은 유지하고 대상의 종료 확인 전에는 반납하지 않습니다.
 - Windows에서 Java를 같은 세션에서 재시작한 뒤 UUID로 Supervisor·Runner·Worker의 현재 PID를 조회합니다.
+
+### JVM 장애 후 감시와 재개 (ADR-120)
+
+- 이전 JVM의 종료를 확인한 뒤 스테이지 행을 잠그고 소유권 변경, DB 컨텍스트 복원, 재개 작업 제출을 한 트랜잭션에서 수행합니다. 작업은 커밋까지 대기합니다. 복원 또는 제출 예외 시 소유권도 롤백하고 다음 주기에 재시도합니다. 이때 살아 있는 Python을 종료하거나 임대를 반납하지 않습니다.
+- 실행 중인 그룹 조회와 종료, FINALIZING 결과 등록, 완료 출력 재사용은 현재 플러그인의 진입 파일과 런타임 매핑을 검사하지 않습니다. 복구 중 새로 시작할 프로세서에만 실행 경로를 해석합니다. Windows Job 조회에는 예약할 때 저장한 Python 명령을 사용합니다. Linux systemd 조회에는 Python이 필요 없습니다.
+- 시작권 차단과 그룹 재조회, Linux GPU 잔존 검사까지 통과해야 종료 기록을 판정합니다. 일반 파일인 `exit.json`이 65,536바이트를 넘거나 JSON 파싱, 식별자 또는 시각 검증에 실패하면 `EXIT_INVALID`로 실패 처리하고 임대를 반납합니다. 읽기 오류나 일반 파일이 아닌 경로는 `EXECUTION_UNKNOWN`으로 유지하고 재조회합니다. 파일 부재가 확정되면 기존 누락 규칙을 적용합니다. Windows에서 시작권이 이미 소비되고 종료 기록이 없으면 자식 종료를 확인할 수 없어 보류합니다.
 
 ## 대안과 장단점
 

@@ -280,8 +280,8 @@ class GpuLeaseServiceTest {
         var finished=dao.now();
         when(evidence.inspect(any(),any(),anyString(),any())).thenReturn(
                 new GpuExecutionEvidence.Decision(true,true,false,finished,"SUCCEEDED"));
-        assertThat(completion.reconcile("r1",running,"python")).isEqualTo(GpuCompletionService.Outcome.FINALIZING);
-        assertThat(completion.reconcile("r1",running,"python")).isEqualTo(GpuCompletionService.Outcome.PENDING);
+        assertThat(completion.reconcile("r1",running)).isEqualTo(GpuCompletionService.Outcome.FINALIZING);
+        assertThat(completion.reconcile("r1",running)).isEqualTo(GpuCompletionService.Outcome.PENDING);
         assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
         assertThat(runs.attempts("r1").getFirst().status()).isEqualTo("FINALIZING");
         assertThat(runs.processors("r1").getFirst().status()).isEqualTo("FINALIZING");

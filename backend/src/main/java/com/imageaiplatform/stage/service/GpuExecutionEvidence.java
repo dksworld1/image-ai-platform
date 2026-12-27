@@ -59,16 +59,32 @@ public class GpuExecutionEvidence {
             if(status.state()!=State.ABSENT && status.state()!=State.EMPTY) return unknown;
             if("LINUX".equals(attempt.gpu().executionOs()) && !gpuClear(lease.gpuUuid(),attempt)) return unknown;
             var path=directory(attempt).resolve("exit.json");
-            if(!Files.exists(path,LinkOption.NOFOLLOW_LINKS)) {
+            java.nio.file.attribute.BasicFileAttributes attributes;
+            try {
+                attributes=Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            } catch(java.nio.file.NoSuchFileException missing) {
                 // Windows Job 이름이 사라져도 핸들을 상속하지 않은 자식의 종료는 확인할 수 없다.
                 if(!closed && "WINDOWS".equals(attempt.gpu().executionOs())) return unknown;
                 // claimed 이후 그룹이 비었거나 ready를 닫은 경우 실행은 더 이상 시작될 수 없다.
                 boolean timeout=!deadline.isAfter(now);
                 return new Decision(true,false,timeout,now,timeout?"EXECUTION_TIMEOUT":"EXIT_MISSING");
             }
-            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS) || Files.size(path)>65536) return unknown;
-            var exit=json.readValue(path.toFile(),Exit.class);
-            if(!attempt.attemptId().equals(exit.attemptId())
+            if(!attributes.isRegularFile()) return unknown;
+            var invalid=new Decision(true,false,false,now,"EXIT_INVALID");
+            if(attributes.size()>65536) return invalid;
+            byte[] bytes;
+            try(var input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
+                bytes=input.readNBytes(65537);
+            }
+            if(bytes.length>65536) return invalid;
+            Exit exit;
+            try {
+                exit=json.readerFor(Exit.class).with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readValue(bytes);
+            } catch(tools.jackson.core.JacksonException malformed) {
+                return invalid;
+            }
+            if(exit==null || !attempt.attemptId().equals(exit.attemptId())
                     || !attempt.gpu().executionGroupId().equals(exit.executionGroupId())
                     || exit.finishedAt()==null || exit.startedAt()==null
                     || exit.finishedAt().isBefore(exit.startedAt()) || exit.finishedAt().isAfter(now.plusSeconds(5)))

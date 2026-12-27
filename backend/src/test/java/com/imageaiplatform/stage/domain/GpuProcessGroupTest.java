@@ -34,7 +34,7 @@ class GpuProcessGroupTest {
         when(settings.workRootKey()).thenReturn("work");
         when(attempt.attemptId()).thenReturn("a");
         when(attempt.gpu()).thenReturn(new GpuAttemptRow("host", "jvm", null, "WINDOWS", "WINDOWS_JOB",
-                UUID.randomUUID().toString(), null, null, null, null, null, "work", "r/a"));
+                UUID.randomUUID().toString(), null, null, null, null, null, "work", "r/a",null));
         dir = Files.createDirectories(root.resolve("r/a"));
         Files.createFile(dir.resolve("launch.ready"));
         groups = new GpuProcessGroup(settings, mock(SystemdExecutionGroup.class), new GroupCommand(settings));

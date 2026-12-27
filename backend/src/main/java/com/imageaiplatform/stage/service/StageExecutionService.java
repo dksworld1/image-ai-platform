@@ -138,7 +138,7 @@ public class StageExecutionService {
                         ProcessorRequest.JSON.writeValueAsString(parameters),null,null,time,time,actor,actor,gpu));
             }
             link.accept(runId);
-            return loadContext(value);
+            return loadContext(value,false);
         });
         var run=stageContext.run();
         if(asynchronous) {
@@ -157,7 +157,7 @@ public class StageExecutionService {
     }
 
     /** 최초 실행과 JVM 복구 모두 저장된 계획에서 실행 입력을 읽는다. */
-    private StageContext loadContext(RunRow run) {
+    private StageContext loadContext(RunRow run,boolean recovery) {
         var parent=pipelines.parentOfStage(run.runId());
         var pipeline=parent==null ? null : PipelineExecutionContext.from(parent,pipelines.inputs(parent.pipelineRunId()));
         if(pipeline!=null && (!pipeline.workspaceId().equals(run.workspaceId()) || !pipeline.userKey().equals(run.createdBy())))
@@ -172,7 +172,7 @@ public class StageExecutionService {
             var plugin=dao.runPlugin(processor.processorRunId());
             if(pipeline!=null && pipeline.useGpu()!=null && !pipeline.useGpu().equals(plugin.gpuRequired()))
                 throw new StageConflictException("저장된 프로세서 장치와 파이프라인 정책이 일치하지 않습니다.");
-            plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,runner.resolve(plugin),processor.parametersJson()));
+            plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,recovery?null:runner.resolve(plugin),processor.parametersJson()));
         }
         var inputs=new LinkedHashMap<String,String>();
         var stored=dao.inputs(run.runId());
@@ -220,10 +220,10 @@ public class StageExecutionService {
                 if(lease!=null && ("RESERVED".equals(lease.state())||"STARTING".equals(lease.state()))) {
                     if(liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),instances.current())
                             && gpuExecution.recoverUnstarted(runId,plan.processorRunId(),lease))
-                        return gpuExecutor.submit(runId,plan.processorRunId(),plan.launch(),id->finalizeGpu(run,plan,id));
+                        return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),id->finalizeGpu(run,plan,id));
                 }
                 if(lease!=null && "RUNNING".equals(lease.state()))
-                    return gpuExecutor.resume(runId,attempt,plan.launch(),id->finalizeGpu(run,plan,id));
+                    return gpuExecutor.resume(runId,attempt,id->finalizeGpu(run,plan,id));
                 if(lease!=null && "RELEASED".equals(lease.state()) && "FINALIZING".equals(attempt.status()))
                     return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeGpu(run,plan,id));
                 return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 GPU 임대 상태를 확인할 수 없습니다."));
@@ -231,7 +231,7 @@ public class StageExecutionService {
             if(!"WAITING".equals(existing.status()))
                 return java.util.concurrent.CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 프로세서 실행이 실패했습니다."));
             if(Boolean.TRUE.equals(plan.plugin().gpuRequired()))
-                return gpuExecutor.submit(runId,plan.processorRunId(),plan.launch(),attemptId->finalizeGpu(run,plan,attemptId));
+                return gpuExecutor.submit(runId,plan.processorRunId(),launchForStart(plan),attemptId->finalizeGpu(run,plan,attemptId));
             return java.util.concurrent.CompletableFuture.completedFuture(executeProcessor(run,plan,Map.copyOf(inputs)));
         });
         if(scheduled.error()!=null) {
@@ -279,7 +279,7 @@ public class StageExecutionService {
                     ports,definitions.processorOutputs(plan.plugin().processorVersionId()),dao);
             var outputDirs=request.outputDirs();
             checkRunAccess(run);
-            result=runner.run(plan.launch(),directory,request.body());
+            result=runner.run(launchForStart(plan),directory,request.body());
             if(!result.status().equals("SUCCEEDED")){fail(plan.processorRunId(),attemptId,result,result.error());return new NodeResult(Map.of(),result.error());}
             var files=validateOutputs(directory,outputDirs,result.outputs(),request.outputPorts());
             checkRunAccess(run);
@@ -422,29 +422,38 @@ public class StageExecutionService {
     /** 이전 JVM의 종료를 확인하고 DB 소유권을 획득한 경우에만 기존 DAG를 재개한다. */
     public void recover(RecoveryRun candidate) {
         var owner=instances.current();
-        var run=tx(()->{
-            var locked=leases.lockRun(candidate.runId());
-            if(locked==null || !"RUNNING".equals(locked.status())
-                    || !liveness.confirmedDead(leases.instance(candidate.ownerInstanceId()),owner)) return null;
-            var values=new HashMap<String,Object>();
-            values.put("runId",candidate.runId());values.put("owner",owner.instanceId());
-            values.put("previous",candidate.ownerInstanceId());values.put("now",leases.now());values.put("actor","0");
-            return dao.setExecutionOwner(values)==1?locked:null;
-        });
-        if(run==null) return;
-        var previous=SecurityContextHolder.getContext();
-        var context=SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-                .authenticated(run.createdBy(),null,List.of()));
-        SecurityContextHolder.setContext(context);
+        // 작업 제출 실패도 소유권과 함께 롤백하고 커밋 뒤에만 DAG를 재개한다.
+        var committed=new java.util.concurrent.CompletableFuture<Boolean>();
         try {
-            var restored=loadContext(run);
-            coordinator.dispatch(()->runAdmitted(restored));
-        } catch(RuntimeException failure) {
-            tx(()->{dao.finishRun(values(run.runId(),"FAILED","실행 복구 준비에 실패했습니다."));return null;});
+            tx(()->{
+                var locked=leases.lockRun(candidate.runId());
+                if(locked==null || !"RUNNING".equals(locked.status())
+                        || !liveness.confirmedDead(leases.instance(candidate.ownerInstanceId()),owner)) return null;
+                var values=new HashMap<String,Object>();
+                values.put("runId",candidate.runId());values.put("owner",owner.instanceId());
+                values.put("previous",candidate.ownerInstanceId());values.put("now",leases.now());values.put("actor","0");
+                if(dao.setExecutionOwner(values)!=1) return null;
+                var previous=SecurityContextHolder.getContext();
+                var context=SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                        .authenticated(locked.createdBy(),null,List.of()));
+                SecurityContextHolder.setContext(context);
+                try {
+                    var restored=loadContext(locked,true);
+                    coordinator.dispatch(()->{ if(committed.join()) runAdmitted(restored); });
+                } finally {
+                    SecurityContextHolder.setContext(previous);
+                }
+                return null;
+            });
+            committed.complete(true);
         } finally {
-            SecurityContextHolder.setContext(previous);
+            committed.complete(false);
         }
+    }
+
+    private PythonScriptRunner.Launch launchForStart(ProcessorContext plan) {
+        return plan.launch()!=null?plan.launch():runner.resolve(plan.plugin());
     }
 
     private static boolean isPermissionDenied(Exception failure) {

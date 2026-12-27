@@ -41,7 +41,7 @@ public class GpuLeaseService {
         this.transaction = new TransactionTemplate(manager);
     }
 
-    private record Waiting(RunRow run, ProcessorRunRow processor, List<Input> inputs, Integer number) {}
+    private record Waiting(RunRow run, ProcessorRunRow processor, List<Input> inputs, Integer number, String runtimeRef) {}
 
     /** 새 예약의 커밋을 확인한 호출자에게만 임대를 반환한다. 탐색 중에는 DB 잠금을 유지하지 않는다. */
     @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
@@ -112,7 +112,7 @@ public class GpuLeaseService {
             if (input.availableId() == null && (input.artifactId() != null || Boolean.TRUE.equals(input.required())))
                 return null;
         }
-        return new Waiting(run, p, inputs, number);
+        return new Waiting(run, p, inputs, number, plugin.runtimeRef());
     }
 
     void checkAccess(RunRow run) {
@@ -136,8 +136,12 @@ public class GpuLeaseService {
             return null;
         }
         if (leases.claim(claim) != 1) return null;
+        String monitor = group.os() == StageExecutionProperties.ExecutionOs.WINDOWS
+                ? settings.runtimes().stream().filter(runtime -> runtime.runtimeRef().equals(job.runtimeRef()))
+                    .map(StageExecutionProperties.RuntimeSpec::executable).findFirst().orElse(null)
+                : null;
         var gpu = new GpuAttemptRow(owner.hostId(), owner.instanceId(), null, group.os().name(), group.type().name(),
-                null, null, null, null, null, null, root, job.run().runId() + "/" + attemptId);
+                null, null, null, null, null, null, root, job.run().runId() + "/" + attemptId, monitor);
         runs.insertAttemptRow(new AttemptRow(attemptId, p.processorRunId(), job.number(), "RUNNING",
                 null, "", "", null, now, null, gpu, now, now, actor, actor));
         for (var input : job.inputs()) {

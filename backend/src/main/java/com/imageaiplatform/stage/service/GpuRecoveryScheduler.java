@@ -70,11 +70,7 @@ public class GpuRecoveryScheduler {
                         // 살아 있는 실행기의 RUNNING 커밋 직후에는 OS 시작이 아직 진행 중일 수 있다.
                         if(!liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current)
                                 && attempt.gpu().executionDeadlineAt().isAfter(leases.now())) continue;
-                        var processor=leases.lockProcessor(item.processorRunId());
-                        var plugin=processor==null?null:runs.runPlugin(processor.processorRunId());
-                        if(plugin==null) continue;
-                        var runtime=settings.runtimes().stream().filter(r->r.runtimeRef().equals(plugin.runtimeRef())).findFirst();
-                        if(runtime.isPresent()) completion.reconcile(item.runId(),attempt,runtime.get().executable());
+                        completion.reconcile(item.runId(),attempt);
                     }
                 } catch(RuntimeException failure) {
                     log.warn("GPU 시도 {} 복구를 다음 주기에 재확인합니다.",item.attemptId(),failure);

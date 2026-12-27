@@ -54,6 +54,7 @@ VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{sta
 <arg column="execution_finished_at" javaType="java.time.OffsetDateTime"/>
 <arg column="work_root_key" javaType="java.lang.String"/>
 <arg column="work_relative_path" javaType="java.lang.String"/>
+<arg column="monitor_executable" javaType="java.lang.String"/>
 </constructor></resultMap>
 <resultMap id="AttemptRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$AttemptRow"><constructor>
 <idArg column="attempt_id" javaType="java.lang.String"/>
@@ -75,14 +76,14 @@ VALUES(#{processorRunId},#{runId},#{processorNodeId},#{processorVersionId},#{sta
 <insert id="insertAttemptRow">
 INSERT INTO processor_attempt(attempt_id,processor_run_id,attempt_number,status,exit_code,stdout_text,stderr_text,error,started_at,finished_at,
     host_id,owner_instance_id,prepared_at,execution_os,execution_group_type,execution_group_id,process_id,process_started_at,
-    execution_deadline_at,termination_requested_at,execution_finished_at,work_root_key,work_relative_path,created_at,updated_at,created_by,updated_by)
+    execution_deadline_at,termination_requested_at,execution_finished_at,work_root_key,work_relative_path,monitor_executable,created_at,updated_at,created_by,updated_by)
 VALUES(#{attemptId},#{processorRunId},#{attemptNumber},#{status},#{exitCode,jdbcType=INTEGER},#{stdoutText,jdbcType=CLOB},#{stderrText,jdbcType=CLOB},
     #{error,jdbcType=VARCHAR},#{startedAt},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
     #{gpu.hostId,jdbcType=VARCHAR},#{gpu.ownerInstanceId,jdbcType=VARCHAR},#{gpu.preparedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
     #{gpu.executionOs,jdbcType=VARCHAR},#{gpu.executionGroupType,jdbcType=VARCHAR},#{gpu.executionGroupId,jdbcType=VARCHAR},
     #{gpu.processId,jdbcType=BIGINT},#{gpu.processStartedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{gpu.executionDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
     #{gpu.terminationRequestedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{gpu.executionFinishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
-    #{gpu.workRootKey,jdbcType=VARCHAR},#{gpu.workRelativePath,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+    #{gpu.workRootKey,jdbcType=VARCHAR},#{gpu.workRelativePath,jdbcType=VARCHAR},#{gpu.monitorExecutable,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
 </insert>
 <resultMap id="InputRow" type="com.imageaiplatform.stage.domain.StageExecutionRows$InputRow"><constructor>
 <arg column="run_input_id" javaType="java.lang.String"/>

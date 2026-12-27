@@ -88,7 +88,7 @@ public class GpuNodeExecutor {
                     } catch(IOException | RuntimeException uncertain) {
                         // 시작 명령의 응답이 없어도 그룹이 생성되었을 수 있다. 종료 증거로 판정한다.
                     }
-                    watch(runId,attempt,launch,finalizeOutput,result);
+                    watch(runId,attempt,finalizeOutput,result);
                 } catch(InterruptedException interrupted) {
                     Thread.currentThread().interrupt(); result.completeExceptionally(interrupted);
                 } catch(RuntimeException failure) { result.completeExceptionally(failure); }
@@ -97,12 +97,12 @@ public class GpuNodeExecutor {
     }
 
     /** 이미 RUNNING으로 커밋된 시도는 다시 시작하지 않고 기존 그룹만 감시한다. */
-    public CompletableFuture<NodeResult> resume(String runId,AttemptRow attempt,PythonScriptRunner.Launch launch,
+    public CompletableFuture<NodeResult> resume(String runId,AttemptRow attempt,
             Function<String,NodeResult> finalizeOutput) {
         var result=new CompletableFuture<NodeResult>();
         var context=SecurityContextHolder.getContext();
         gpu.submit(new DelegatingSecurityContextRunnable(()->{
-            try { watch(runId,attempt,launch,finalizeOutput,result); }
+            try { watch(runId,attempt,finalizeOutput,result); }
             catch(InterruptedException interrupted) {
                 Thread.currentThread().interrupt(); result.completeExceptionally(interrupted);
             } catch(RuntimeException failure) { result.completeExceptionally(failure); }
@@ -110,11 +110,11 @@ public class GpuNodeExecutor {
         return result;
     }
 
-    private void watch(String runId,AttemptRow attempt,PythonScriptRunner.Launch launch,
+    private void watch(String runId,AttemptRow attempt,
             Function<String,NodeResult> finalizeOutput,CompletableFuture<NodeResult> result) throws InterruptedException {
                     var attemptId=attempt.attemptId();
                     while(!Thread.currentThread().isInterrupted()) {
-                        var outcome=completion.reconcile(runId,attempt,launch.executable());
+                        var outcome=completion.reconcile(runId,attempt);
                         if(outcome==GpuCompletionService.Outcome.FAILED) {
                             result.complete(new NodeResult(Map.of(),"GPU 실행에 실패했습니다."));
                             return;

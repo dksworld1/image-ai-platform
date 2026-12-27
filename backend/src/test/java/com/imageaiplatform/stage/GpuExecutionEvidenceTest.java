@@ -39,7 +39,7 @@ class GpuExecutionEvidenceTest {
         var settings=mock(StageExecutionProperties.class);
         var now=OffsetDateTime.parse("2026-12-24T00:00:00Z");
         var gpu=new GpuAttemptRow("host","owner",null,"WINDOWS","WINDOWS_JOB","group",null,null,
-                now.plusSeconds(10),null,null,"work","run/attempt");
+                now.plusSeconds(10),null,null,"work","run/attempt",null);
         var attempt=mock(AttemptRow.class);
         when(attempt.attemptId()).thenReturn("attempt");
         when(attempt.gpu()).thenReturn(gpu);
@@ -57,6 +57,16 @@ class GpuExecutionEvidenceTest {
                 {"attemptId":"attempt","executionGroupId":"group","status":"SUCCEEDED","exitCode":0,
                  "startedAt":"2026-12-24T00:00:00Z","finishedAt":"2026-12-24T00:00:10Z","logCompleted":true}
                 """;
+        Files.createDirectory(exit);
+        assertThat(evidence.inspect(attempt,lease,"python",now).stopped()).isFalse();
+        Files.delete(exit);
+        for(String broken:List.of("{","null",json+"{}",json.replace("2026","bad"),"x".repeat(65537))) {
+            Files.writeString(exit,broken);
+            var decision=evidence.inspect(attempt,lease,"python",now.plusSeconds(11));
+            assertThat(decision.reason()).isEqualTo("EXIT_INVALID");
+            assertThat(decision.stopped()).isTrue();
+            assertThat(decision.success()).isFalse();
+        }
         Files.writeString(exit,json);
         assertThat(evidence.inspect(attempt,lease,"python",now.plusSeconds(11)).success()).isTrue();
         Files.writeString(exit,json.replace("00:00:10Z","00:00:11Z"));

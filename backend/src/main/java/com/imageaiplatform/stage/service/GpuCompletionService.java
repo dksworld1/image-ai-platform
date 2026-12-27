@@ -28,7 +28,9 @@ public class GpuCompletionService {
     }
 
     /** 실행기와 스케줄러가 같은 절차를 사용한다. 그룹 조회 중에는 행을 잠그지 않는다. */
-    public Outcome reconcile(String runId, AttemptRow snapshot, String executable) {
+    public Outcome reconcile(String runId, AttemptRow snapshot) {
+        String executable=snapshot.gpu().monitorExecutable();
+        if(executable==null) executable="python"; // V56 이전 Windows Job 조회용. systemd는 사용하지 않는다.
         var lease=dao.leaseForAttempt(snapshot.attemptId());
         if(lease==null || !"RUNNING".equals(lease.state())) return Outcome.PENDING;
         var decision=evidence.inspect(snapshot,lease,executable,dao.now());

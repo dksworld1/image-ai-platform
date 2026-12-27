@@ -772,3 +772,7 @@ node frontend/test/classification-workflow.e2e.cjs /path/to/node_modules/playwri
 ## V53 파이프라인 실행 저장 구조
 
 app DB 마이그레이션 V53은 파이프라인 실행·입력·출력 테이블과 stage_run 연결 컬럼을 추가합니다. 새 서버 시작 전에 기존 Flyway 적용 상태와 백업을 확인합니다. 기존 독립 스테이지 행의 연결 컬럼은 NULL로 유지합니다. 별도 설정값은 추가하지 않습니다.
+
+## GPU 실행 감시 복구
+
+백엔드 갱신 시 앱 DB에 V56을 적용합니다. Windows에서는 진행 중인 시도가 끝날 때까지 예약 당시 Python 실행 파일과 작업 디렉터리를 유지합니다. V56 이전 Windows 시도는 백엔드에서 `python` 명령을 실행할 수 있어야 합니다. 조회 실패 시 임대를 유지하므로 실행 경로를 복구한 뒤 다음 감시 주기를 확인합니다.
