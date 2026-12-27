@@ -46,3 +46,5 @@ runtime_ref는 DB의 실행 환경 선택값입니다. 매니페스트의 선택
 ## GPU 필요 여부 — V48
 
 새 버전을 등록할 때 매니페스트의 불리언 `gpuRequired`를 `gpu_required`에 저장합니다. 기존 버전과 이 값을 생략한 매니페스트에는 `FALSE`를 적용합니다. 실행 계획에서 고정된 프로세서 버전의 값을 조회합니다.
+
+`code_ref`는 [플러그인 루트](../../../decisions/ADR-128-plugin-root.md) 아래의 버전 디렉터리 상대경로다. `entry_point`는 해당 디렉터리 안의 파일 상대경로다.

@@ -577,7 +577,7 @@ POST /api/processors/register
 }
 ```
 
-processor:catalog:register 권한과 해당 공간의 활성 소유자/ADMIN이 필요합니다. codeRef는 서버에 배포된 폴더 매핑이며 서버 경로·YAML 본문을 받지 않습니다. 최상위 manifest.yaml의 필드는 [매니페스트 계약](../plans/backend/python-plugin-stage-design.md#모듈-매니페스트-등록--2026-12-04)을 따릅니다.
+processor:catalog:register 권한과 해당 공간의 활성 소유자/ADMIN이 필요합니다. codeRef는 app.stage-execution.plugin-root 아래의 상대 디렉터리(예: `local/image-rotate-v1`, 최대 500자)입니다. 구분자는 /이며 절대경로, 역슬래시, 빈 구간, . 및 .. 구간, 루트 밖으로 연결되는 경로는 거부합니다. YAML 본문은 받지 않습니다. 최상위 manifest.yaml의 필드는 [매니페스트 계약](../plans/backend/python-plugin-stage-design.md#모듈-매니페스트-등록--2026-12-04)을 따릅니다.
 
 runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다. 이 값을 DB processor_version.runtime_ref에 저장합니다. 매니페스트의 runtimeRef는 선택적인 힌트로 읽지만 저장·실행에 사용하지 않습니다. 누락되거나 잘못된 요청 값을 파일 값으로 대체하지 않습니다.
 

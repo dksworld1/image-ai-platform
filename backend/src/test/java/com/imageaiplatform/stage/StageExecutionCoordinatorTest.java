@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.*;
 class StageExecutionCoordinatorTest {
     StageExecutionCoordinator coordinator(int count) {
         var duration = Duration.ofMinutes(1);
-        var settings = new StageExecutionProperties(null, null, null, count, List.of(), List.of(),
+        var settings = new StageExecutionProperties(null, null, null, count, java.nio.file.Path.of("plugins"), List.of(),
                 duration, duration, duration, duration, 1, new PluginLogging("INFO", 100L, null),
                 new ProcessGroup(ProcessGroupMode.AUTO, duration, duration), "work");
         return new StageExecutionCoordinator(settings);

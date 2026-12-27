@@ -343,3 +343,9 @@ V23__create_dataset_files.sql은 dataset_file과 dataset_file_history의 구조�
 ## V57 Docker 실행
 
 앱 DB의 pipeline_run과 stage_run에 execution_mode를 추가하고 기존 행은 NATIVE로 유지합니다. processor_attempt에 Docker 식별자, 승인 및 정리 기록을 추가합니다. [ADR-126](../decisions/ADR-126-running-termination.md)에 따라 기존 코드가 생성하지 않던 CLEANING은 허용하지 않습니다. 적용 전 gpu_lease에서 해당 행을 확인하고 발견되면 실제 실행과 장치 사용 여부를 확인한 후 이관해야 합니다. V57은 미확인 임대를 자동 반납하지 않습니다.
+
+## V58 플러그인 상대경로 이관
+
+공통 DML `db/seed/app/common/V58__plugin_relative_paths.sql`은 기존 회전·분류 샘플 키와 구형 편집 예제 키만 변환합니다. 버전 ID와 기존 연결은 보존합니다. 계약 1의 편집 예제는 경로만 변경하며 실행 파일을 추가하지 않습니다. 신규 local seed도 같은 상대경로를 사용합니다. 이미 변환된 행은 갱신하지 않습니다.
+
+배포 전에 기존 사용자 정의 매핑을 확인합니다. 임의 별칭의 원래 폴더는 DB만으로 복원할 수 없으므로 같은 상대경로에 파일을 배치하거나 환경별 매핑에 따라 code_ref를 이관합니다. 구버전 실행기를 중단한 후 새 설정과 함께 적용합니다.

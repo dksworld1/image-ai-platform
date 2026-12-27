@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("app.stage-execution")
 public record StageExecutionProperties(Path workDirectory, Duration timeout, Integer maxLogBytes, Integer maxParallelProcessors,
-        List<Deployment> deployments, List<RuntimeSpec> runtimes, Duration gpuWaitTimeout,
+        Path pluginRoot, List<RuntimeSpec> runtimes, Duration gpuWaitTimeout,
         Duration reservationTimeout, Duration preparationTimeout, Duration inputPreparationTimeout,
         Integer maxParallelGpuJobs, PluginLogging pluginLogging, ProcessGroup processGroup, String workRootKey) {
     public StageExecutionProperties {
@@ -40,7 +40,21 @@ public record StageExecutionProperties(Path workDirectory, Duration timeout, Int
         }
     }
 
-    public record Deployment(String codeRef, Path directory) {}
+    public Path pluginDirectory(String codeRef) throws java.io.IOException {
+        if (codeRef == null || codeRef.isBlank() || codeRef.length() > 500
+                || codeRef.contains("\\") || codeRef.contains(":") || codeRef.indexOf(0) >= 0)
+            throw new IllegalArgumentException("codeRef는 플러그인 루트 아래의 상대경로여야 합니다.");
+        for (String part : codeRef.split("/", -1)) {
+            if (part.isBlank() || part.equals(".") || part.equals(".."))
+                throw new IllegalArgumentException("codeRef 경로 구성이 올바르지 않습니다.");
+        }
+        var root = pluginRoot.toRealPath();
+        var directory = root.resolve(codeRef).toRealPath();
+        if (directory.equals(root) || !directory.startsWith(root) || !java.nio.file.Files.isDirectory(directory))
+            throw new IllegalArgumentException("플러그인 루트 안의 디렉터리를 지정하세요.");
+        return directory;
+    }
+
     public record RuntimeSpec(String runtimeRef, String executable) {}
 
     public record PluginLogging(String level, Long maxFileSizeMib, Long maxTotalSizeMib) {

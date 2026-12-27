@@ -237,6 +237,8 @@ StageExecutionController → StageExecutionService가 공개 스테이지를 접
 
 ## 프로세서 모듈 매니페스트 — 2026-12-04
 
+[ADR-128](../decisions/ADR-128-plugin-root.md)에 따라 등록과 Native·Docker 실행은 동일한 경로 해석을 사용합니다. `app.stage-execution.plugin-root` 아래에서 DB의 `processor_version.code_ref` 상대경로로 버전 디렉터리를 찾습니다. Docker는 해당 디렉터리만 /plugin에 읽기 전용으로 연결합니다.
+
 ProcessorManifestController → ProcessorManifestService → ProcessorManifestReader/ProcessorManifestDao가 서버 배포 폴더의 최상위 manifest.yaml을 명시적으로 등록합니다. 기존 SnakeYAML SafeConstructor를 사용하며 자동 스캔·업로드·실행 시 동기화는 추가하지 않습니다. 공간 행 잠금 아래 계열과 버전·입출력·기본값을 한 app 트랜잭션으로 저장합니다.
 
 V36의 processor.family_id는 패키지 계열, processor_version.module_id/module_version은 버전별 모듈 ID와 배포 버전입니다. 기존 UUID와 version_no는 유지합니다. 실제 실행은 DB의 runtime_ref를 기준으로 서버 YAML의 executable을 선택하며 매니페스트 힌트로 대체하지 않습니다. 등록 이후 파일 변경이 기존 DB 실행 정의를 덮어쓰지 않습니다. 상세는 [ADR-061](../decisions/ADR-061-processor-module-manifest.md), [API](../api/api.md#프로세서-매니페스트-등록--2026-12-04)를 따릅니다.
@@ -245,7 +247,7 @@ V36의 processor.family_id는 패키지 계열, processor_version.module_id/modu
 
 현재 실행 계약은 2입니다. PythonScriptRunner는 JAR 리소스의 plugin_runner.py를 시도 작업 폴더에 배치하고 DB runtime_ref에 매핑된 Python으로 실행합니다. 공통 실행기는 DB 포트 정의가 포함된 요청 JSON을 읽고 포트별 파일 리스트를 run의 첫 인자로 넘깁니다. 플러그인은 JSON 처리 없이 기본 타입만 사용하며 입출력은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다. 출력 키·리스트·필수 파일·경로를 검사하고 결과 JSON을 저장합니다. Java도 저장 전에 검증하며 기존 트랜잭션·조정자·시간 제한을 유지합니다.
 
-manifest.yaml의 출력 required는 기존 constraints_json.required에 저장하므로 추가 DB migration은 없습니다. 빈 선택 출력은 아티팩트 생성과 출력 행 기록을 생략하며 다음 선택 입력은 빈 목록으로 받습니다. 단일 local 샘플은 Pillow 이미지 회전이며 기존 복사 샘플 소스와 배포 매핑은 제거했습니다. [ADR-062](../decisions/ADR-062-common-python-plugin-runner.md).
+manifest.yaml의 출력 required는 기존 constraints_json.required에 저장하므로 추가 DB migration은 없습니다. 빈 선택 출력은 아티팩트 생성과 출력 행 기록을 생략하며 다음 선택 입력은 빈 목록으로 받습니다. local seed에는 Pillow 이미지 회전과 분류 학습·추론·평가 샘플이 있습니다. [ADR-062](../decisions/ADR-062-common-python-plugin-runner.md).
 
 ## 모델 학습 업무 화면 — 2026-12-14
 

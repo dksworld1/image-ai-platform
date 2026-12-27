@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-inference;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-inference-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-inference-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-inference-archive;DB_CLOSE_DELAY=-1","app.inference.max-concurrent-runs=1"})
 @ActiveProfiles("test")
 class ModelInferenceTest {
-    static final Path ROOT=Path.of("target","model-inference-"+UUID.randomUUID()).toAbsolutePath();
+    static final Path ROOT=Path.of("target","model-inference-"+UUID.randomUUID()).toAbsolutePath().resolve("inference-test");
     @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception {
         Files.createDirectories(ROOT);
         Files.writeString(ROOT.resolve("infer.py"),"""
@@ -55,7 +55,7 @@ class ModelInferenceTest {
                 return {'predictions':[{'path':path.as_posix()}]}
             """);
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('inference fixture failed')\n");
-        r.add("app.stage-execution.deployments[0].code-ref",()->"inference-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
+        r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
         r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT15S");

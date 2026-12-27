@@ -54,7 +54,8 @@ app:
       mode: AUTO
       termination-grace-period: PT10S
       command-timeout: PT10S
-    deployments: []
+    # processor_version.code_ref는 이 디렉터리 아래의 상대경로다.
+    plugin-root: ./plugins
     runtimes: []
   storage:
     artifacts:

@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-training;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-training-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-training-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-training-archive;DB_CLOSE_DELAY=-1","app.training.max-concurrent-runs=1"})
 @ActiveProfiles("test")
 class ModelTrainingTest {
-    static final Path ROOT=Path.of("target","model-training-"+UUID.randomUUID()).toAbsolutePath();
+    static final Path ROOT=Path.of("target","model-training-"+UUID.randomUUID()).toAbsolutePath().resolve("training-test");
     @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(ROOT);
         Files.writeString(ROOT.resolve("train.py"),"""
@@ -52,7 +52,7 @@ class ModelTrainingTest {
                 return {'model':[{'path':path.as_posix()}]}
             """);
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('training fixture failed')\n");
-        r.add("app.stage-execution.deployments[0].code-ref",()->"training-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
+        r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
         r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows") ? "python" : "python3");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT10S");

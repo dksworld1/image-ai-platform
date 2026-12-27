@@ -16,10 +16,8 @@ public class ProcessorManifestReader {
     public ProcessorManifestReader(StageExecutionProperties settings){this.settings=settings;}
 
     public ProcessorManifest read(String codeRef) {
-        var deployment=settings.deployments().stream().filter(d->d.codeRef().equals(codeRef)).findFirst()
-                .orElseThrow(()->new IllegalArgumentException("서버에 등록된 배포물 codeRef를 지정해 주세요."));
         try {
-            var root=deployment.directory().toRealPath();var path=root.resolve("manifest.yaml");
+            var root=settings.pluginDirectory(codeRef);var path=root.resolve("manifest.yaml");
             require(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)&&Files.size(path)<=65536,"모듈 최상위에 64KiB 이하 manifest.yaml이 필요합니다.");
             var options=new LoaderOptions();options.setAllowDuplicateKeys(false);options.setCodePointLimit(65536);
             var manifest=map(new Yaml(new SafeConstructor(options)).load(Files.readString(path,StandardCharsets.UTF_8)));

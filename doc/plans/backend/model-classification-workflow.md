@@ -21,9 +21,9 @@
 
 | 모듈·codeRef | 입력 | 출력 |
 |---|---|---|
-| local-image-classification-train-v1 | images, labels | model/model.json, metrics/metrics.json |
-| local-image-classification-infer-v1 | images, model | predictions/predictions.json |
-| local-image-classification-evaluate-v1 | predictions, labels, model | metrics/metrics.json |
+| local/image-classification-train-v1 | images, labels | model/model.json, metrics/metrics.json |
+| local/image-classification-infer-v1 | images, model | predictions/predictions.json |
+| local/image-classification-evaluate-v1 | predictions, labels, model | metrics/metrics.json |
 
 각 모듈은 최상위 manifest.yaml과 processor.py를 갖고 공통 Python 실행 계약 2의 run(inputs, parameters=..., work_directory=...)를 사용한다. DB runtimeRef가 실행 환경을 결정한다. local 공통 공간 두 개에 명시적 seed로 등록하며 운영에 자동 등록하지 않는다.
 

@@ -33,12 +33,10 @@ public class PythonScriptRunner {
     public Launch resolve(PluginRow plugin,boolean docker) {
         if(plugin==null||!"PYTHON_SCRIPT".equals(plugin.executionType())||!"2".equals(plugin.contractVersion()))
             throw new IllegalArgumentException("지원하지 않는 프로세서 실행 계약입니다.");
-        var deployment=settings.deployments().stream().filter(d->d.codeRef().equals(plugin.codeRef())).findFirst()
-                .orElseThrow(()->new IllegalArgumentException("서버에 등록되지 않은 파이썬 배포물입니다."));
         var runtime=docker?null:settings.runtimes().stream().filter(r->r.runtimeRef().equals(plugin.runtimeRef())).findFirst()
                 .orElseThrow(()->new IllegalArgumentException("서버에 등록되지 않은 실행 환경입니다."));
         try {
-            var root=deployment.directory().toRealPath();
+            var root=settings.pluginDirectory(plugin.codeRef());
             var relative=Path.of(plugin.entryPoint());
             var entry=root.resolve(relative).normalize();
             if(relative.isAbsolute()||!entry.startsWith(root)||!entry.toRealPath().startsWith(root)||!Files.isRegularFile(entry))

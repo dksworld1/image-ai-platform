@@ -566,15 +566,13 @@ app:
     work-directory: /srv/image-ai/stage-runs
     timeout: PT5M
     max-log-bytes: 65536
-    deployments:
-      - code-ref: image-resize-v1
-        directory: /srv/image-ai/plugins/image-resize-v1
+    plugin-root: /srv/image-ai/plugins
     runtimes:
       - runtime-ref: image-python-v1
         executable: /srv/image-ai/python/image-v1/bin/python
 ```
 
-processor_version의 code_ref·runtime_ref와 설정값을 일치시키며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 현재는 공통 실행 계약 2만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 매핑과 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
+processor_version.code_ref는 plugin-root 아래의 상대 디렉터리(예: image-resize-v1)로 저장하고 runtime_ref는 실행 모드에 맞춰 지정하며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 현재는 공통 실행 계약 2만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 폴더와 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
 
 local은 backend/plugins/local/image-rotate-v1/processor.py와 python3를 연결하고 두 공통 공간에 「이미지 회전」 프로세서를 추가합니다. 해당 Python에 Pillow가 필요합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
 
@@ -682,7 +680,7 @@ app.stage-execution.max-parallel-processors를 application.yaml에 추가했으�
 
 V36은 processor.family_id와 processor_version.module_id/module_version을 추가하고 공간별 계열·계열 내 모듈/배포 버전 유일 제약을 만듭니다. 기존 자료는 NULL을 허용하며 UUID·실행 환경·스테이지 참조는 변경하지 않습니다. 운영 적용은 기존 백업·마이그레이션 절차를 따릅니다.
 
-배포 폴더 최상위 manifest.yaml과 코드·리소스를 준비한 뒤 기존 app.stage-execution.deployments의 code-ref/directory로 연결합니다. 새로운 배포물·버전은 새 폴더와 code-ref로 준비하고 사용 중인 공개 배포물을 덮어쓰지 않습니다. 활성 공간 운영자가 processor:catalog:register 권한으로 POST /api/processors/register에 workspaceId·codeRef·runtimeRef를 지정합니다. 등록 UI와 기동 자동 탐색은 제공하지 않습니다.
+app.stage-execution.plugin-root(기본 ./plugins) 아래 버전 폴더에 manifest.yaml과 코드·리소스를 배치합니다. 등록 요청의 codeRef는 루트 기준 상대경로입니다. 폴더를 추가해도 루트가 같으면 설정 변경과 재기동이 필요 없습니다. 새로운 배포물·버전은 새 폴더와 code-ref로 준비하고 사용 중인 공개 배포물을 덮어쓰지 않습니다. 활성 공간 운영자가 processor:catalog:register 권한으로 POST /api/processors/register에 workspaceId·codeRef·runtimeRef를 지정합니다. 등록 UI와 기동 자동 탐색은 제공하지 않습니다.
 
 실행 환경은 등록 요청에서 명시해 DB runtime_ref에 저장합니다. 서버의 app.stage-execution.runtimes에 대응하는 executable이 있어야 합니다. manifest.yaml의 runtimeRef는 생략 가능하며, 있어도 참고값으로만 읽고 선택에 사용하지 않습니다. 등록한 DB 환경이 잘못됐을 때 매니페스트로 자동 대체하지 않습니다. 새 환경을 적용하려면 새 프로세서 버전으로 등록합니다.
 
@@ -696,7 +694,7 @@ Linux에서 기존 bin/start-local-backend.sh로 local 서버를 기동하고 V3
 
 JAR에는 /python/plugin_runner.py가 포함되며 Java가 시도 폴더로 복사해 실행합니다. 운영 배포 시 공통 실행기 경로를 별도 설정할 필요가 없습니다. 플러그인은 배포 폴더에서 import합니다. 계약 1 직접 실행은 지원하지 않으므로 해당 플러그인은 run(inputs, parameters, work_directory) 규약과 contractVersion "2"로 새 버전을 등록해야 합니다. 기존 공개 버전의 코드·DB 정의를 수정하지 않습니다.
 
-이미지 회전 샘플의 배포 매핑은 local-image-rotate-v1 → ./plugins/local/image-rotate-v1입니다. DB runtime_ref는 local-python이며 executable은 기본 python3입니다. 가상환경을 사용한다면 서버 외부 YAML에 해당 Python 실행파일의 절대 경로를 지정합니다. 동일 실행파일에 의존성을 사전 설치합니다. 서버가 패키지를 자동 설치하지 않습니다.
+이미지 회전 샘플의 배포 매핑은 local/image-rotate-v1 → ./plugins/local/image-rotate-v1입니다. DB runtime_ref는 local-python이며 executable은 기본 python3입니다. 가상환경을 사용한다면 서버 외부 YAML에 해당 Python 실행파일의 절대 경로를 지정합니다. 동일 실행파일에 의존성을 사전 설치합니다. 서버가 패키지를 자동 설치하지 않습니다.
 
 ```sh
 # 저장소 루트 기준. python3는 실제 runtime_ref에 매핑된 실행파일로 바꿉니다.
@@ -714,7 +712,7 @@ python3 -m unittest discover -s backend/src/test/python -v
 
 V39는 model_training_run을 추가하며 common R__13_model_training_permissions는 model:training:run/read를 등록합니다. local R__local_zz_model_training_permissions는 admin에 두 권한을 부여합니다. 운영 역할에는 기존 스테이지 실행/조회·정의 조회, 데이터셋 버전 조회, 아티팩트 read/create/update도 필요합니다.
 
-application.yaml의 app.training.max-concurrent-runs 기본값은 2입니다. 기존 app.stage-execution의 작업 경로·런타임·배포 매핑·프로세서 제한·로그 한도를 재사용합니다. 학습 스테이지는 외부 images/labels 입력과 model 출력을 갖는 같은 공간의 공개 버전이어야 합니다. 매개변수와 실제 학습 알고리즘은 그 스테이지가 정의합니다. 이 변경은 기본 학습 알고리즘·학습 스테이지를 자동 등록하지 않습니다.
+application.yaml의 app.training.max-concurrent-runs 기본값은 2입니다. 기존 app.stage-execution의 작업 경로·런타임·플러그인 루트·프로세서 제한·로그 한도를 재사용합니다. 학습 스테이지는 외부 images/labels 입력과 model 출력을 갖는 같은 공간의 공개 버전이어야 합니다. 매개변수와 실제 학습 알고리즘은 그 스테이지가 정의합니다. 이 변경은 기본 학습 알고리즘·학습 스테이지를 자동 등록하지 않습니다.
 
 라벨 입력은 접수 시 아티팩트로 복사되므로 DB와 기존 아티팩트 루트를 함께 백업합니다. 기존 라벨 버전을 덮어써도 이미 접수된 파일은 보존합니다. 이미지 버전이 실행 전에 이용 불가해지면 해당 실행은 실패로 기록합니다. 큐·진행 작업은 현재 JVM에 있으며 재기동 시 자동 복구하지 않습니다. QUEUED/RUNNING 기록은 운영자가 결과·실제 작업 상태를 확인해야 합니다. 취소 API와 자동 재시도는 없습니다.
 
@@ -744,8 +742,8 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 
 2026-12-15, 사용자 과제 1~4 구현. [계약·출처·검증](../plans/backend/model-classification-workflow.md), [ADR-069](../decisions/ADR-069-image-classification-workflow.md).
 
-- `application-local.yaml`에 local-image-classification-train-v1/infer-v1/evaluate-v1과 배포 폴더를 명시한다. DB runtimeRef=local-python이 실제 Python을 결정한다.
-- 선택형 [PyTorch 학습 샘플](../../backend/plugins/local/image-classification-train-torch-v1/manifest.yaml)은 독립 계열이며 자동 등록하지 않는다. [학습 의존성](../../backend/plugins/local/image-classification-train-torch-v1/requirements.txt)은 Pillow와 torch다. 기본 `device=cuda`에는 GPU 지원 PyTorch가 필요하다. CPU에서 직접 시험할 때는 `device=cpu`를 명시한다. 기존 추론·평가 플러그인은 각자의 의존성을 그대로 사용한다. 로컬 PyTorch 2.2.2+cu121에서 직접 호출로 숫자 이미지 240장 학습, 60장 검증, 독립 100장 추론·평가를 확인했다. Docker 및 Java 실행기 경유 검증은 제외했다.
+- DB code_ref에 `local/image-classification-train-v1`, `local/image-classification-infer-v1`, `local/image-classification-evaluate-v1`을 저장한다. DB runtimeRef=local-python이 실제 Python을 결정한다.
+- 선택형 [PyTorch 학습 샘플](../../backend/plugins/local/image-classification-train-torch-v1/manifest.yaml)은 독립 계열이며 자동 등록하지 않는다. Docker 모드에서 `codeRef=local/image-classification-train-torch-v1`, `runtimeRef=pytorch:torch251-cu124-v1`로 등록할 수 있다. [학습 의존성](../../backend/plugins/local/image-classification-train-torch-v1/requirements.txt)은 Pillow와 torch다. 기본 `device=cuda`에는 GPU 지원 PyTorch가 필요하다. CPU에서 직접 시험할 때는 `device=cpu`를 명시한다. 기존 추론·평가 플러그인은 각자의 의존성을 그대로 사용한다. 로컬 PyTorch 2.2.2+cu121에서 직접 호출로 숫자 이미지 240장 학습, 60장 검증, 독립 100장 추론·평가를 확인했다. Docker 및 Java 실행기 경유 검증은 제외했다.
 - local 전용 `R__local_zz_image_classification.sql`은 공통 공간 두 곳에 프로세서·버전·포트·스테이지·연결·공개 버전을 등록한다. 이미 있는 행/공개 버전을 덮어쓰지 않는다. 새 DDL이나 기동 스캔은 없다. 운영에는 자동 등록하지 않으며 운영자는 해당 배포 경로·실행 환경을 준비하고 기존 매니페스트 등록/스테이지 저장·공개 API로 등록한다.
 - 운영 Python에 모듈별 requirements.txt를 설치해야 한다. 학습/평가는 Pillow·NumPy·scikit-learn, 추론은 Pillow·NumPy를 사용한다. 코드가 실행 중 pip 설치나 외부 모델 다운로드를 수행하지 않는다. 이번 검증 환경은 Pillow 12.3.0, NumPy 2.3.5, scikit-learn 1.8.0이다.
 - 예측/지표 JSON 조회는 5MB 이하이며 기존 파일 다운로드는 유지한다. 취소·로그 전문·서버 중단 복구·GPU 작업 제한은 추가하지 않았다.

@@ -28,10 +28,6 @@ class ClassificationWorkflowTest {
     static final String SPACE="00000000-0000-4000-8000-000000000001";
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
         r.add("app.migration.app-locations[0]",()->"classpath:db/migration/app");r.add("app.migration.app-locations[1]",()->"classpath:db/seed/app/common");r.add("app.migration.app-locations[2]",()->"classpath:db/seed/app/local");
-        int index=0;for(var action:List.of("train","infer","evaluate")) {
-            final String value=action;int n=index++;
-            r.add("app.stage-execution.deployments["+n+"].code-ref",()->"local-image-classification-"+value+"-v1");r.add("app.stage-execution.deployments["+n+"].directory",()->Path.of("plugins/local/image-classification-"+value+"-v1").toAbsolutePath().toString());
-        }
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"local-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());

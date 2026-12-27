@@ -34,11 +34,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class ProcessorManifestTest {
     @Autowired com.imageaiplatform.stage.dao.StageExecutionDao execution;
-    static final Path ROOT=Path.of("target","manifest-"+UUID.randomUUID()).toAbsolutePath();
+    static final Path ROOT=Path.of("target","manifest-"+UUID.randomUUID()).toAbsolutePath().resolve("manifest-test");
     @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(ROOT);
         Files.copy(Path.of("plugins/local/image-rotate-v1/processor.py"),ROOT.resolve("processor.py"));
-        r.add("app.stage-execution.deployments[0].code-ref",()->"manifest-test");r.add("app.stage-execution.deployments[0].directory",()->ROOT.toString());
+        r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"db-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
         r.add("app.stage-execution.runtimes[1].runtime-ref",()->"manifest-python");r.add("app.stage-execution.runtimes[1].executable",()->ROOT.resolve("must-not-run-python").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
@@ -67,6 +67,15 @@ class ProcessorManifestTest {
         Files.writeString(ROOT.resolve("manifest.yaml"),text+"runtimeRef: manifest-python\n");
     }
     JsonNode register()throws Exception{return json.readTree(mvc.perform(post("/api/processors/register").header("Authorization",token("owner")).contentType("application/json").content("{\"workspaceId\":\"space\",\"codeRef\":\"manifest-test\",\"runtimeRef\":\"db-python\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());}
+    @Test void rejectsNonRelativePluginReferences() throws Exception {
+        for (String ref : List.of("/manifest-test", "C:/manifest-test", "manifest-test/../manifest-test", "./manifest-test")) {
+            mvc.perform(post("/api/processors/register").header("Authorization",token("owner"))
+                    .contentType("application/json").content(json.writeValueAsString(java.util.Map.of(
+                            "workspaceId","space","codeRef",ref,"runtimeRef","db-python"))))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
     @Test void registersManifestAndExecutesUsingDatabaseRuntimeInsteadOfManifestHint()throws Exception{
         var registered=register();String processor=registered.get("processorVersionId").asText();
         assertThat(registered.get("moduleId").asText()).isEqualTo("image.rotate.v1");assertThat(registered.get("runtimeRef").asText()).isEqualTo("db-python");

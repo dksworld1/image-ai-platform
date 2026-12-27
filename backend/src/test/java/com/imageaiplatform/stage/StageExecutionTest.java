@@ -59,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StageExecutionTest {
     static final UUID TEST_ID=UUID.fromString(System.getProperty("dockerCrashId",UUID.randomUUID().toString()));
     static final Path ROOT=Path.of("target","stage-execution-"+TEST_ID).toAbsolutePath();
-    static final Path PLUGINS=ROOT.resolve("plugins");
+    static final Path PLUGINS=ROOT.resolve("test-plugin");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(PLUGINS);
         if(System.getProperty("dockerCrashId")!=null) {
@@ -102,7 +102,7 @@ class StageExecutionTest {
         Files.writeString(PLUGINS.resolve("bad-result.py"),"def run(inputs, parameters, work_directory):\n    return {}\n");
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("work").toString());r.add("app.stage-execution.timeout",()->System.getProperty("dockerCrashId")!=null?"PT180S":Boolean.getBoolean("dockerIT")?"PT60S":"PT3S");r.add("app.stage-execution.max-log-bytes",()->128);
         r.add("app.stage-execution.gpu-wait-timeout",()->"PT1S");
-        r.add("app.stage-execution.deployments[0].code-ref",()->"test-plugin");r.add("app.stage-execution.deployments[0].directory",()->PLUGINS.toString());
+        r.add("app.stage-execution.plugin-root",()->ROOT.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");
         r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
