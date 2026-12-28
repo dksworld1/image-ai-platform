@@ -16,6 +16,8 @@
 - [실행 승인 판정과 종료·정리 복구](decisions/ADR-125-runtime-recovery.md)
 - [RUNNING 종료 요청 통합](decisions/ADR-126-running-termination.md)
 - [라벨 일괄 저장과 MyBatis 실행기 분리](decisions/ADR-127-mybatis-label-batch.md)
+- [업무 트랜잭션과 후속 처리의 선언적 관리](decisions/ADR-131-declarative-transactions.md)
+- [폐기된 아티팩트셋 테이블 정리](decisions/ADR-130-retire-artifact-sets.md)
 - [모델 학습의 파이프라인 자동 구성과 실행](decisions/ADR-129-training-pipeline.md)
 - [플러그인 루트와 상대경로](decisions/ADR-128-plugin-root.md)
 - [실행 장치 정책과 복구](decisions/ADR-117-execution-device.md)

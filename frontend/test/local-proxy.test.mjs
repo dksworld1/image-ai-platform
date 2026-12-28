@@ -17,7 +17,7 @@ test('dev와 preview가 BackendPort로 /api 요청을 전달한다', async (t) =
   const root = join(fixture, 'frontend')
   await mkdir(join(root, 'dist'), { recursive: true })
   await mkdir(join(fixture, 'bin'))
-  await writeFile(join(fixture, 'bin/local.settings.ps1'), `[int] $BackendPort = ${backend.address().port}\n`)
+  await writeFile(join(fixture, 'bin/local.settings.ps1'), `[int] $FrontendPort = 4173\n[int] $BackendPort = ${backend.address().port}\n`)
   const configFile = join(root, 'vite.config.ts')
   await copyFile(new URL('../vite.config.ts', import.meta.url), configFile)
   const address = { host: '127.0.0.1', port: 0 }

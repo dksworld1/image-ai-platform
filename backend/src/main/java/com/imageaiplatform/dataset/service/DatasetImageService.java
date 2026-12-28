@@ -30,8 +30,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.NoSuchElementException;
 import javax.imageio.ImageIO;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,13 +37,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 @EnableConfigurationProperties(ImageStorageProperties.class)
 public class DatasetImageService {
-    private static final Logger log = LoggerFactory.getLogger(DatasetImageService.class);
     private static final Map<String, String> MEDIA_TYPES = Map.of(
             "png", "image/png", "jpeg", "image/jpeg", "jpg", "image/jpeg", "gif", "image/gif", "bmp", "image/bmp");
     private final DatasetImageDao imageDao;
@@ -54,7 +50,11 @@ public class DatasetImageService {
     private final long maxFileSizeBytes;
     private final Integer thumbnailMaxEdge;
 
-    public DatasetImageService(DatasetImageDao imageDao, AuthorizationService authorizationService, ImageStorageProperties properties) {
+    private final ApplicationEventPublisher events;
+
+    public DatasetImageService(DatasetImageDao imageDao, AuthorizationService authorizationService, ImageStorageProperties properties,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.imageDao = imageDao;
         this.authorizationService = authorizationService;
         this.storageDirectory = DatasetStorageDirectory.from(
@@ -236,18 +236,7 @@ public class DatasetImageService {
         try {
             Files.createDirectories(file.getParent());
             try (var output = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(int status) {
-                        if (status != STATUS_COMMITTED) {
-                            try {
-                                Files.deleteIfExists(file);
-                            } catch (IOException exception) {
-                                log.warn("Could not remove rolled-back image {}", file, exception);
-                            }
-                        }
-                    }
-                });
+                events.publishEvent(new DatasetFileCleanupService.FileCreated(file));
                 output.write(contents);
             }
         } catch (IOException exception) {

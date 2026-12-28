@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.imageaiplatform.TestPython;
 import com.imageaiplatform.stage.domain.ExecutionGroupStatus.State;
 import com.imageaiplatform.stage.domain.StageExecutionProperties.ProcessGroup;
 import com.imageaiplatform.stage.domain.StageExecutionProperties.ProcessGroupMode;
@@ -64,12 +65,13 @@ class GpuProcessGroupTest {
                         sleep(0.05)
                     raise RuntimeError('test timed out')
                 """);
-        assertThat(groups.inspect(attempt, "python3", timeout).state()).isEqualTo(State.ABSENT);
-        groups.start(attempt, new PythonScriptRunner.Launch("python3", plugin, "2"), timeout);
+        var executable = TestPython.executable();
+        assertThat(groups.inspect(attempt, executable, timeout).state()).isEqualTo(State.ABSENT);
+        groups.start(attempt, new PythonScriptRunner.Launch(executable, plugin, "2"), timeout);
         try {
             await("started");
             assertThat(groups.closeReady(attempt)).isFalse();
-            var status = groups.inspect(attempt, "python3", timeout);
+            var status = groups.inspect(attempt, executable, timeout);
             assertThat(status.state()).isEqualTo(State.RUNNING);
             assertThat(status.pids()).hasSizeGreaterThanOrEqualTo(2);
             assertThat(groups.inspect(attempt, "missing-python-executable", timeout).state()).isEqualTo(State.UNKNOWN);

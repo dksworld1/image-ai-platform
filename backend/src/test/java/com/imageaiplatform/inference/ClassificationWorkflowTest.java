@@ -1,5 +1,6 @@
 package com.imageaiplatform.inference;
 
+import com.imageaiplatform.TestPython;
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,7 +29,9 @@ class ClassificationWorkflowTest {
     static final String SPACE="00000000-0000-4000-8000-000000000001";
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
         r.add("app.migration.app-locations[0]",()->"classpath:db/migration/app");r.add("app.migration.app-locations[1]",()->"classpath:db/seed/app/common");r.add("app.migration.app-locations[2]",()->"classpath:db/seed/app/local");
-        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"local-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"local-python");
+        r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
+        r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
     }
@@ -54,7 +57,7 @@ class ClassificationWorkflowTest {
         throw new AssertionError("Execution did not finish: "+result);
     }
     @Test void actualDigitsTrainingModelCatalogInferenceModalImageAndIndependentEvaluation()throws Exception {
-        Assumptions.assumeTrue(Files.exists(DATA.resolve("collection.json")),"실제 데이터 검증 전 python3 src/test/python/collect_digits.py target/ml-digits 실행");
+        Assumptions.assumeTrue(Files.exists(DATA.resolve("collection.json")),"실제 데이터 검증 전 "+TestPython.executable()+" src/test/python/collect_digits.py target/ml-digits 실행");
         mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();var jdbc=new JdbcTemplate(source);authorization="Bearer "+tokens.issue(jdbc.queryForObject("SELECT user_key FROM auth_user WHERE user_id='admin'",String.class)).value();
         var collection=json.readTree(DATA.resolve("collection.json").toFile());var train=upload("train",collection);var test=upload("test",collection);
         var choices=getJson("/api/model-inference/stages?workspaceId="+SPACE);var stageIds=new HashMap<String,String>();choices.forEach(s->stageIds.put(s.get("name").asText(),s.get("stageVersionId").asText()));

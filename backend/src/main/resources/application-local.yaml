@@ -8,9 +8,11 @@ spring:
 
 app:
   stage-execution:
+    execution-mode: docker
+    # Native 모드로 전환할 때만 runtime_ref를 호스트의 Python 실행 파일에 연결한다.
     runtimes:
       - runtime-ref: local-python
-        executable: python3
+        executable: '${user.home}\anaconda3\envs\img-ai-py311\python.exe'
   migration:
     enabled: true
     app-locations:

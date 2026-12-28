@@ -1,39 +1,36 @@
 package com.imageaiplatform.stage.service;
 
-import com.imageaiplatform.pipeline.domain.PipelineExecutionContext;
-import com.imageaiplatform.pipeline.dao.PipelineExecutionDao;
-import com.imageaiplatform.stage.dao.StageDao;
-import com.imageaiplatform.stage.dao.StageExecutionDao;
-import com.imageaiplatform.stage.dao.GpuLeaseDao;
-import com.imageaiplatform.stage.domain.StageDefinition;
-import com.imageaiplatform.stage.domain.StageExecution;
-import com.imageaiplatform.stage.domain.StageExecution.*;
-import com.imageaiplatform.stage.domain.StageExecutionRows.*;
-import com.imageaiplatform.stage.domain.StageExecutionProperties;
-import com.imageaiplatform.stage.domain.PythonScriptRunner;
-import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
-import com.imageaiplatform.stage.domain.StageExecutionCoordinator.NodeResult;
-import com.imageaiplatform.stage.domain.StageConflictException;
 import com.imageaiplatform.artifact.domain.ArtifactConflictException;
 import com.imageaiplatform.artifact.service.ArtifactService;
+import com.imageaiplatform.pipeline.domain.PipelineExecutionContext;
+import com.imageaiplatform.stage.dao.GpuLeaseDao;
+import com.imageaiplatform.stage.dao.StageDao;
+import com.imageaiplatform.stage.dao.StageExecutionDao;
+import com.imageaiplatform.stage.domain.PythonScriptRunner;
+import com.imageaiplatform.stage.domain.StageConflictException;
+import com.imageaiplatform.stage.domain.StageExecution.*;
+import com.imageaiplatform.stage.domain.StageExecutionCoordinator.NodeResult;
+import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
+import com.imageaiplatform.stage.domain.StageExecutionProperties;
+import com.imageaiplatform.stage.domain.StageExecutionRows.*;
+import com.imageaiplatform.stage.service.StageAdmissionService.ProcessorContext;
+import com.imageaiplatform.stage.service.StageAdmissionService.StageContext;
+import com.imageaiplatform.stage.service.StageRunService.OutputPlan;
 import com.imageaiplatform.storage.domain.ArtifactStorage;
 import java.io.IOException;
 import java.nio.file.*;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /** 동기 실행 엔진. 파이썬 실행 중에는 DB 트랜잭션을 유지하지 않습니다. */
 @Service
@@ -42,10 +39,11 @@ public class StageExecutionService {
     @org.springframework.beans.factory.annotation.Value("${app.stage-execution.execution-mode:native}")
     private com.imageaiplatform.stage.domain.ExecutionMode executionMode;
     private static final String PERMISSION_DENIED = "PERMISSION_DENIED";
-    private final PipelineExecutionDao pipelines;
+    private final StageAdmissionService admission;
+    private final StageRunService runs;
     private final StageService stages;private final StageDao definitions;private final StageExecutionDao dao;
     private final ArtifactService artifacts;private final ArtifactStorage storage;private final ProcessorAccessService processorAccess;
-    private final PythonScriptRunner runner;private final StageExecutionProperties settings;private final TransactionTemplate transaction;
+    private final PythonScriptRunner runner;private final StageExecutionProperties settings;
     private final StageExecutionCoordinator coordinator;
     private final GpuNodeExecutor gpuExecutor;
     private final GpuExecutionEvidence evidence;
@@ -54,50 +52,37 @@ public class StageExecutionService {
     private final DockerAttemptService docker;
     private final GpuExecutionService gpuExecution;
     private final JavaInstanceLiveness liveness;
-    public StageExecutionService(PipelineExecutionDao pipelines,StageService stages,StageDao definitions,StageExecutionDao dao,ArtifactService artifacts,
+    public StageExecutionService(StageAdmissionService admission,StageRunService runs,StageService stages,StageDao definitions,StageExecutionDao dao,ArtifactService artifacts,
             ProcessorAccessService processorAccess,ArtifactStorage storage,PythonScriptRunner runner,StageExecutionProperties settings,StageExecutionCoordinator coordinator,
             GpuNodeExecutor gpuExecutor,GpuExecutionEvidence evidence,GpuLeaseDao leases,JavaInstanceRegistry instances,
-            GpuExecutionService gpuExecution,JavaInstanceLiveness liveness,DockerAttemptService docker,
-            @Qualifier("appTransactionManager") PlatformTransactionManager manager){
-        this.pipelines=pipelines;this.stages=stages;this.definitions=definitions;this.dao=dao;this.artifacts=artifacts;this.storage=storage;
-        this.processorAccess=processorAccess;this.runner=runner;this.settings=settings;this.coordinator=coordinator;this.docker=docker;this.transaction=new TransactionTemplate(manager);
+            GpuExecutionService gpuExecution,JavaInstanceLiveness liveness,DockerAttemptService docker){
+        this.admission=admission;this.runs=runs;this.stages=stages;this.definitions=definitions;this.dao=dao;this.artifacts=artifacts;this.storage=storage;
+        this.processorAccess=processorAccess;this.runner=runner;this.settings=settings;this.coordinator=coordinator;this.docker=docker;
         this.gpuExecutor=gpuExecutor;this.evidence=evidence;this.leases=leases;
         this.instances=instances;
         this.gpuExecution=gpuExecution;this.liveness=liveness;
     }
-    private record ProcessorContext(String processorRunId, PluginRow plugin, PythonScriptRunner.Launch launch,
-                                    String parametersJson,boolean docker) {}
-    private record StageContext(PipelineExecutionContext pipeline, RunRow run, StageDefinition definition,
-                                Map<String,ProcessorContext> processors, Map<String,String> inputs) {
-        StageContext {
-            processors = Map.copyOf(processors);
-            inputs = Map.copyOf(inputs);
-        }
-    }
-    private record OutputPlan(com.imageaiplatform.stage.domain.StageRows.PortRow port,Map<String,Object> config,
-            ArtifactService.PreparedOutput output) {}
-
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
-    @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public Detail execute(String stageId,String versionId,Request request){
         return admit(stageId,versionId,request,false,id->{},null,executionMode.name());
     }
 
     /** 업무 실행 연결을 스테이지 접수와 같은 트랜잭션에서 확정한다. */
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
-    @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public Detail executeLinked(String stageId,String versionId,Request request,java.util.function.Consumer<String> link) {
         return admit(stageId,versionId,request,false,link,null,executionMode.name());
     }
 
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
-    @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public Detail accept(String stageId,String versionId,Request request) {
         return admit(stageId,versionId,request,true,id->{},null,executionMode.name());
     }
 
     /** 상위 실행 행을 잠근 트랜잭션에서 스테이지 실행과 연결을 함께 저장한다. */
-    @org.springframework.transaction.annotation.Transactional("appTransactionManager")
+    @Transactional("appTransactionManager")
     public Detail acceptPipeline(String stageId,String versionId,Request request,PipelineExecutionContext context,java.util.function.Consumer<String> link) {
         return admit(stageId,versionId,request,true,link,context.useGpu(),context.executionMode());
     }
@@ -111,81 +96,15 @@ public class StageExecutionService {
         require(request!=null&&request.inputs()!=null,"입력 바인딩이 필요합니다.");
         var d=definition.definition();var names=new HashSet<String>();d.inputs().forEach(i->names.add(i.name()));
         require(names.containsAll(request.inputs().keySet()),"정의되지 않은 외부 입력입니다.");
-        var runId=id();var time=now();
-        var stageContext=tx(()->{
-            for(var input:request.inputs().values()) validateInput(definition.stage().workspaceId(),input);
-            for(var b:d.inputBindings()){
-                var node=d.processorNodes().stream().filter(n->n.key().equals(b.targetProcessorNodeKey())).findFirst().orElseThrow();
-                boolean required=definitions.processorInputs(node.processorVersionId()).stream().anyMatch(p->p.portName().equals(b.targetPort())&&Boolean.TRUE.equals(p.required()));
-                require(!required||request.inputs().containsKey(b.inputKey()),"필수 외부 입력이 없습니다: "+b.inputKey());
-            }
-            var value=new RunRow(runId,versionId,definition.stage().workspaceId(),"RUNNING",null,time,null,time,time,actor,actor,mode);dao.insertRunRow(value);
-            var ownership=new HashMap<String,Object>();
-            ownership.put("runId",runId);ownership.put("owner",instances.current().instanceId());
-            ownership.put("previous",null);ownership.put("now",time);ownership.put("actor",actor);
-            require(dao.setExecutionOwner(ownership)==1,"실행 소유권을 저장할 수 없습니다.");
-            for(var input:definitions.inputs(versionId)) {
-                var ref=request.inputs().get(input.inputName());
-                if(ref!=null) dao.insertInputRow(new InputRow(id(),runId,input.stageInputId(),ref.artifactId(),null,null,time,time,actor,actor));
-            }
-            var nodes=definitions.nodes(versionId);
-            for(var node:d.processorNodes()){
-                var plugin=dao.plugin(node.processorVersionId());
-                require(plugin!=null,"공개된 프로세서 버전이 필요합니다.");
-                Boolean gpu=useGpu!=null ? useGpu : plugin.gpuRequired();
-                if(!"DOCKER".equals(mode) && Boolean.TRUE.equals(gpu) && settings.processGroup().resolve().isEmpty())
-                    throw new StageConflictException("현재 OS와 GPU 실행 그룹 설정이 일치하지 않습니다.");
-                var parameters=new LinkedHashMap<>(ProcessorRequest.object(plugin.parameterDefaultsJson()));
-                parameters.putAll(node.parameters());
-                if(parameters.containsKey("device")) parameters.put("device",Boolean.TRUE.equals(gpu)?"cuda":"cpu");
-                var nid=nodes.stream().filter(n->n.clientKey().equals(node.key())).findFirst().orElseThrow().processorNodeId();
-                dao.insertProcessorRunRow(new ProcessorRunRow(id(),runId,nid,plugin.processorVersionId(),"WAITING",
-                        ProcessorRequest.JSON.writeValueAsString(parameters),null,null,time,time,actor,actor,gpu));
-            }
-            link.accept(runId);
-            return loadContext(value,false);
-        });
+        var stageContext=admission.create(definition, request, useGpu, mode, link, asynchronous);
         var run=stageContext.run();
-        if(asynchronous) {
-            var accepted=admittedDetail(run);
-            Runnable dispatch=()->coordinator.dispatch(()->runAdmitted(stageContext));
-            if(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { dispatch.run(); }
-                    });
-            } else dispatch.run();
-            return accepted;
-        }
-        runAdmitted(stageContext);
+        if(!asynchronous) runAdmitted(stageContext);
         return admittedDetail(run);
     }
 
-    /** 최초 실행과 JVM 복구 모두 저장된 계획에서 실행 입력을 읽는다. */
-    private StageContext loadContext(RunRow run,boolean recovery) {
-        var parent=pipelines.parentOfStage(run.runId());
-        var pipeline=parent==null ? null : PipelineExecutionContext.from(parent,pipelines.inputs(parent.pipelineRunId()));
-        if(pipeline!=null && (!pipeline.workspaceId().equals(run.workspaceId()) || !pipeline.userKey().equals(run.createdBy())))
-            throw new AccessDeniedException("파이프라인 실행 주체 또는 공간이 일치하지 않습니다.");
-        var definition=stages.executionDefinition(run.stageVersionId());
-        var nodes=definitions.nodes(run.stageVersionId());
-        var processors=dao.processors(run.runId());
-        var plans=new LinkedHashMap<String,ProcessorContext>();
-        for(var node:definition.processorNodes()) {
-            var nodeId=nodes.stream().filter(n->n.clientKey().equals(node.key())).findFirst().orElseThrow().processorNodeId();
-            var processor=processors.stream().filter(p->p.processorNodeId().equals(nodeId)).findFirst().orElseThrow();
-            var plugin=dao.runPlugin(processor.processorRunId());
-            if(pipeline!=null && pipeline.useGpu()!=null && !pipeline.useGpu().equals(plugin.gpuRequired()))
-                throw new StageConflictException("저장된 프로세서 장치와 파이프라인 정책이 일치하지 않습니다.");
-            plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,recovery?null:runner.resolve(plugin,"DOCKER".equals(run.executionMode())),processor.parametersJson(),"DOCKER".equals(run.executionMode())));
-        }
-        var inputs=new LinkedHashMap<String,String>();
-        var stored=dao.inputs(run.runId());
-        for(var input:definitions.inputs(run.stageVersionId())) {
-            stored.stream().filter(i->i.stageInputId().equals(input.stageInputId())).findFirst()
-                    .ifPresent(i->inputs.put(input.inputName(),i.artifactId()));
-        }
-        return new StageContext(pipeline,run,definition,plans,inputs);
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void dispatch(StageAdmissionService.StageAccepted event) {
+        coordinator.dispatch(() -> runAdmitted(event.context()));
     }
 
     private void runAdmitted(StageContext context) {
@@ -193,7 +112,7 @@ public class StageExecutionService {
         var d=context.definition();
         var prepared=context.inputs();
         var plans=context.processors();
-        var runId=run.runId();var versionId=run.stageVersionId();var actor=run.createdBy();
+        var runId=run.runId();
         var scheduled=coordinator.executeAsync(d,(key,committed)->{
             var inputs=new LinkedHashMap<String,String>();
             for(var binding:d.inputBindings())if(binding.targetProcessorNodeKey().equals(key)&&prepared.containsKey(binding.inputKey()))
@@ -242,45 +161,27 @@ public class StageExecutionService {
             return executeProcessor(run,plan,Map.copyOf(inputs));
         });
         if(scheduled.error()!=null) {
-            tx(()->{dao.skipWaiting(values(runId,"SKIPPED",scheduled.error()));dao.finishRun(values(runId,"FAILED",scheduled.error()));return null;});
+            runs.failStage(runId, scheduled.error());
             return;
         }
         var results=scheduled.outputs();
         try {
-        tx(()->{
-            checkRunAccess(run);
-            var at=now();for(var o:definitions.outputs(versionId)){
-                var node=definitions.nodes(versionId).stream().filter(n->n.processorNodeId().equals(o.sourceProcessorNodeId())).findFirst().orElseThrow();
-                var port=definitions.processorOutputs(node.processorVersionId()).stream().filter(p->p.portId().equals(o.sourceProcessorOutputId())).findFirst().orElseThrow();
-                var artifact=results.get(List.of(node.clientKey(),port.portName()));
-                if(artifact!=null)dao.insertOutputRow(new OutputRow(id(),runId,o.stageOutputId(),artifact,at,at,actor,actor));
-            }
-            dao.finishRun(values(runId,"SUCCEEDED",null));return null;
-        });
+        runs.finishStage(run, results);
         }catch(RuntimeException failure){
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:"스테이지 최종 출력 확정에 실패했습니다.";
-            tx(()->{dao.finishRun(values(runId,"FAILED",message));return null;});
+            runs.failOutput(runId, message);
         }
 
     }
 
     private CompletableFuture<NodeResult> executeProcessor(RunRow run,ProcessorContext plan,Map<String,String> inputs) {
-        var runId=run.runId();var attemptId=id();var actor=run.createdBy();
+        var runId=run.runId();var attemptId=id();
         boolean attemptStarted=false;
         boolean dockerManaged=false;
         PythonScriptRunner.Result result=null;
         try {
             var ports=definitions.processorInputs(plan.plugin().processorVersionId());
-            tx(()->{
-                var locked=leases.lockRun(runId);
-                if(locked==null||!"RUNNING".equals(locked.status())||!Boolean.TRUE.equals(dao.pipelineAllowsStart(runId)))
-                    throw new AccessDeniedException("상위 실행이 종료되었습니다.");
-                checkRunAccess(run);
-                var at=now();dao.processorStatus(values(plan.processorRunId(),"RUNNING",null));
-                dao.insertAttemptRow(new AttemptRow(attemptId,plan.processorRunId(),1,plan.docker()?"STARTING":"RUNNING",null,"","",null,at,null,
-                        plan.docker()?docker.cpuInfo(runId,attemptId):null,at,at,actor,actor));
-                for(var p:ports)if(inputs.containsKey(p.portName()))dao.insertAttemptInputRow(new AttemptInputRow(id(),attemptId,p.portId(),inputs.get(p.portName()),at,at,actor,actor));return null;
-            });
+            runs.beginAttempt(run, plan, attemptId, ports, inputs);
             attemptStarted=true;
             if(plan.docker()) {
                 var launch=launchForStart(plan);
@@ -293,18 +194,13 @@ public class StageExecutionService {
             var request=ProcessorRequest.create(directory,plan.plugin().contractVersion(),ProcessorRequest.object(plan.parametersJson()),inputManifest,
                     ports,definitions.processorOutputs(plan.plugin().processorVersionId()),dao);
             var outputDirs=request.outputDirs();
-            checkRunAccess(run);
+            runs.checkRunAccess(run);
             result=runner.run(launchForStart(plan),directory,request.body());
-            if(!result.status().equals("SUCCEEDED")){fail(plan.processorRunId(),attemptId,result,result.error());return CompletableFuture.completedFuture(new NodeResult(Map.of(),result.error()));}
+            if(!result.status().equals("SUCCEEDED")){runs.failAttempt(plan.processorRunId(),attemptId,result,result.error());return CompletableFuture.completedFuture(new NodeResult(Map.of(),result.error()));}
             var files=validateOutputs(directory,outputDirs,result.outputs(),request.outputPorts());
-            checkRunAccess(run);
+            runs.checkRunAccess(run);
             var outputPlans=prepareOutputs(run,attemptId,directory,outputDirs,files,plan.plugin().processorVersionId());
-            var completed=result;
-            var outputs=tx(()->{
-                checkRunAccess(run);
-                var registered=commitOutputs(run,attemptId,outputPlans);
-                dao.finishAttempt(attemptValues(attemptId,completed,null));dao.processorStatus(values(plan.processorRunId(),"SUCCEEDED",null));return registered;
-            });
+            var outputs=runs.finishNative(run, plan, attemptId, outputPlans, result);
             return CompletableFuture.completedFuture(new NodeResult(outputs,null));
         }catch(Exception failure){
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:
@@ -312,10 +208,9 @@ public class StageExecutionService {
             if(dockerManaged) throw new IllegalStateException(message,failure);
             if(attemptStarted){
                 if(result==null)result=new PythonScriptRunner.Result("FAILED",null,"","",message,Map.of());
-                fail(plan.processorRunId(),attemptId,result,message);
+                runs.failAttempt(plan.processorRunId(),attemptId,result,message);
             }else{
-                tx(()->{dao.processorStatus(values(plan.processorRunId(),
-                        Boolean.TRUE.equals(dao.pipelineAllowsStart(runId))?"FAILED":"SKIPPED",message));return null;});
+                runs.failBeforeStart(runId, plan, message);
             }
             return CompletableFuture.completedFuture(new NodeResult(Map.of(),message));
         }
@@ -346,20 +241,9 @@ public class StageExecutionService {
             require(result.outputs()!=null,"결과 출력이 없습니다.");
             result.outputs().forEach((port,files)->names.put(port,files.stream().map(PythonScriptRunner.OutputFile::path).toList()));
             var files=validateOutputs(directory,dirs,names,constraints);
-            checkRunAccess(run);
+            runs.checkRunAccess(run);
             var outputPlans=prepareOutputs(run,attemptId,directory,dirs,files,plan.plugin().processorVersionId());
-            var outputs=tx(()->{
-                if(leases.lockRun(run.runId())==null) throw new IllegalStateException("실행 기록이 없습니다.");
-                var processor=leases.lockProcessor(plan.processorRunId());
-                var locked=leases.lockAttempt(attemptId);
-                require(processor!=null&&locked!=null&&"FINALIZING".equals(processor.status())
-                        &&"FINALIZING".equals(locked.status()),"결과 확정 상태가 변경되었습니다.");
-                checkRunAccess(run);
-                var registered=commitOutputs(run,attemptId,outputPlans);
-                dao.finishAttempt(attemptValues(attemptId,new PythonScriptRunner.Result("SUCCEEDED",0,"","",null,names),null));
-                dao.processorStatus(values(plan.processorRunId(),"SUCCEEDED",null));
-                return registered;
-            });
+            var outputs=runs.finishManaged(run, plan, attemptId, outputPlans, names);
             return new NodeResult(outputs,null);
         } catch(IOException failure) {
             throw new java.io.UncheckedIOException(failure);
@@ -367,17 +251,7 @@ public class StageExecutionService {
             throw failure;
         } catch(IllegalArgumentException | ArtifactConflictException | AccessDeniedException | NoSuchElementException failure) {
             String message=isPermissionDenied(failure)?PERMISSION_DENIED:"프로세서 결과 검증에 실패했습니다.";
-            tx(()->{
-                leases.lockRun(run.runId());
-                var processor=leases.lockProcessor(plan.processorRunId());
-                var attempt=leases.lockAttempt(attemptId);
-                if(processor!=null && attempt!=null && "FINALIZING".equals(attempt.status())
-                        && "FINALIZING".equals(processor.status())) {
-                    dao.finishAttempt(attemptValues(attemptId,new PythonScriptRunner.Result("FAILED",0,"","",message,Map.of()),message));
-                    dao.processorStatus(values(plan.processorRunId(),"FAILED",message));
-                }
-                return null;
-            });
+            runs.failFinalization(run, plan, attemptId, message);
             return new NodeResult(Map.of(),message);
         }
     }
@@ -404,69 +278,20 @@ public class StageExecutionService {
         return result;
     }
 
-    private Map<String,String> commitOutputs(RunRow run,String attemptId,List<OutputPlan> plans) {
-        var registered=new LinkedHashMap<String,String>();var at=now();var actor=run.createdBy();
-        var existing=dao.attemptOutputs(run.runId()).stream().filter(o->o.attemptId().equals(attemptId)).toList();
-        for(var plan:plans) {
-            var port=plan.port();var config=plan.config();
-            var old=existing.stream().filter(o->o.processorOutputId().equals(port.portId())).findFirst().orElse(null);
-            require(Objects.equals(plan.output().existingId(),old==null?null:old.artifactId()),"출력 연결이 변경되었습니다.");
-            String artifact=old==null?artifacts.createArtifact(run.workspaceId(),(String)config.getOrDefault("dataType","files"),
-                    (String)config.get("schemaName"),(String)config.get("schemaVersion"),"스테이지 실행 출력",null,
-                    Boolean.TRUE.equals(config.get("protected"))).artifactId():old.artifactId();
-            artifacts.commitOutput(artifact,plan.output());
-            if(old==null)dao.insertAttemptOutputRow(new AttemptOutputRow(id(),attemptId,port.portId(),artifact,at,at,actor,actor));
-            registered.put(port.portName(),artifact);
-        }
-        return registered;
-    }
-
-    private void checkRunAccess(RunRow expected) {
-        var run=dao.run(expected.runId());
-        if(run==null||!expected.stageVersionId().equals(run.stageVersionId())||!expected.workspaceId().equals(run.workspaceId())
-                ||!expected.createdBy().equals(run.createdBy())||!run.createdBy().equals(actor())) {
-            throw new IllegalStateException("최초 실행자와 스테이지 실행 연결을 확인할 수 없습니다.");
-        }
-        processorAccess.check(run.createdBy(),run.workspaceId());
-        for(var input:dao.inputs(run.runId())) {
-            if(input.datasetId()!=null||input.datasetVersionId()!=null) {
-                processorAccess.checkDataset(run.createdBy(),run.workspaceId(),input.datasetId(),input.datasetVersionId());
-            }
-        }
-    }
-
     private Detail admittedDetail(RunRow run) {
         processorAccess.checkRead(run.createdBy(),run.workspaceId());
         return detail(run.runId());
     }
 
     /** 이전 JVM의 종료를 확인하고 DB 소유권을 획득한 경우에만 기존 DAG를 재개한다. */
+    @Transactional(value="appTransactionManager", propagation=Propagation.NOT_SUPPORTED)
     public void recover(RecoveryRun candidate) {
-        var owner=instances.current();
         // 작업 제출 실패도 소유권과 함께 롤백하고 커밋 뒤에만 DAG를 재개한다.
-        var committed=new java.util.concurrent.CompletableFuture<Boolean>();
+        var committed=new CompletableFuture<Boolean>();
         try {
-            tx(()->{
-                var locked=leases.lockRun(candidate.runId());
-                if(locked==null || !"RUNNING".equals(locked.status())
-                        || !liveness.confirmedDead(leases.instance(candidate.ownerInstanceId()),owner)) return null;
-                var values=new HashMap<String,Object>();
-                values.put("runId",candidate.runId());values.put("owner",owner.instanceId());
-                values.put("previous",candidate.ownerInstanceId());values.put("now",leases.now());values.put("actor","0");
-                if(dao.setExecutionOwner(values)!=1) return null;
-                var previous=SecurityContextHolder.getContext();
-                var context=SecurityContextHolder.createEmptyContext();
-                context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-                        .authenticated(locked.createdBy(),null,List.of()));
-                SecurityContextHolder.setContext(context);
-                try {
-                    var restored=loadContext(locked,true);
-                    coordinator.dispatch(()->{ if(committed.join()) runAdmitted(restored); });
-                } finally {
-                    SecurityContextHolder.setContext(previous);
-                }
-                return null;
-            });
+            admission.claimRecovery(candidate, restored -> coordinator.dispatch(() -> {
+                if (committed.join()) runAdmitted(restored);
+            }));
             committed.complete(true);
         } finally {
             committed.complete(false);
@@ -481,14 +306,6 @@ public class StageExecutionService {
         return failure instanceof AccessDeniedException||failure instanceof BadCredentialsException;
     }
 
-    private void validateInput(String workspaceId,InputRef ref){
-        require(ref!=null,"입력 참조가 없습니다.");
-        require(ref.artifactId()!=null&&ref.datasetId()==null&&ref.versionId()==null&&ref.kind()==null
-                &&ref.labelVersionId()==null,"완성된 아티팩트 ID만 입력할 수 있습니다.");
-        var artifact=artifacts.artifact(ref.artifactId());
-        if(!workspaceId.equals(artifact.workspaceId()))throw new AccessDeniedException("다른 공간의 아티팩트는 사용할 수 없습니다.");
-        require("AVAILABLE".equals(artifact.status()),"이용 가능한 아티팩트만 입력할 수 있습니다.");
-    }
     private Map<String,Object> materialize(Path directory,Map<String,String> inputs)throws IOException{
         var result=new LinkedHashMap<String,Object>();
         for(var input:inputs.entrySet()){
@@ -508,18 +325,14 @@ public class StageExecutionService {
             }result.put(port.getKey(),paths);
         }return result;
     }
-    private void fail(String processorId,String attemptId,PythonScriptRunner.Result result,String message){tx(()->{dao.finishAttempt(attemptValues(attemptId,result,message));dao.processorStatus(values(processorId,"FAILED",message));return null;});}
-    private Map<String,Object> attemptValues(String id,PythonScriptRunner.Result result,String error){var values=values(id,error==null?result.status():result.status().equals("TIMED_OUT")?"TIMED_OUT":"FAILED",error);values.put("exitCode",result.exitCode());values.put("stdoutText",result.stdout());values.put("stderrText",result.stderr());return values;}
-    private Map<String,Object> values(String id,String status,String error){var values=new HashMap<String,Object>();values.put("id",id);values.put("status",status);values.put("error",error==null?null:error.substring(0,Math.min(error.length(),2000)));values.put("now",now());values.put("actor",actor());return values;}
-    private <T>T tx(Supplier<T> work){return transaction.execute(status->work.get());}
     private Detail detail(String id){return new Detail(dao.run(id),dao.inputs(id),dao.processors(id),dao.attempts(id),dao.attemptInputs(id),dao.attemptOutputs(id),dao.outputs(id));}
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:read')")
-    public Detail get(String runId){var run=dao.run(runId);if(run==null)throw new NoSuchElementException("실행 기록이 없습니다.");member(run.workspaceId());return tx(()->detail(runId));}
+    @Transactional(value="appTransactionManager", readOnly=true)
+    public Detail get(String runId){var run=dao.run(runId);if(run==null)throw new NoSuchElementException("실행 기록이 없습니다.");member(run.workspaceId());return detail(runId);}
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:read')")
     public List<RunRow> list(String stageId){var stage=definitions.stage(stageId);if(stage==null)throw new NoSuchElementException("스테이지가 없습니다.");member(stage.workspaceId());return dao.runs(stageId);}
     private void member(String workspace){if(!Boolean.TRUE.equals(definitions.isMember(workspace,actor())))throw new AccessDeniedException("활성 공간 멤버십이 필요합니다.");}
     private static String actor(){return SecurityContextHolder.getContext().getAuthentication().getName();}
     private static String id(){return UUID.randomUUID().toString();}
-    private static OffsetDateTime now(){return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);}
     private static void require(boolean condition,String message){if(!condition)throw new IllegalArgumentException(message);}
 }

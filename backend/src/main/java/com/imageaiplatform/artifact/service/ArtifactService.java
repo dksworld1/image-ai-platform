@@ -22,8 +22,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 @Service
 public class ArtifactService {
@@ -32,7 +33,11 @@ public class ArtifactService {
     private final WorkspaceService workspaces;
     private final ArtifactStorage store;
     private final ArtifactStorageProperties storageSettings;
-    public ArtifactService(ArtifactDao dao, WorkspaceService workspaces, ArtifactStorage store, ArtifactStorageProperties storageSettings) {
+    private final ApplicationEventPublisher events;
+
+    public ArtifactService(ArtifactDao dao, WorkspaceService workspaces, ArtifactStorage store, ArtifactStorageProperties storageSettings,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.dao = dao; this.workspaces = workspaces; this.store = store; this.storageSettings = storageSettings;
     }
     private String actor() { return SecurityContextHolder.getContext().getAuthentication().getName(); }
@@ -103,14 +108,7 @@ public class ArtifactService {
         org.springframework.http.MediaType.parseMediaType(mediaType);
         String fileId = UUID.randomUUID().toString(); String root = store.defaultRoot(); String relativePath = id + "/" + fileId;
         var facts = store.write(root, relativePath, contents, size);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    try { store.remove(root, relativePath); }
-                    catch (RuntimeException failure) { log.warn("Could not remove uncommitted artifact file {}/{}", root, relativePath, failure); }
-                }
-            }
-        });
+        events.publishEvent(new ArtifactFileWritten(root, relativePath));
         var time = now(); var actor = actor();
         var value = new ArtifactFile(fileId, id, internalName, root, relativePath, mediaType, facts.sizeBytes(), "SHA-256", facts.checksum(), null, time, time, actor, actor);
         dao.insertFile(value); dao.artifactStatus(id, "WRITING", actor);
@@ -227,5 +225,16 @@ public class ArtifactService {
         var value = accessibleArtifact(id, true);
         if ("FAILED".equals(value.status())) return value;
         writing(value); dao.artifactStatus(id, "FAILED", actor()); return dao.artifact(id);
+    }
+
+    private record ArtifactFileWritten(String root, String relativePath) {}
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_ROLLBACK)
+    public void removeRolledBackFile(ArtifactFileWritten file) {
+        try {
+            store.remove(file.root(), file.relativePath());
+        } catch (RuntimeException failure) {
+            log.warn("Could not remove uncommitted artifact file {}/{}", file.root(), file.relativePath(), failure);
+        }
     }
 }

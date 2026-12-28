@@ -1,5 +1,6 @@
 package com.imageaiplatform.inference;
 
+import com.imageaiplatform.TestPython;
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.imageaiplatform.inference.dao.ModelInferenceDao;
@@ -57,7 +58,7 @@ class ModelInferenceTest {
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('inference fixture failed')\n");
         r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
-        r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
+        r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
         r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT15S");
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("dataset").toString());r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());

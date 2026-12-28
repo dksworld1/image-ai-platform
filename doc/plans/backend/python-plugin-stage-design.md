@@ -198,7 +198,7 @@ def run(inputs: dict, parameters: dict, work_directory: str) -> dict:
 
 application.yaml의 app.stage-execution에 work-directory, timeout(기본 PT5M), max-log-bytes(기본 65536), plugin-root(기본 ./plugins), runtimes(runtime-ref·executable)를 둡니다. 기본 네이티브 런타임 목록은 비어 있습니다. 운영자는 루트 아래 버전 고정 폴더를 준비하며 사용 중인 공개 배포물을 덮어쓰지 않습니다. 기동 전수 검사기는 추가하지 않았고 실제 실행 요청에서 배포물을 해석합니다.
 
-local 프로필에는 local-python/python3 런타임을 설정합니다. local seed가 두 공통 공간에 이미지 회전과 분류 학습·추론·평가 샘플을 등록합니다. Pillow는 해당 Python 환경에 사전 설치해야 합니다. 기존 파일 복사 코드·매핑은 제거하고 기존 DB의 복사 예시는 참조 보존을 위해 DRAFT로 전환합니다. 기존 목업 크기 변경·학습·평가에는 실행 배포물을 연결하지 않았습니다. Windows 등에서는 서버 외부 YAML에서 실제 파이썬 실행 파일을 지정합니다.
+local 프로필의 네이티브 런타임 `local-python`은 Windows의 Anaconda `img-ai-py311` 환경을 사용합니다. [실행 파일 설정과 테스트 절차](../../operations/deployment.md)를 따릅니다. local seed가 두 공통 공간에 이미지 회전과 분류 학습·추론·평가 샘플을 등록합니다. Pillow는 해당 Python 환경에 사전 설치해야 합니다. 기존 파일 복사 코드·매핑은 제거하고 기존 DB의 복사 예시는 참조 보존을 위해 DRAFT로 전환합니다. 기존 목업 크기 변경·학습·평가에는 실행 배포물을 연결하지 않았습니다. 설치 경로가 다르면 서버 외부 YAML에서 실제 파이썬 실행 파일을 지정합니다.
 
 현재는 상위 파이프라인 실행, 작업 큐·분산 워커, 자동 재시도, 취소 API, 실행 UI, JVM 강제 종료 후 복구 점검, 작업 디렉터리 자동 정리를 구현하지 않습니다. 작업 폴더에는 입력 복사본이 남으므로 운영에서 보관·정리 정책을 별도로 정해야 합니다. 재시도하려면 새 스테이지 실행을 요청하며 서버 장애 후 이전 RUNNING 기록을 자동 복구하지 않습니다. 계정 활성·DB 권한은 보호된 서비스 호출에서 확인합니다. JWT 만료는 HTTP 진입 필터에서 판정하며 실행 중 토큰 만료로 작업을 즉시 취소하지는 않습니다. 강한 권한 회수 동시성은 기존 미완료 과제입니다.
 

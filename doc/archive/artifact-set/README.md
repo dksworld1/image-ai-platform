@@ -4,6 +4,8 @@
 - 기준일: 2026-11-21
 - 관련 결정: [ADR-049](../../decisions/ADR-049-artifact-file-unification.md)
 
+V60부터 기존 셋이 있는 DB에서만 셋 테이블 세 개를 `legacy_` 이름으로 보존합니다. [ADR-130](../../decisions/ADR-130-retire-artifact-sets.md)
+
 ## 이전 API
 
 ### 아티팩트셋·버전

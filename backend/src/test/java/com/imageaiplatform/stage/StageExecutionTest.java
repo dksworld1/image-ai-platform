@@ -1,5 +1,6 @@
 package com.imageaiplatform.stage;
 
+import com.imageaiplatform.TestPython;
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.imageaiplatform.stage.dao.StageExecutionDao;
@@ -112,7 +113,7 @@ class StageExecutionTest {
         r.add("app.stage-execution.gpu-wait-timeout",()->"PT1S");
         r.add("app.stage-execution.plugin-root",()->ROOT.toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"test-python");
-        r.add("app.stage-execution.runtimes[0].executable",()->System.getProperty("os.name").startsWith("Windows")?"python":"python3");
+        r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("work").toString());
         r.add("app.storage.files.directory",()->ROOT.resolve("dataset").toString());
@@ -121,6 +122,7 @@ class StageExecutionTest {
     @Autowired @Qualifier("appDataSource") DataSource source;@Autowired JwtTokenService tokens;@Autowired ArtifactService artifacts;
     @MockitoSpyBean StageExecutionDao runDao;
     @MockitoSpyBean PythonScriptRunner runner;
+    @MockitoSpyBean com.imageaiplatform.stage.domain.StageExecutionCoordinator coordinator;
     @Autowired GpuLeaseDao leases;
     @Autowired JavaInstanceRegistry registry;
     @Autowired StageExecutionService execution;
@@ -196,6 +198,18 @@ class StageExecutionTest {
                 .andExpect(status().isAccepted()).andReturn().getResponse();
         return json.readTree(response.getContentAsString()).at("/run/pipelineRunId").asText();
     }
+    @Test @Transactional("appTransactionManager")
+    void rolledBackPipelineNeverDispatchesItsStage() throws Exception {
+        createBranchPipeline();
+        var id=startPipeline();
+        assertThat(pipelineRuns.stages(id)).hasSize(1);
+        verify(coordinator,never()).dispatch(any());
+        org.springframework.test.context.transaction.TestTransaction.flagForRollback();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        assertThat(pipelineRuns.run(id)).isNull();
+        verify(coordinator,never()).dispatch(any());
+    }
+
     @Test void resumesPipelineBranchesWithoutDuplicatingTheJoin() throws Exception {
         createBranchPipeline();
         jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
@@ -455,7 +469,7 @@ class StageExecutionTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease WHERE state='RELEASED'",Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE execution_group_id IS NOT NULL AND execution_finished_at IS NOT NULL",
                 Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE monitor_executable='python'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE monitor_executable=?",Integer.class,TestPython.executable())).isEqualTo(2);
         // 마지막 프로세서 완료 후 스테이지 출력 커밋 직전에 JVM이 종료된 상태를 재현한다.
         registerDeadJvm("completed-jvm");
         var runId=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);

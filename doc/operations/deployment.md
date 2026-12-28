@@ -103,7 +103,7 @@ application.yaml의 app.auth.refresh-token-ttl은 P7D, app.auth.jwt.access-token
 
 ## 로컬 백엔드 재실행 확인 — 2026-11-13
 
-사용자 후속 지시에 따라 백엔드 서버 소스코드를 수정한 경우에만 구현 완료 후 8080 바인딩 프로세스를 확인·종료하고 기존 bin/start-local-backend.ps1을 숨김 창으로 재실행합니다. 프런트엔드·문서만 수정한 경우에는 재시작하지 않습니다. 포트·Java 경로는 bin/local.settings.ps1을 사용합니다. 시작 후 GET http://127.0.0.1:8080/api/health의 정상 응답을 확인하고 재시작 완료를 알립니다.
+로컬 백엔드와 프런트엔드의 시작·재시작은 사용자가 명시적으로 지시한 경우에만 수행합니다. 소스·설정·문서 변경 후 자동 재시작하지 않습니다. 백엔드 재시작을 지시받으면 설정된 포트의 기존 바인딩을 정리하고 bin/start-local-backend.ps1을 숨김 창으로 실행합니다. 포트·Java 경로는 bin/local.settings.ps1을 사용하고 GET /api/health의 정상 응답을 확인합니다. 프런트엔드 시작·재시작도 명시적 지시가 있을 때 bin/start-local-frontend.ps1을 사용해 응답을 확인합니다.
 
 이번 실행 직전에는 8080 리스닝 프로세스가 없었습니다. 스크립트 실행 후 Tomcat 8080 기동과 GET /api/health의 HTTP 200·{"status":"UP"} 응답을 확인했습니다. app Flyway 로그는 현재 버전 22가 최신이며 추가 마이그레이션이 없음을 확인했습니다. 이는 앞선 작업 기록의 서버 미재시작 상태 이후 실제 수행 기록입니다. 이 API는 애플리케이션 HTTP 응답 확인용이며 DB·저장소 전체 정상 여부를 보장하지 않습니다.
 
@@ -500,7 +500,7 @@ DB 파일 위치는 root_key와 relative_path이며 절대 경로를 저장하�
 
 DB와 아티팩트 파일 루트를 같은 복구 시점으로 백업합니다. 삭제·보호 해제·보관 만료에 따른 자동 정리는 제공하지 않습니다. 프로세스 중단이나 보상 실패로 미공개 파일이 남을 수 있으며 자동 고아 정리는 후속입니다. 기존 데이터셋 파일의 자동 등록·복사·삭제 보호를 구현한 것은 아닙니다.
 
-V26으로 생성된 셋 테이블과 기존 권한 데이터는 보존합니다. 셋 API는 폐기했고, 권한 시드는 아티팩트 권한만 등록합니다. [ADR-049](../decisions/ADR-049-artifact-file-unification.md)
+app DB V60은 V26으로 생성된 아티팩트셋 테이블 세 개가 비어 있으면 삭제합니다. 기존 셋이 있으면 `legacy_artifact_set`, `legacy_artifact_set_version`, `legacy_artifact_set_member`로 이름을 바꾸고 참조 관계와 데이터를 보존합니다. 기존 권한 데이터는 유지합니다. [ADR-130](../decisions/ADR-130-retire-artifact-sets.md) 셋 API는 폐기했고, 권한 시드는 아티팩트 권한만 등록합니다. [ADR-049](../decisions/ADR-049-artifact-file-unification.md)
 
 ## 데이터셋 버전 관리 — 2026-11-23
 
@@ -574,7 +574,9 @@ app:
 
 processor_version.code_ref는 plugin-root 아래의 상대 디렉터리(예: image-resize-v1)로 저장하고 runtime_ref는 실행 모드에 맞춰 지정하며 entry_point는 배포 폴더 안의 상대 파일이어야 합니다. 현재는 공통 실행 계약 2만 지원합니다. 공개된 배포 경로의 코드를 덮어쓰지 말고 새 배포 식별자·프로세서 버전으로 등록합니다. 서버에 없는 폴더와 진입점은 실행 요청에서 거부합니다. 사용자 임의 코드 업로드·OS 샌드박스는 지원하지 않습니다.
 
-local은 backend/plugins/local/image-rotate-v1/processor.py와 python3를 연결하고 두 공통 공간에 「이미지 회전」 프로세서를 추가합니다. 해당 Python에 Pillow가 필요합니다. Windows 등 python3 명령이 없는 환경은 실제 설치된 파이썬 실행 파일 경로를 외부 YAML로 지정합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
+local 프로필의 기본 실행 모드는 `docker`입니다. `native`로 전환하면 `local-python`은 Windows 사용자 홈 기준 `${user.home}\anaconda3\envs\img-ai-py311\python.exe`를 실행합니다. `executable`에는 환경 폴더와 실행 파일 이름을 모두 지정합니다. 설치 위치가 다르거나 Linux에서 local 프로필로 네이티브 실행을 한다면 외부 YAML에서 `app.stage-execution.runtimes`의 매핑을 재지정합니다. Docker 컨테이너 내부 Python은 이 설정의 영향을 받지 않습니다.
+
+local 시드는 두 공통 공간에 「이미지 회전」 프로세서를 추가합니다. 해당 Python에 Pillow가 필요합니다. 기존 목업 전처리·학습·평가는 이 매핑을 사용하지 않으며 실제 학습을 실행하는 것으로 오인하지 않습니다.
 
 `app.stage-execution.timeout` 하나로 실행 시간을 제한합니다. 기본값은 `PT5M`이며 양수로 지정합니다. 이전 `scheduler-timeout` 설정은 제거합니다. 현재 Java 실행기가 적용하고 [동일 기한의 스케줄러 복구](../decisions/ADR-091-java-execution-timeout.md)는 설계 단계입니다.
 
@@ -694,12 +696,13 @@ Linux에서 기존 bin/start-local-backend.sh로 local 서버를 기동하고 V3
 
 JAR에는 /python/plugin_runner.py가 포함되며 Java가 시도 폴더로 복사해 실행합니다. 운영 배포 시 공통 실행기 경로를 별도 설정할 필요가 없습니다. 플러그인은 배포 폴더에서 import합니다. 계약 1 직접 실행은 지원하지 않으므로 해당 플러그인은 run(inputs, parameters, work_directory) 규약과 contractVersion "2"로 새 버전을 등록해야 합니다. 기존 공개 버전의 코드·DB 정의를 수정하지 않습니다.
 
-이미지 회전 샘플의 배포 매핑은 local/image-rotate-v1 → ./plugins/local/image-rotate-v1입니다. DB runtime_ref는 local-python이며 executable은 기본 python3입니다. 가상환경을 사용한다면 서버 외부 YAML에 해당 Python 실행파일의 절대 경로를 지정합니다. 동일 실행파일에 의존성을 사전 설치합니다. 서버가 패키지를 자동 설치하지 않습니다.
+이미지 회전 샘플의 배포 매핑은 local/image-rotate-v1 → ./plugins/local/image-rotate-v1입니다. DB `runtime_ref`는 `local-python`입니다. Windows에서 백엔드의 네이티브 실행 테스트는 사용자 홈의 Anaconda `img-ai-py311` 환경을 사용하며 다른 OS의 테스트는 `python3`를 사용합니다. 동일 실행파일에 의존성을 사전 설치합니다. 서버가 패키지를 자동 설치하지 않습니다.
 
-```sh
-# 저장소 루트 기준. python3는 실제 runtime_ref에 매핑된 실행파일로 바꿉니다.
-python3 -m pip install -r backend/plugins/local/image-rotate-v1/requirements.txt
-python3 -m unittest discover -s backend/src/test/python -v
+```powershell
+# Windows, 저장소 루트 기준
+$python = Join-Path $HOME 'anaconda3\envs\img-ai-py311\python.exe'
+& $python -m pip install -r backend/plugins/local/image-rotate-v1/requirements.txt -r backend/plugins/local/image-classification-train-v1/requirements.txt
+& $python -m unittest discover -s backend/src/test/python -v
 ```
 
 새 DDL은 없으며 local repeatable seed로 회전 샘플과 포트의 설명·필수 여부를 반영합니다. 샘플 종류는 하나이고 각 local 공간에서 사용할 수 있도록 공간별 UUID가 있습니다. 오래된 복사 샘플을 참조하는 정의·실행 이력은 삭제하지 않습니다. DB 실행환경 우선 정책과 등록 시점 스냅샷을 유지합니다.
@@ -748,7 +751,7 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 - 운영 Python에 모듈별 requirements.txt를 설치해야 한다. 학습/평가는 Pillow·NumPy·scikit-learn, 추론은 Pillow·NumPy를 사용한다. 코드가 실행 중 pip 설치나 외부 모델 다운로드를 수행하지 않는다. 이번 검증 환경은 Pillow 12.3.0, NumPy 2.3.5, scikit-learn 1.8.0이다.
 - 예측/지표 JSON 조회는 5MB 이하이며 기존 파일 다운로드는 유지한다. 취소·로그 전문·서버 중단 복구·GPU 작업 제한은 추가하지 않았다.
 
-검증 준비(저장소 루트):
+저장소 루트에서 검증합니다. Windows PowerShell에서는 아래 `python3`를 위에서 지정한 `& $python`으로 바꿉니다.
 
 ```bash
 python3 -m pip install -r backend/plugins/local/image-classification-train-v1/requirements.txt

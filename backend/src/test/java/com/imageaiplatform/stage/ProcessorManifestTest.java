@@ -1,5 +1,6 @@
 package com.imageaiplatform.stage;
 
+import com.imageaiplatform.TestPython;
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,7 +40,8 @@ class ProcessorManifestTest {
         Files.createDirectories(ROOT);
         Files.copy(Path.of("plugins/local/image-rotate-v1/processor.py"),ROOT.resolve("processor.py"));
         r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
-        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"db-python");r.add("app.stage-execution.runtimes[0].executable",()->"python3");
+        r.add("app.stage-execution.runtimes[0].runtime-ref",()->"db-python");
+        r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
         r.add("app.stage-execution.runtimes[1].runtime-ref",()->"manifest-python");r.add("app.stage-execution.runtimes[1].executable",()->ROOT.resolve("must-not-run-python").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());

@@ -225,7 +225,9 @@ HTTP 접수는 202와 실행 ID를 반환합니다. 프로세서 풀은 입력 �
 
 StageExecutionController → StageExecutionService가 공개 스테이지를 접수합니다. PythonScriptRunner는 CPU 시도의 자식 프로세스와 JSON 계약을 담당합니다. CPU 전용 시도의 JVM 장애 복구는 지원하지 않습니다.
 
-실행 진입에서 외부 app 트랜잭션은 NOT_SUPPORTED로 중단합니다. 준비·상태·출력 확정은 명시적인 app TransactionTemplate을 사용하고 파이썬 실행 중에는 DB 트랜잭션을 유지하지 않습니다. 업무 API가 데이터셋 버전을 아티팩트로 준비합니다. Python에는 작업 디렉터리의 입력 복사본을 제공합니다.
+업무 트랜잭션은 [ADR-131](../decisions/ADR-131-declarative-transactions.md)에 따라 서비스의 `@Transactional`에 사용할 매니저를 명시합니다. 스테이지 실행 진입에서 외부 app 트랜잭션은 `NOT_SUPPORTED`로 중단합니다. 접수, GPU 임대와 상태 전이, 출력 확정은 각각 별도 서비스에서 짧게 처리합니다. Python·Docker 실행과 종료 대기 중에는 DB 트랜잭션을 유지하지 않습니다. 업무 API가 데이터셋 버전을 아티팩트로 준비하고 Python에는 검증한 원본 경로를 전달합니다.
+
+파이프라인과 스테이지를 연결하는 경우 같은 트랜잭션에서 실행과 연결을 저장합니다. 비동기 스테이지는 `@TransactionalEventListener(AFTER_COMMIT)`에서 제출합니다. 복구 시에는 작업 예약이 거절되면 소유권 변경도 롤백할 수 있도록 작업자를 먼저 확보하고, 소유권 커밋 뒤에만 실행을 재개합니다. 데이터셋과 아티팩트 저장 중 새로 만든 파일은 `AFTER_ROLLBACK`에서 정리합니다.
 
 현재 요청 스레드가 기존 SecurityContext를 사용하므로 비동기 업무 실행기로 인증 정보를 위임하지 않습니다. 로그를 읽는 두 IO 스레드는 인증·DB·업무 서비스를 사용하지 않습니다. 각 시도의 전체 출력·성공과 스테이지 전체 최종 출력을 별도 원자적 확정으로 구분합니다. [ADR-059](../decisions/ADR-059-stage-execution-engine.md), [API](../api/api.md#스테이지-실행--2026-12-01)를 따릅니다. 상위 파이프라인 실행·일반 프로비넌스 모듈·취소·재시작 복구는 후속입니다.
 

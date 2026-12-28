@@ -1,8 +1,8 @@
 # 아티팩트·파일 테이블 정의
 
 - 종류: 현재 테이블 정의
-- 갱신일 · 2026-12-24
-- 구현 · app DB의 V26과 V49. [ADR-049](../../../decisions/ADR-049-artifact-file-unification.md)
+- 갱신일 · 2026-12-28
+- 구현 · app DB의 V26, V49, V60. [ADR-049](../../../decisions/ADR-049-artifact-file-unification.md)
 
 모든 테이블에 created_at·updated_at(TIMESTAMP(6) WITH TIME ZONE NOT NULL), created_by·updated_by(VARCHAR(100) NOT NULL)를 둡니다. 작업자는 내부 user_key이며 시스템 작업자는 '0'입니다. 아래 표 외에 이 공통 컬럼이 포함됩니다. 모든 FK는 부모 삭제 연쇄 없이 참조를 보존합니다.
 
@@ -41,4 +41,4 @@ UNIQUE: (artifact_id, internal_name), (root_key, relative_path). 업로드가 �
 
 V49는 미보호 실행 출력을 작업 디렉터리에서 참조할 수 있도록 `relative_path`를 `VARCHAR(200)`에서 `VARCHAR(2048)`로 확장합니다. 기존 `artifact UUID / file UUID` 형식의 저장 경로는 보존됩니다. 출력 처리 구현 상태는 [GPU-08](../../../plans/gpu-execution-implementation-plan.md#gpu-08-아티팩트-저장과-중복-방지)을 참조합니다.
 
-[아티팩트셋 테이블 이력](../../../archive/artifact-set/README.md)
+V60에서 폐기된 셋 테이블 세 개를 정리합니다. 기존 셋이 있는 경우에만 `legacy_` 접두사를 붙여 보존합니다. [ADR-130](../../../decisions/ADR-130-retire-artifact-sets.md) · [아티팩트셋 테이블 이력](../../../archive/artifact-set/README.md)

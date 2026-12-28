@@ -12,7 +12,6 @@ import com.imageaiplatform.dataset.domain.FileDescriptionChange;
 import com.imageaiplatform.dataset.domain.UploadFilename;
 import java.util.ArrayList;
 
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -20,18 +19,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.NoSuchFileException;
 
-
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-
 import java.util.UUID;
 import java.util.NoSuchElementException;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,19 +34,21 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 @EnableConfigurationProperties(FileStorageProperties.class)
 public class DatasetFileService {
-    private static final Logger log = LoggerFactory.getLogger(DatasetFileService.class);
     private final DatasetFileDao fileDao;
     private final AuthorizationService authorizationService;
     private final DatasetStorageDirectory storageDirectory;
     private final long maxFileSizeBytes;
 
-    public DatasetFileService(DatasetFileDao fileDao, AuthorizationService authorizationService, FileStorageProperties properties) {
+    private final ApplicationEventPublisher events;
+
+    public DatasetFileService(DatasetFileDao fileDao, AuthorizationService authorizationService, FileStorageProperties properties,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.fileDao = fileDao;
         this.authorizationService = authorizationService;
         this.storageDirectory = DatasetStorageDirectory.from(
@@ -222,18 +219,7 @@ public class DatasetFileService {
         try {
             Files.createDirectories(file.getParent());
             try (var output = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(int status) {
-                        if (status != STATUS_COMMITTED) {
-                            try {
-                                Files.deleteIfExists(file);
-                            } catch (IOException exception) {
-                                log.warn("Could not remove rolled-back entry {}", file, exception);
-                            }
-                        }
-                    }
-                });
+                events.publishEvent(new DatasetFileCleanupService.FileCreated(file));
                 output.write(contents);
             }
         } catch (IOException exception) {
