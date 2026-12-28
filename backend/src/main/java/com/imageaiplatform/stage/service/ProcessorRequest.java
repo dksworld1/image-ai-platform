@@ -54,33 +54,14 @@ record ProcessorRequest(Map<String,Object> body, Map<String,String> outputDirs, 
         return new ProcessorRequest(body, dirs, ports);
     }
 
-    static Map<String,Object> copyInput(Path directory, int index, Artifact artifact, List<ArtifactFile> files,
-            Function<ArtifactFile,InputStream> open) throws IOException {
-        var prefix = "inputs/" + index;
-        Files.createDirectories(directory.resolve(prefix));
+    static Map<String,Object> referenceInput(Artifact artifact, List<ArtifactFile> files,
+            Function<ArtifactFile,String> path) {
         var manifest = new ArrayList<Map<String,Object>>();
         for (var file : files) {
             if (file.deletedAt() != null || !artifact.artifactId().equals(file.artifactId())
                     || !file.fileId().matches("[a-zA-Z0-9_-]+"))
                 throw new IllegalArgumentException("입력 파일을 사용할 수 없습니다.");
-            var relative = prefix + "/" + file.fileId();
-            var path = directory.resolve(relative);
-            try (var source = open.apply(file)) {
-                Files.copy(source, path);
-            }
-            MessageDigest digest;
-            try {
-                digest = MessageDigest.getInstance("SHA-256");
-            } catch (NoSuchAlgorithmException failure) {
-                throw new IllegalStateException(failure);
-            }
-            try (var copy = new DigestInputStream(Files.newInputStream(path), digest)) {
-                var size = copy.transferTo(OutputStream.nullOutputStream());
-                if (size != file.sizeBytes() || !HexFormat.of().formatHex(digest.digest()).equals(file.checksum()))
-                    throw new ArtifactConflictException("입력 파일 검증에 실패했습니다.");
-            }
-            if (!path.toFile().setReadOnly()) throw new IOException("입력 복사본을 읽기 전용으로 만들 수 없습니다.");
-            manifest.add(Map.of("path", relative, "internalName", file.internalName(), "mediaType", file.mediaType(),
+            manifest.add(Map.of("path", path.apply(file), "internalName", file.internalName(), "mediaType", file.mediaType(),
                     "sizeBytes", file.sizeBytes(), "checksum", file.checksum()));
         }
         return Map.of("artifactId", artifact.artifactId(), "dataType", artifact.dataType(), "files", manifest);

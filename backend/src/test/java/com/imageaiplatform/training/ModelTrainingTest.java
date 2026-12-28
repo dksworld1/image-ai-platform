@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-training;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-training-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-training-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-training-archive;DB_CLOSE_DELAY=-1","app.training.max-concurrent-runs=1"})
+@SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-training;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-training-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-training-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-training-archive;DB_CLOSE_DELAY=-1","app.training.max-concurrent-runs=1","app.stage-execution.recovery-interval=PT0.3S"})
 @ActiveProfiles("test")
 class ModelTrainingTest {
     static final Path ROOT=Path.of("target","model-training-"+UUID.randomUUID()).toAbsolutePath().resolve("training-test");
@@ -70,7 +70,7 @@ class ModelTrainingTest {
     String token(String user){return "Bearer "+tokens.issue(user).value();}
     @BeforeEach void setup()throws Exception{
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"model_training_run","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_image_label","dataset_label_image","dataset_label_definition","dataset_label_version","dataset_label_set","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"model_training_run","pipeline_run_output","pipeline_run_input","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_image_label","dataset_label_image","dataset_label_definition","dataset_label_version","dataset_label_set","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('all','All')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'all',permission_code FROM auth_permission");
         for(var user:List.of("owner","outsider","unprivileged")){
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -124,7 +124,7 @@ class ModelTrainingTest {
             labels=labelArtifacts.create("space","d",version,label).artifactId();
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
         training.insert(new Run("partial","space","Learning","d",version,label,labels,images,"sv",null,"PREPARING",
-                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner",null));
+                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner",null,null));
         assertThat(training.setImage(Map.of("id","partial","artifact",images,"preparation","old-claim",
                 "now",now,"actor","owner"))).isZero();
         long count=jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class);
@@ -144,7 +144,7 @@ class ModelTrainingTest {
                   ('image-snapshot','space','images','AVAILABLE',FALSE,?,?,'owner','owner')
             """,created,created,created,created);
         var run=new Run("preparing","space","Learning","d",version,label,"label-snapshot","image-snapshot","sv",null,"PREPARING",
-                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null);
+                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null,null);
         training.insert(run);
 
         assertThat(training.run(run.runId())).isEqualTo(run);
@@ -156,7 +156,7 @@ class ModelTrainingTest {
             assertThat(response.has(field)).isFalse();
         }
     }
-    @Test void queuesRunsFreezesOverwrittenLabelsAndReusesStageEngine()throws Exception{
+    @Test void queuesRunsFreezesOverwrittenLabelsAndReusesPipelineVersion()throws Exception{
         mvc.perform(get("/api/model-training/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$[0].stageVersionId").value("sv"));
         var first=start();String id=first.at("/run/runId").asText();long deadline=System.nanoTime()+5_000_000_000L;
         while(!Files.exists(barrier.resolve("started"))&&System.nanoTime()<deadline)Thread.sleep(20);
@@ -174,6 +174,11 @@ class ModelTrainingTest {
                 .header("Authorization",token("owner"))).andExpect(status().isNotFound());
         Files.writeString(barrier.resolve("release"),"ready");var result=completed(id);assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");assertThat(completed(secondId).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
         assertThat(training.run(id).imageArtifactId()).isNotNull();
+        assertThat(training.run(id).pipelineRunId()).isNotNull().isNotEqualTo(training.run(secondId).pipelineRunId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_version WHERE status='PUBLISHED'",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run_input",Integer.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run WHERE use_gpu=FALSE",Integer.class)).isOne();
+        assertThat(training.models("space")).hasSize(2);
         assertThat(training.run(id)).extracting(Run::preparingInstanceId,Run::preparationId,Run::preparationDeadlineAt)
                 .containsExactly(null,null,null);
         assertThat(result.at("/item/run/labelVersionId").asText()).isEqualTo(label);
@@ -183,6 +188,29 @@ class ModelTrainingTest {
         assertThat(result.at("/execution/attempts/0/stdoutText").asText()).contains("training stage executed");
         mvc.perform(get(path).header("Authorization",token("outsider"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/model-training/runs/"+id).header("Authorization",token("outsider"))).andExpect(status().isForbidden());
+    }
+    @Test void changedStageCreatesAnotherPublishedVersionAndKeepsFirstRun()throws Exception{
+        Files.writeString(barrier.resolve("release"),"ready");
+        var first=start().at("/run/runId").asText();
+        assertThat(completed(first).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        jdbc.update("INSERT INTO stage_version(stage_version_id,stage_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom) VALUES('sv2','s',2,'PUBLISHED',1,0,0,1)");
+        jdbc.update("INSERT INTO stage_processor_node(processor_node_id,stage_version_id,client_key,processor_version_id,label,position_x,position_y,parameters_json) SELECT 'n2','sv2',client_key,processor_version_id,label,0,0,parameters_json FROM stage_processor_node WHERE processor_node_id='node'");
+        jdbc.update("INSERT INTO stage_input(stage_input_id,stage_version_id,input_name,position_x,position_y) VALUES('i2','sv2','images',0,0),('l2','sv2','labels',0,150)");
+        jdbc.update("INSERT INTO stage_input_binding(binding_id,stage_input_id,target_processor_node_id,target_processor_input_id) VALUES('bi2','i2','n2','images'),('bl2','l2','n2','labels')");
+        jdbc.update("INSERT INTO stage_output(stage_output_id,stage_version_id,output_name,source_processor_node_id,source_processor_output_id,position_x,position_y) VALUES('so2','sv2','model','n2','model',400,0)");
+        var second=json.readTree(mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner"))
+                .contentType("application/json").content(body(label).replace("sv","sv2")))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString()).at("/run/runId").asText();
+        var result=completed(second);
+        assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(DISTINCT pipeline_version_id) FROM pipeline_run",Integer.class)).isEqualTo(2);
+        var files=detail(first).get("files");
+        assertThat(files.get(0).get("portName").asText()).isEqualTo("model");
+        // 파이프라인 연결 전 학습 이력도 같은 파일과 모델을 조회할 수 있다.
+        jdbc.update("UPDATE model_training_run SET pipeline_run_id=NULL WHERE run_id=?",first);
+        assertThat(detail(first).get("files")).isEqualTo(files);
+        assertThat(training.models("space")).hasSize(2);
     }
     @Test void rejectsUnrelatedIncompleteAndUnpublishedInputsBeforeQueueing()throws Exception{
         mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner")).contentType("application/json").content(body(otherLabel))).andExpect(status().isNotFound());

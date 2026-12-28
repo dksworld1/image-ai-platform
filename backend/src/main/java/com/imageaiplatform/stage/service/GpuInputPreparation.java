@@ -19,7 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-/** 권한 확인과 STARTING 커밋 후, DB에 확정된 시도 입력만 작업 경로에 복사합니다. */
+/** 권한 확인과 STARTING 커밋 후, DB에 확정된 시도의 원본 아티팩트 경로를 참조합니다. */
 @Service
 public class GpuInputPreparation {
     private final StageDao definitions;
@@ -63,8 +63,10 @@ public class GpuInputPreparation {
             var files = artifacts.files(id);
             if (files.isEmpty()) throw new IllegalArgumentException("입력 아티팩트에 파일이 없습니다.");
             try {
-                inputs.put(port.portName(), ProcessorRequest.copyInput(directory, inputs.size(), artifact, files,
-                        file -> storage.open(file.rootKey(), file.relativePath())));
+                inputs.put(port.portName(), ProcessorRequest.referenceInput(artifact, files,
+                        file -> "DOCKER".equals(run.executionMode())
+                                ? "/artifacts/" + file.rootKey() + "/" + file.relativePath()
+                                : storage.resolvePath(file.rootKey(),file.relativePath()).toAbsolutePath().normalize().toString()));
             } catch (UncheckedIOException failure) {
                 throw failure.getCause();
             }

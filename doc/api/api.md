@@ -587,7 +587,7 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 
 등록 매니페스트는 현재 contractVersion: "2"를 사용합니다. 입출력 포트의 name·description과 required를 선언하고 출력 required는 constraints_json에 저장합니다. required=true 출력은 파일 하나 이상, false는 빈 목록을 허용하되 모든 출력 키가 필요합니다. 실행 응답에서 빈 선택 출력은 artifactId나 출력 행을 생성하지 않습니다. 상세 내부 호출 규약은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다.
 
-## 모델 학습 — 2026-12-14
+## 모델 학습 — 2026-12-28
 
 | API | 권한 | 응답 |
 |---|---|---|
@@ -607,7 +607,9 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 
 name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다. 학습과 파이프라인 접수의 useGpu는 전체 실행에 적용합니다. true는 GPU, false는 CPU, 생략 또는 null은 각 프로세서의 매니페스트 gpuRequired를 따릅니다. run.useGpu는 이 정책을 그대로 반환합니다.
 
-실행은 stage:execution:run/read, stage:definition:read, dataset:version:read, pipeline:artifact:read/create/update도 확인합니다. 실제 실행은 사용자 인증 컨텍스트를 전달해 기존 서비스 권한을 적용합니다. 이력은 활성 공간 멤버만 접근하며 상세의 스테이지 결과·파일은 기존 stage:execution:read와 pipeline:artifact:read 검사도 거칩니다.
+학습 이력의 run.pipelineRunId는 입력 준비가 끝나고 파이프라인 접수가 커밋되면 채워집니다. 접수 전과 이전 방식의 이력에서는 null입니다. run.stageRunId는 스테이지 로그 조회에 사용합니다. 새 학습의 파일은 파이프라인 출력에서 가져옵니다.
+
+실행은 stage:execution:run/read, stage:definition:read, dataset:version:read, pipeline:artifact:read/create/update, pipeline:definition:read도 확인합니다. 최초 생성에는 pipeline:definition:create, 새 버전 작성과 공개에는 pipeline:definition:update 및 pipeline:definition:publish 권한이 필요합니다. 실제 실행은 사용자 인증 컨텍스트를 전달해 기존 서비스 권한을 적용합니다. 이력은 활성 공간 멤버만 접근하며 상세의 스테이지 결과·파일은 기존 stage:execution:read와 pipeline:artifact:read 검사도 거칩니다.
 
 Item은 run(접수·입력·상태·시각·감사 필드), datasetName/datasetVersionNumber/labelName/labelVersionNumber/stageName/stageVersionNumber입니다. run의 상태는 QUEUED/RUNNING/SUCCEEDED/FAILED이고 labelArtifactId는 접수 시점 라벨 복사본입니다. 실행이 빠르면 접수 응답 시 이미 RUNNING 또는 종료 상태일 수 있습니다. 같은 입력으로 재접수하면 다른 실행이 생성됩니다.
 

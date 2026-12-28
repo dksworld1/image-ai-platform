@@ -48,14 +48,23 @@ public class PipelineExecutionService {
 
     @PreAuthorize("@authorizationService.hasPermission('pipeline:definition:read')")
     public Detail start(String pipelineId,String versionId,Request request) {
+        return startLinked(pipelineId,()->versionId,request,id->{});
+    }
+
+    @PreAuthorize("@authorizationService.hasPermission('pipeline:definition:read')")
+    public Detail startLinked(String expectedPipelineId,java.util.function.Supplier<String> resolveVersion,
+            Request request,java.util.function.Consumer<String> link) {
         String actor=actor();
         String id=tx.execute(s->{
+            var versionId=resolveVersion.get();
+            var version=definitions.version(versionId);
+            if(version==null||!"PUBLISHED".equals(version.status())||
+                    (expectedPipelineId!=null&&!expectedPipelineId.equals(version.pipelineId())))
+                throw new IllegalArgumentException("공개된 파이프라인 버전이 필요합니다.");
+            var pipelineId=version.pipelineId();
             var pipeline=definitions.pipeline(pipelineId);
             if(pipeline==null)throw new NoSuchElementException("파이프라인이 없습니다.");
             access.check(actor,pipeline.workspaceId());
-            var version=definitions.version(versionId);
-            if(version==null||!pipelineId.equals(version.pipelineId())||!"PUBLISHED".equals(version.status()))
-                throw new IllegalArgumentException("공개된 파이프라인 버전이 필요합니다.");
             var inputs=definitions.inputs(versionId);
             var names=new HashSet<String>();inputs.forEach(i->names.add(i.inputName()));
             if(request==null||request.inputs()==null||!names.equals(request.inputs().keySet()))
@@ -70,6 +79,7 @@ public class PipelineExecutionService {
             runs.insert(new Run(runId,versionId,pipeline.workspaceId(),request.useGpu(),executionMode.name(),"RUNNING",null,now,null,now,now,actor,actor));
             for(var input:inputs)runs.insert(new Input(id(),runId,input.pipelineInputId(),
                     request.inputs().get(input.inputName()),now,now,actor,actor));
+            link.accept(runId);
             return runId;
         });
         try { advance(id); }

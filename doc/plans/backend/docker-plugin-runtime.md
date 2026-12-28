@@ -327,7 +327,7 @@ Docker 제어 권한은 신뢰된 실행기로 제한한다. 플러그인에 Doc
 
 이미지 매핑 컬럼은 `processor_version.runtime_ref`로 확정했다. 실행기 분리와 초기 Docker CLI 사용을 채택했다. V57에 시도별 복구 스키마를 추가했다. 이미지의 Python 명령은 app.stage-execution.docker.python으로 지정하며 기본값은 python이다. 예시의 /opt/venv/bin/python은 해당 경로를 지정한 경우다.
 
-Docker CLI, systemd, nvidia-smi 제어 명령은 `GroupCommand`에서 stdout과 stderr를 동시에 분리해 읽는다. stdout만 파싱에 사용한다. stderr는 앞 64 KiB까지 보관하고 나머지도 끝까지 읽는다. 정상 종료 시 stderr가 있으면 Java 앱에 WARN으로 기록한다. 시작 실패, 비정상 종료, 시간 초과 등은 ERROR로 기록하고 예외를 던진다. 비정상 종료 시 종료 코드와 stderr를 포함하며 시간 초과 시점까지 수집한 stderr도 남긴다. 플러그인 자체의 실행 로그는 Supervisor가 별도로 관리한다.
+Docker CLI, systemd, nvidia-smi 제어 명령은 `GroupCommand`에서 stdout과 stderr를 동시에 분리해 읽는다. stdout만 파싱에 사용한다. stderr는 앞 64 KiB까지 보관하고 나머지도 끝까지 읽는다. 정상 종료 시 stderr가 있으면 Java 앱에 WARN으로 기록한다. 시작 실패, 비정상 종료, 시간 초과 등은 ERROR로 기록하고 예외를 던진다. 비정상 종료 시 종료 코드와 stderr를 포함하며 시간 초과 시점까지 수집한 stderr도 남긴다. Docker 컨테이너 부재를 확인하는 `inspect`의 예상 실패는 전체 목록으로 재확인한 후 부재 상태로 처리하며 ERROR를 남기지 않는다. 그 밖의 Docker 오류는 예외로 전파한다. 플러그인 자체의 실행 로그는 Supervisor가 별도로 관리한다.
 
 ### 2026-12-27 구현 검증
 
@@ -344,3 +344,4 @@ Docker CLI, systemd, nvidia-smi 제어 명령은 `GroupCommand`에서 stdout과 
 ```powershell
 mvn test '-Dtest=StageExecutionTest#dockerCpuAndGpu+dockerCrashRecovery+dockerConcurrentRecovery' '-DdockerIT=true' '-Dapp.stage-execution.execution-mode=docker'
 ```
+입력 아티팩트는 작업 폴더의 `inputs`로 복사하지 않는다. `request.json`에는 DB의 `root_key`와 `relative_path`로 검증한 원본 저장 경로를 기록하고, Docker는 아티팩트 루트를 `/artifacts/{rootKey}`에 읽기 전용으로 마운트한다. 실행 중 원본이 변경되거나 삭제되면 플러그인은 그 변경의 영향을 받는다. 공통 runtime 파일은 기존처럼 시도별 runtime 폴더에 복사한다.

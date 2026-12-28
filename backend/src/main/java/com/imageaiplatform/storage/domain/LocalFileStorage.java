@@ -30,6 +30,15 @@ public class LocalFileStorage implements ArtifactStorage {
     }
 
     @Override
+    public Path resolvePath(String rootKey, String relativePath) {
+        try {
+            return resolve(rootKey, relativePath, false);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @Override
     public Facts write(String rootKey, String relativePath, InputStream input, long declaredSize) {
         try {
             long maxSize = properties.maxFileSize().toBytes();

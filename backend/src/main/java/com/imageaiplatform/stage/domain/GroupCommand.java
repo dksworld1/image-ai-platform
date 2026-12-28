@@ -27,12 +27,20 @@ public class GroupCommand {
     }
 
     public String run(List<String> args, Duration limit) {
+        return run(args, limit, true);
+    }
+
+    public String runQuiet(List<String> args) {
+        return run(args, timeout, false);
+    }
+
+    private String run(List<String> args, Duration limit, boolean logFailure) {
         // 전체 인자에는 플러그인 경로와 실행 파라미터가 포함될 수 있다.
         String command = args.getFirst();
         if (args.size() > 1 && ("docker".equals(command) || "systemctl".equals(command)))
             command += " " + args.get(1);
         if (limit.isNegative() || limit.isZero()) throw failure(command, "실행 기한 만료", "", null);
-        return read(start(args, command), limit, command);
+        return read(start(args, command), limit, command, logFailure);
     }
 
     static Process start(List<String> args, String command) {
@@ -44,6 +52,10 @@ public class GroupCommand {
     }
 
     static String read(Process process, Duration limit, String command) {
+        return read(process, limit, command, true);
+    }
+
+    private static String read(Process process, Duration limit, String command, boolean logFailure) {
         var errors = new ByteArrayOutputStream();
         var drain = new FutureTask<Void>(() -> {
             try (var stderr = process.getErrorStream()) {
@@ -71,7 +83,10 @@ public class GroupCommand {
         try {
             var result = response.get(TimeUnit.NANOSECONDS.convert(limit), TimeUnit.NANOSECONDS);
             String stderr = diagnostic(errors);
-            if (result.exit() != 0) throw failure(command, "종료 코드 " + result.exit(), stderr, null);
+            if (result.exit() != 0) {
+                if (logFailure) throw failure(command, "종료 코드 " + result.exit(), stderr, null);
+                throw new IllegalStateException("OS 명령 [" + command + "] 종료 코드 " + result.exit() + " - " + stderr);
+            }
             if (!stderr.isBlank()) log.warn("OS 명령 [{}] stderr: {}", command, stderr);
             return result.output();
         } catch (InterruptedException interrupted) {

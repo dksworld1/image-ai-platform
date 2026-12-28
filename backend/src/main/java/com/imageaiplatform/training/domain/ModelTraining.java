@@ -12,10 +12,11 @@ public final class ModelTraining {
             String labelArtifactId,@JsonIgnore String imageArtifactId,String stageVersionId,String stageRunId,String status,
             @JsonIgnore String preparingInstanceId,@JsonIgnore String preparationId,@JsonIgnore OffsetDateTime preparationDeadlineAt,
             String error,OffsetDateTime startedAt,OffsetDateTime finishedAt,
-            OffsetDateTime createdAt,OffsetDateTime updatedAt,String createdBy,String updatedBy,Boolean useGpu) {}
+            OffsetDateTime createdAt,OffsetDateTime updatedAt,String createdBy,String updatedBy,Boolean useGpu,String pipelineRunId) {}
     public record Item(Run run,String datasetName,Integer datasetVersionNumber,String labelName,Integer labelVersionNumber,
             String stageName,Integer stageVersionNumber) {}
     public record StageChoice(String stageId,String stageVersionId,String name,Integer versionNumber) {}
+    public record Output(String portName,String artifactId) {}
     public record FileItem(String portName,String artifactId,String fileId,String name,Long sizeBytes) {}
     public record Detail(Item item,StageExecution.Detail execution,List<FileItem> files) {}
 }

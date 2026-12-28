@@ -1,11 +1,14 @@
 package com.imageaiplatform.storage.domain;
 
 import java.io.InputStream;
+import java.nio.file.Path;
 
 public interface ArtifactStorage {
     record Facts(Long sizeBytes, String checksum) {}
 
     String defaultRoot();
+
+    Path resolvePath(String rootKey, String relativePath);
 
     Facts write(String rootKey, String relativePath, InputStream input, long declaredSize);
 

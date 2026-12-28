@@ -83,9 +83,9 @@ public class GpuRecoveryScheduler {
                 try { stages.recover(run); }
                 catch(RuntimeException failure) { log.warn("스테이지 {} 복구를 재확인합니다.",run.runId(),failure); }
             }
+            pipelines.recoverPending();
             training.recoverPending();
             inference.recoverPending();
-            pipelines.recoverPending();
         } catch(RuntimeException failure) {
             log.warn("GPU 복구 주기를 완료할 수 없습니다.",failure);
         }

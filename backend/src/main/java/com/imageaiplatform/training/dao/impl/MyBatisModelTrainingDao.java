@@ -11,6 +11,7 @@ public class MyBatisModelTrainingDao implements ModelTrainingDao {
     private final SqlSession session;
     public MyBatisModelTrainingDao(@Qualifier("appSqlSessionTemplate") SqlSession session){this.session=session;}
     @Override public List<com.imageaiplatform.training.domain.ModelCatalog.Choice> models(String id){return session.selectList("modelTraining.models",id);}
+    @Override public List<Output> outputs(String id){return session.selectList("modelTraining.outputs",id);}
     @Override public void insert(Run value){session.insert("modelTraining.insert",value);}
     @Override public void update(Map<String,Object> value){session.update("modelTraining.update",value);}
     @Override public Run run(String id){return session.selectOne("modelTraining.run",id);}
@@ -18,7 +19,9 @@ public class MyBatisModelTrainingDao implements ModelTrainingDao {
     @Override public List<Run> pending(){return session.selectList("modelTraining.pending");}
     @Override public Integer claimPreparation(Map<String,Object> v){return session.update("modelTraining.claimPreparation",v);}
     @Override public Integer setImage(Map<String,Object> v){return session.update("modelTraining.setImage",v);}
-    @Override public Integer linkStage(Map<String,Object> v){return session.update("modelTraining.linkStage",v);}
+    @Override public String lockMember(Run run){return session.selectOne("modelTraining.lockMember",run);}
+    @Override public String trainingVersion(Run run){return session.selectOne("modelTraining.trainingVersion",run);}
+    @Override public Integer linkPipeline(Map<String,Object> v){return session.update("modelTraining.linkPipeline",v);}
     @Override public Integer failPreparation(Map<String,Object> v){return session.update("modelTraining.failPreparation",v);}
     @Override public Item item(String id){return session.selectOne("modelTraining.item",id);}
     @Override public List<Item> list(String space){return session.selectList("modelTraining.list",space);}

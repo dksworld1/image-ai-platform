@@ -2,7 +2,6 @@ package com.imageaiplatform.stage;
 
 import com.imageaiplatform.auth.service.JwtTokenService;
 import com.imageaiplatform.artifact.service.ArtifactService;
-import com.imageaiplatform.artifact.domain.ArtifactConflictException;
 import com.imageaiplatform.stage.dao.StageExecutionDao;
 import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import com.imageaiplatform.stage.domain.PythonScriptRunner;
@@ -78,7 +77,7 @@ class StageExecutionTest {
                 return result
             """);
         Files.writeString(PLUGINS.resolve("fork.py"),"""
-            import time,shutil
+            import time
             from pathlib import Path
             def run(inputs, parameters, work_directory):
                 name=parameters['node'];barrier=Path(parameters['barrier'])
@@ -88,8 +87,17 @@ class StageExecutionTest {
                     while not (barrier/(other+'.started')).exists():
                         if time.monotonic()>deadline: raise RuntimeError('independent branches did not overlap')
                         time.sleep(0.005)
-                path=Path('outputs/out/copied.txt');shutil.copyfile(inputs['in'][0]['path'],path)
-                return {'out':[{'path':path.as_posix()}]}
+                def read(port):
+                    return Path(inputs[port][0]['path']).read_text()
+                def emit(port, value):
+                    path=Path('outputs')/port/'value.txt'
+                    path.write_text(value)
+                    return [{'path':path.as_posix()}]
+                value=read('in')+'-'+name
+                if name in ('C','D'):
+                    value+='|'+read('right')
+                return {'out':emit('out',value),
+                        'aux':emit('aux',name+':'+value) if name in ('A','D') else []}
             """);
         Files.writeString(PLUGINS.resolve("fail.py"),"import sys\ndef run(inputs, parameters, work_directory):\n    print('script failure',file=sys.stderr)\n    sys.exit(7)\n");
         Files.writeString(PLUGINS.resolve("timeout.py"),"import time\ndef run(inputs, parameters, work_directory):\n    time.sleep(30)\n");
@@ -567,19 +575,18 @@ class StageExecutionTest {
                 jdbc.update("UPDATE artifact_file SET relative_path='missing/file' WHERE artifact_id=?",input);
             else
                 jdbc.update("UPDATE artifact_file SET checksum=? WHERE artifact_id=?","0".repeat(64),input);
-            assertThatThrownBy(()->preparation.prepare(run,processor,attempt,lease))
-                    .isInstanceOf("missing".equals(sourceState)?java.nio.file.NoSuchFileException.class:ArtifactConflictException.class);
-            assertThat(request).doesNotExist();
-            assertThat(directory.resolve("launch.ready")).doesNotExist();
-            return;
         }
         preparation.prepare(run,processor,attempt,lease);
         var body=json.readTree(request.toFile());
         assertThat(directory.resolve("plugin_supervisor.py")).isRegularFile();
         assertThat(directory.resolve("launch.ready")).isRegularFile();
         assertThat(body.at("/inputs/in/artifactId").asText()).isEqualTo(input);
-        var copy=directory.resolve(body.at("/inputs/in/files/0/path").asText());
-        assertThat(Files.readString(copy)).isEqualTo("hello stage");
+        var original=Path.of(body.at("/inputs/in/files/0/path").asText());
+        var relative=jdbc.queryForObject("SELECT relative_path FROM artifact_file WHERE artifact_id=?",String.class,input);
+        assertThat(original).isEqualTo(ROOT.resolve("artifacts").toRealPath().resolve(relative));
+        assertThat(directory.resolve("inputs")).doesNotExist();
+        if ("missing".equals(sourceState)) assertThat(original).doesNotExist();
+        else assertThat(Files.readString(original)).isEqualTo("hello stage");
         assertThat(directory.resolve(body.at("/outputs/out").asText())).isDirectory();
         assertThat(body.at("/parameters/prefix").asText()).isEqualTo("입력");
         assertThat(body.at("/gpu/deviceUuid").asText()).isEqualTo("GPU-1");
@@ -695,6 +702,7 @@ class StageExecutionTest {
         var barrier=ROOT.resolve("barrier-"+UUID.randomUUID());Files.createDirectories(barrier);entry("fork.py");
         jdbc.update("DELETE FROM stage_processor_edge");jdbc.update("DELETE FROM stage_input_binding");jdbc.update("DELETE FROM stage_output");jdbc.update("DELETE FROM stage_processor_node");
         jdbc.update("INSERT INTO processor_input(processor_input_id,processor_version_id,port_name,required) VALUES('right','pv','right',FALSE)");
+        jdbc.update("INSERT INTO processor_output(processor_output_id,processor_version_id,port_name,constraints_json) VALUES('aux','pv','aux','{\"required\":false}')");
         for(var key:new String[]{"A","B","C","E","F","D"}){
             var parameters=json.createObjectNode().put("node",key).put("barrier",barrier.toString()).toString();
             jdbc.update("INSERT INTO stage_processor_node(processor_node_id,stage_version_id,client_key,processor_version_id,label,position_x,position_y,parameters_json) VALUES(?,'sv',?,'pv',?,0,0,?)",key,key,key,parameters);
@@ -703,7 +711,44 @@ class StageExecutionTest {
         int number=0;for(var link:new String[][]{{"A","B"},{"A","C"},{"B","E"},{"C","F"},{"E","D"},{"F","D"}})
             jdbc.update("INSERT INTO stage_processor_edge(edge_id,stage_version_id,source_processor_node_id,source_processor_output_id,target_processor_node_id,target_processor_input_id) VALUES(?,'sv',?,'po',?,?)","edge"+(number++),link[0],link[1],link[0].equals("F")?"right":"pi");
         jdbc.update("INSERT INTO stage_output(stage_output_id,stage_version_id,output_name,source_processor_node_id,source_processor_output_id,position_x,position_y) VALUES('so','sv','result','D','po',0,0)");
-        var result=execute(request());assertThat(result.at("/run/status").asText()).isEqualTo("SUCCEEDED");assertThat(result.get("attempts").size()).isEqualTo(6);
+        jdbc.update("INSERT INTO stage_processor_edge(edge_id,stage_version_id,source_processor_node_id,source_processor_output_id,target_processor_node_id,target_processor_input_id) VALUES('extra','sv','A','aux','C','right')");
+        jdbc.update("INSERT INTO stage_output(stage_output_id,stage_version_id,output_name,source_processor_node_id,source_processor_output_id,position_x,position_y) VALUES('so2','sv','summary','D','aux',0,100)");
+        var result=execute(request());
+        assertThat(result.at("/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(result.get("attempts").size()).isEqualTo(6);
+        var runId=result.at("/run/runId").asText();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(DISTINCT e.edge_id) FROM stage_processor_edge e
+                JOIN processor_run src ON src.processor_node_id=e.source_processor_node_id
+                JOIN processor_attempt a ON a.processor_run_id=src.processor_run_id AND a.status='SUCCEEDED'
+                JOIN processor_attempt_output o ON o.attempt_id=a.attempt_id AND o.processor_output_id=e.source_processor_output_id
+                JOIN processor_run dst ON dst.processor_node_id=e.target_processor_node_id AND dst.run_id=src.run_id
+                JOIN processor_attempt b ON b.processor_run_id=dst.processor_run_id AND b.status='SUCCEEDED'
+                JOIN processor_attempt_input i ON i.attempt_id=b.attempt_id AND i.processor_input_id=e.target_processor_input_id
+                JOIN artifact art ON art.artifact_id=o.artifact_id AND art.status='AVAILABLE'
+                WHERE src.run_id=? AND i.artifact_id=o.artifact_id
+                """,Integer.class,runId)).isEqualTo(7);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt_input",Integer.class)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT COUNT(DISTINCT artifact_id) FROM processor_attempt_output",Integer.class)).isEqualTo(8);
+        var outputs=jdbc.queryForList("""
+                SELECT s.output_name, r.artifact_id FROM stage_run_output r
+                JOIN stage_output s ON s.stage_output_id=r.stage_output_id
+                JOIN processor_run p ON p.run_id=r.run_id AND p.processor_node_id=s.source_processor_node_id
+                JOIN processor_attempt a ON a.processor_run_id=p.processor_run_id
+                JOIN processor_attempt_output o ON o.attempt_id=a.attempt_id AND o.processor_output_id=s.source_processor_output_id
+                WHERE r.run_id=? AND r.artifact_id=o.artifact_id
+                """,runId);
+        assertThat(outputs).hasSize(2);
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated("owner",null,java.util.List.of()));
+        for(var output:outputs){
+            var id=(String)output.get("artifact_id");
+            var files=artifacts.files(id);
+            assertThat(files).hasSize(1);
+            try(var stream=artifacts.content(id,files.getFirst().fileId()).contents()){
+                var prefix="summary".equals(output.get("output_name"))?"D:":"";
+                assertThat(new String(stream.readAllBytes())).isEqualTo(prefix+"hello stage-A-B-E-D|hello stage-A-C|A:hello stage-A-F");
+            }
+        }
         var times=new java.util.HashMap<String,java.time.OffsetDateTime>();
         for(var attempt:result.get("attempts")){
             String node=jdbc.queryForObject("SELECT processor_node_id FROM processor_run WHERE processor_run_id=?",String.class,attempt.get("processorRunId").asText());

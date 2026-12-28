@@ -24,6 +24,7 @@
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
 <arg column="use_gpu" javaType="java.lang.Boolean"/>
+<arg column="pipeline_run_id" javaType="java.lang.String"/>
 </constructor></resultMap>
 <resultMap id="Item" type="com.imageaiplatform.training.domain.ModelTraining$Item"><constructor>
 <idArg column="run_id" resultMap="Run" javaType="com.imageaiplatform.training.domain.ModelTraining$Run"/>
@@ -46,7 +47,7 @@ VALUES(#{runId},#{workspaceId},#{name},#{datasetId},#{datasetVersionId},#{labelV
     #{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{useGpu,jdbcType=BOOLEAN})
 </insert>
 <update id="update">UPDATE model_training_run SET status=#{status},stage_run_id=#{stageRunId,jdbcType=VARCHAR},error=#{error,jdbcType=VARCHAR},
-started_at=COALESCE(started_at,#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE}),finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}
+finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}
 WHERE run_id=#{id} AND status IN ('QUEUED','RUNNING')</update>
 <sql id="items">SELECT r.*,d.name AS dataset_name,v.version_number AS dataset_version_number,l.name AS label_name,l.version_number AS label_version_number,s.name AS stage_name,sv.version_no AS stage_version_number
 FROM model_training_run r JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version v ON v.version_id=r.dataset_version_id
@@ -64,11 +65,24 @@ JOIN dataset_label_version l ON l.label_version_id=r.label_version_id JOIN stage
 <arg column="stage_version_number" javaType="java.lang.Integer"/>
 <arg column="model_created_at" javaType="java.time.OffsetDateTime"/>
 </constructor></resultMap>
+<sql id="outputJoin">
+JOIN (
+  SELECT o.pipeline_run_id, NULL AS stage_run_id, po.output_name, o.artifact_id
+  FROM pipeline_run_output o JOIN pipeline_output po ON po.pipeline_output_id=o.pipeline_output_id
+  UNION ALL
+  SELECT NULL, o.run_id, so.output_name, o.artifact_id
+  FROM stage_run_output o JOIN stage_output so ON so.stage_output_id=o.stage_output_id
+) o ON (o.pipeline_run_id=r.pipeline_run_id OR (r.pipeline_run_id IS NULL AND o.stage_run_id=r.stage_run_id))
+</sql>
+<select id="outputs" resultType="com.imageaiplatform.training.domain.ModelTraining$Output">
+SELECT o.output_name AS portName,o.artifact_id AS artifactId
+FROM model_training_run r <include refid="outputJoin"/>
+WHERE r.run_id=#{value} ORDER BY o.output_name
+</select>
 <select id="models" resultMap="Model">
 SELECT a.artifact_id,r.run_id,r.name,d.name AS dataset_name,dv.version_number AS dataset_version_number,
 s.name AS stage_name,sv.version_no AS stage_version_number,a.created_at AS model_created_at
-FROM model_training_run r JOIN stage_run_output o ON o.run_id=r.stage_run_id
-JOIN stage_output so ON so.stage_output_id=o.stage_output_id AND so.output_name='model'
+FROM model_training_run r <include refid="outputJoin"/> AND o.output_name='model'
 JOIN artifact a ON a.artifact_id=o.artifact_id AND a.status='AVAILABLE'
 JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id
 JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version dv ON dv.version_id=r.dataset_version_id
@@ -78,7 +92,7 @@ WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DES
     SELECT * FROM model_training_run WHERE run_id=#{value} FOR UPDATE
   </select>
   <select id="pending" resultMap="Run" useCache="false" flushCache="true">
-    SELECT * FROM model_training_run WHERE status IN ('QUEUED','PREPARING','RUNNING')
+    SELECT * FROM model_training_run WHERE status IN ('QUEUED','PREPARING') OR (status='RUNNING' AND pipeline_run_id IS NOT NULL)
   </select>
   <update id="claimPreparation">
     UPDATE model_training_run SET status='PREPARING',preparing_instance_id=#{owner},preparation_id=#{preparation},
@@ -92,8 +106,17 @@ WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DES
     WHERE run_id=#{id} AND status='PREPARING' AND preparation_id=#{preparation}
       AND preparation_deadline_at &gt; #{now} AND image_artifact_id IS NULL
   </update>
-  <update id="linkStage">
-    UPDATE model_training_run SET status='RUNNING',stage_run_id=#{stage},preparing_instance_id=NULL,
+  <select id="lockMember" resultType="string" useCache="false" flushCache="true">
+    SELECT user_key FROM workspace_member WHERE workspace_id=#{workspaceId} AND user_key=#{createdBy} AND status='ACTIVE' FOR UPDATE
+  </select>
+  <select id="trainingVersion" resultType="string">
+    SELECT p.pipeline_version_id FROM model_training_run t JOIN pipeline_run p ON p.pipeline_run_id=t.pipeline_run_id
+    WHERE t.workspace_id=#{workspaceId} AND t.created_by=#{createdBy}
+    ORDER BY CASE WHEN t.stage_version_id=#{stageVersionId} THEN 0 ELSE 1 END, p.created_at DESC
+    FETCH FIRST 1 ROW ONLY
+  </select>
+  <update id="linkPipeline">
+    UPDATE model_training_run SET status='RUNNING',pipeline_run_id=#{pipeline},preparing_instance_id=NULL,
       preparation_id=NULL,preparation_deadline_at=NULL,updated_at=#{now},updated_by=#{actor}
     WHERE run_id=#{id} AND status='PREPARING' AND preparation_id=#{preparation} AND preparation_deadline_at &gt; #{now}
   </update>

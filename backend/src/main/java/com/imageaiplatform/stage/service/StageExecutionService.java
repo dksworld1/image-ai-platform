@@ -16,6 +16,7 @@ import com.imageaiplatform.stage.domain.StageExecutionCoordinator.NodeResult;
 import com.imageaiplatform.stage.domain.StageConflictException;
 import com.imageaiplatform.artifact.domain.ArtifactConflictException;
 import com.imageaiplatform.artifact.service.ArtifactService;
+import com.imageaiplatform.storage.domain.ArtifactStorage;
 import java.io.IOException;
 import java.nio.file.*;
 import java.time.OffsetDateTime;
@@ -43,7 +44,7 @@ public class StageExecutionService {
     private static final String PERMISSION_DENIED = "PERMISSION_DENIED";
     private final PipelineExecutionDao pipelines;
     private final StageService stages;private final StageDao definitions;private final StageExecutionDao dao;
-    private final ArtifactService artifacts;private final ProcessorAccessService processorAccess;
+    private final ArtifactService artifacts;private final ArtifactStorage storage;private final ProcessorAccessService processorAccess;
     private final PythonScriptRunner runner;private final StageExecutionProperties settings;private final TransactionTemplate transaction;
     private final StageExecutionCoordinator coordinator;
     private final GpuNodeExecutor gpuExecutor;
@@ -54,11 +55,11 @@ public class StageExecutionService {
     private final GpuExecutionService gpuExecution;
     private final JavaInstanceLiveness liveness;
     public StageExecutionService(PipelineExecutionDao pipelines,StageService stages,StageDao definitions,StageExecutionDao dao,ArtifactService artifacts,
-            ProcessorAccessService processorAccess,PythonScriptRunner runner,StageExecutionProperties settings,StageExecutionCoordinator coordinator,
+            ProcessorAccessService processorAccess,ArtifactStorage storage,PythonScriptRunner runner,StageExecutionProperties settings,StageExecutionCoordinator coordinator,
             GpuNodeExecutor gpuExecutor,GpuExecutionEvidence evidence,GpuLeaseDao leases,JavaInstanceRegistry instances,
             GpuExecutionService gpuExecution,JavaInstanceLiveness liveness,DockerAttemptService docker,
             @Qualifier("appTransactionManager") PlatformTransactionManager manager){
-        this.pipelines=pipelines;this.stages=stages;this.definitions=definitions;this.dao=dao;this.artifacts=artifacts;
+        this.pipelines=pipelines;this.stages=stages;this.definitions=definitions;this.dao=dao;this.artifacts=artifacts;this.storage=storage;
         this.processorAccess=processorAccess;this.runner=runner;this.settings=settings;this.coordinator=coordinator;this.docker=docker;this.transaction=new TransactionTemplate(manager);
         this.gpuExecutor=gpuExecutor;this.evidence=evidence;this.leases=leases;
         this.instances=instances;
@@ -85,8 +86,8 @@ public class StageExecutionService {
     /** 업무 실행 연결을 스테이지 접수와 같은 트랜잭션에서 확정한다. */
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
     @org.springframework.transaction.annotation.Transactional(value="appTransactionManager", propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-    public Detail executeLinked(String stageId,String versionId,Request request,Boolean useGpu,java.util.function.Consumer<String> link) {
-        return admit(stageId,versionId,request,false,link,useGpu,executionMode.name());
+    public Detail executeLinked(String stageId,String versionId,Request request,java.util.function.Consumer<String> link) {
+        return admit(stageId,versionId,request,false,link,null,executionMode.name());
     }
 
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:run') and @authorizationService.hasPermission('stage:execution:read')")
@@ -489,11 +490,11 @@ public class StageExecutionService {
         require("AVAILABLE".equals(artifact.status()),"이용 가능한 아티팩트만 입력할 수 있습니다.");
     }
     private Map<String,Object> materialize(Path directory,Map<String,String> inputs)throws IOException{
-        var result=new LinkedHashMap<String,Object>();int number=0;
+        var result=new LinkedHashMap<String,Object>();
         for(var input:inputs.entrySet()){
             var artifact=artifacts.artifact(input.getValue());require("AVAILABLE".equals(artifact.status()),"입력 아티팩트를 사용할 수 없습니다.");
-            result.put(input.getKey(),ProcessorRequest.copyInput(directory,number++,artifact,artifacts.files(artifact.artifactId()),
-                    file->artifacts.content(artifact.artifactId(),file.fileId()).contents()));
+            result.put(input.getKey(),ProcessorRequest.referenceInput(artifact,artifacts.files(artifact.artifactId()),
+                    file->storage.resolvePath(file.rootKey(),file.relativePath()).toAbsolutePath().normalize().toString()));
         }return result;
     }
     private Map<String,List<Path>> validateOutputs(Path directory,Map<String,String> directories,Map<String,List<String>> outputs,List<Map<String,Object>> ports)throws IOException{

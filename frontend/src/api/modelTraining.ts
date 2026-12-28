@@ -2,7 +2,7 @@ import { authFetch } from '../authSession'
 import type { LabelSnapshot } from './datasetLabels'
 export type TrainingRequest = { workspaceId: string; name: string; datasetId: string; datasetVersionId: string; labelVersionId: string; stageVersionId: string; useGpu?: boolean | null }
 export type TrainingRun = TrainingRequest & {
-  runId: string; labelArtifactId: string; stageRunId: string | null; status: 'QUEUED' | 'PREPARING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  runId: string; labelArtifactId: string; pipelineRunId: string | null; stageRunId: string | null; status: 'QUEUED' | 'PREPARING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
   error: string | null; startedAt: string | null; finishedAt: string | null; createdAt: string
 }
 export type TrainingItem = { run: TrainingRun; datasetName: string; datasetVersionNumber: number; labelName: string; labelVersionNumber: number; stageName: string; stageVersionNumber: number }

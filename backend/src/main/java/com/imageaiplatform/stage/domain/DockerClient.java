@@ -2,6 +2,7 @@ package com.imageaiplatform.stage.domain;
 
 import com.imageaiplatform.stage.domain.PythonScriptRunner.Launch;
 import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
+import com.imageaiplatform.storage.domain.ArtifactStorageProperties;
 import java.nio.file.Path;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,12 +18,14 @@ public class DockerClient {
     private final long grace;
     private final java.time.Duration stopTimeout;
     private final JsonMapper json=JsonMapper.builder().build();
+    private final ArtifactStorageProperties artifacts;
 
     public DockerClient(GroupCommand commands,StageExecutionProperties settings,
             @Value("${app.stage-execution.docker.image-root:image-ai}") String root,
             @Value("${app.stage-execution.docker.python:python}") String python,
             @Value("${app.stage-execution.docker.os.user}") String user,
-            @Value("${app.stage-execution.docker.os.group}") String group) {
+            @Value("${app.stage-execution.docker.os.group}") String group,
+            ArtifactStorageProperties artifacts) {
         this.commands=commands;
         this.root=root.replaceFirst("/+$","");
         if(!this.root.matches("[a-z0-9]+(?:[._/-][a-z0-9]+)*") || python.isBlank())
@@ -32,6 +35,7 @@ public class DockerClient {
         if(!user.matches(account) || !group.matches(account) || user.matches("0+|root"))
             throw new IllegalArgumentException("Docker os.user는 비루트 사용자로, os.group은 그룹 이름 또는 번호로 지정하세요.");
         identity=user+":"+group;
+        this.artifacts=artifacts;
         grace=settings.processGroup().terminationGracePeriod().toSeconds();
         stopTimeout=settings.processGroup().commandTimeout().plusSeconds(grace);
     }
@@ -68,7 +72,8 @@ public class DockerClient {
 
     private String mount(Path path,String destination,boolean readonly) {
         if(path.toString().contains(",")) throw new IllegalArgumentException("마운트 경로에 쉼표를 사용할 수 없습니다.");
-        return "type=bind,src="+path+",dst="+destination+(readonly?",readonly":"");
+        var source=path.toAbsolutePath().normalize();
+        return "type=bind,src="+source+",dst="+destination+(readonly?",readonly":"");
     }
 
     public String create(Target target, Launch launch, Path work, Lease lease) {
@@ -79,6 +84,7 @@ public class DockerClient {
                 "--mount",mount(launch.pluginRoot(),"/plugin",true),
                 "--mount",mount(work.resolveSibling(target.attempt()+"-runtime"),"/runtime",true),
                 "--mount",mount(work,"/work",false)));
+        artifacts.roots().forEach((key, path) -> cmd.addAll(List.of("--mount", mount(path, "/artifacts/" + key, true))));
         if("Linux".equalsIgnoreCase(System.getProperty("os.name"))) cmd.addAll(List.of("--user",identity));
         if(lease!=null) cmd.addAll(List.of("--label","lease_id="+lease.leaseId(),"--gpus","device="+lease.gpuUuid()));
         String entry=launch.pluginRoot().relativize(launch.entryPoint()).toString().replace('\\','/');
@@ -91,6 +97,7 @@ public class DockerClient {
         return created.id();
     }
 
+
     public List<String> managed() {
         return cli("ps","-a","--filter","label=image-ai.managed=true","--format","{{.Names}}")
                 .lines().filter(n->n.matches("[0-9a-f-]{36}")).toList();
@@ -100,8 +107,9 @@ public class DockerClient {
         verify(t);
         String id=t.id()==null?t.name():t.id();
         String raw;
-        try { raw=cli("container","inspect","--format","{{json .}}",id); }
+        try { raw=commands.runQuiet(List.of("docker","container","inspect","--format","{{json .}}",id)).strip(); }
         catch(IllegalStateException error) {
+            if(!error.getMessage().contains("No such container: "+id)) throw error;
             // inspect 오류만으로 부재를 추정하지 않는다. 전체 ID와 이름 모두 대조한다.
             String inventory=cli("ps","-a","--no-trunc","--format","{{.ID}} {{.Names}}");
             verify(t);
