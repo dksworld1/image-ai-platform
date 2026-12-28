@@ -40,8 +40,7 @@ public class DockerAttemptTransactionService {
         var processor=dao.lockProcessor(job.processor());
         if(!Boolean.FALSE.equals(processor.useGpu()) || job.target().lease()!=null)
             throw new IllegalStateException("CPU 실행이 아닙니다.");
-        dao.lockAttempt(id);
-        return store.job(id);
+        return store.lockJob(id);
     }
 
     private void prepareCheck(Job j) {
@@ -88,8 +87,7 @@ public class DockerAttemptTransactionService {
     }
 
     public void observeMissing(String id, Job job, OffsetDateTime now, boolean confirm) {
-        dao.lockAttempt(id);
-        var current=store.job(id);
+        var current=store.lockJob(id);
         if(current.reason()!=null || !Objects.equals(job.checked(),current.checked())
                 || !job.target().equals(current.target())) return;
         if(confirm) store.cleaned(id,null,now,false);
@@ -97,19 +95,19 @@ public class DockerAttemptTransactionService {
     }
 
     public void observePresent(String id, DockerClient.Container container) {
-        dao.lockAttempt(id);
-        var current=store.job(id);
+        var current=store.lockJob(id);
         if("ABSENT_CONFIRMED".equals(current.reason())) store.reopen(id,container.id());
         else if(current.reason()==null && current.since()!=null) store.observe(id,dao.now(),null,0);
     }
 
     public void markRemoved(String id, DockerClient.Container container) {
-        dao.lockAttempt(id);
-        if(store.job(id).reason()==null) store.cleaned(id,container.id(),dao.now(),true);
+        if(store.lockJob(id).reason()==null) store.cleaned(id,container.id(),dao.now(),true);
     }
 
-    public void resetObservations(String id) {
-        dao.lockAttempt(id);
-        if(store.job(id).reason()==null) store.observe(id,dao.now(),null,0);
+    public void resetObservations(Job job) {
+        String id=job.target().attempt();
+        var current=store.lockJob(id);
+        if(current.reason()==null && Objects.equals(job.checked(),current.checked()) && job.target().equals(current.target()))
+            store.observe(id,dao.now(),null,0);
     }
 }

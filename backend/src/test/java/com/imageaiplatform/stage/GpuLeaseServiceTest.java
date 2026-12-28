@@ -61,7 +61,7 @@ class GpuLeaseServiceTest {
     @MockitoBean GpuDiscovery discovery;
     @MockitoBean com.imageaiplatform.stage.domain.DockerClient docker;
     @Autowired com.imageaiplatform.stage.service.DockerAttemptService dockerService;
-    @Autowired com.imageaiplatform.stage.dao.DockerAttemptDao dockerStore;
+    @MockitoSpyBean com.imageaiplatform.stage.dao.DockerAttemptDao dockerStore;
     @MockitoBean GpuInputPreparation preparation;
     @MockitoBean GpuExecutionEvidence evidence;
     @MockitoBean JavaInstanceRegistry registry;
@@ -269,7 +269,7 @@ class GpuLeaseServiceTest {
         assertThat(runs.attempts("r1").getFirst().error()).isEqualTo("입력 파일에 접근할 권한이 없습니다.");
     }
 
-    @Test void dockerNamedButNeverStartedCanRecoverAndConfirmAbsence() {
+    private com.imageaiplatform.stage.domain.DockerClient.Target unstartedDockerAttempt() {
         jdbc.update("UPDATE stage_run SET execution_mode='DOCKER' WHERE run_id='r1'");
         try {
             var starting=execution.prepare("r1","p1",reserve()).orElseThrow();
@@ -277,22 +277,70 @@ class GpuLeaseServiceTest {
             dockerStore.name(target);
             assertThat(execution.recoverUnstarted("r1","p1",starting)).isTrue();
             assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
-            var absent=new com.imageaiplatform.stage.domain.DockerClient.Container(null,"absent");
-            when(docker.inspect(target)).thenReturn(absent);
-            dockerService.cleanup("a1");
-            dockerService.cleanup("a1");
-            assertThat(dockerStore.job("a1").count()).isOne();
-            jdbc.update("UPDATE processor_attempt SET container_absent_since=?,container_last_checked_at=?,container_absence_count=2 WHERE attempt_id='a1'",
-                    dao.now().minusHours(25),dao.now().minusMinutes(1));
-            dockerService.cleanup("a1");
-            assertThat(dockerStore.job("a1").reason()).isEqualTo("ABSENT_CONFIRMED");
-            assertThat(jdbc.queryForObject("SELECT container_deleted_at IS NULL FROM processor_attempt WHERE attempt_id='a1'",Boolean.class)).isTrue();
-            when(docker.inspect(target)).thenReturn(new com.imageaiplatform.stage.domain.DockerClient.Container("late","created"));
-            dockerService.cleanup("a1");
-            assertThat(dockerStore.job("a1").reason()).isNull();
-            assertThat(dockerStore.job("a1").target().id()).isEqualTo("late");
-            assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
+            return target;
         } finally { jdbc.update("UPDATE stage_run SET execution_mode='NATIVE' WHERE run_id='r1'"); }
+    }
+
+    @Test void dockerNamedButNeverStartedCanRecoverAndConfirmAbsence() {
+        var target=unstartedDockerAttempt();
+        var absent=new com.imageaiplatform.stage.domain.DockerClient.Container(null,"absent");
+        when(docker.inspect(target)).thenReturn(absent);
+        assertThat(dockerService.sweep("host")).isOne();
+        assertThat(dockerService.sweep("host")).isZero();
+        verify(docker).inspect(target);
+        verify(dockerStore,never()).job(anyString());
+        verify(dockerStore).lockJob("a1");
+        assertThat(dockerStore.job("a1").count()).isOne();
+        // 24시간 경계를 넘으면 직전 확인에서 30분이 지나지 않았어도 최종 부재를 확인한다.
+        var now=dao.now();
+        jdbc.update("UPDATE processor_attempt SET container_absent_since=?,container_last_checked_at=?,container_absence_count=2 WHERE attempt_id='a1'",
+                now.minusHours(24).minusSeconds(20),now.minusMinutes(1));
+        assertThat(dockerService.sweep("host")).isOne();
+        verify(docker,times(3)).inspect(target);
+        assertThat(dockerStore.job("a1").reason()).isEqualTo("ABSENT_CONFIRMED");
+        assertThat(jdbc.queryForObject("SELECT container_deleted_at IS NULL FROM processor_attempt WHERE attempt_id='a1'",Boolean.class)).isTrue();
+        when(docker.managed()).thenReturn(List.of("other","name"));
+        when(docker.inspect(target)).thenReturn(new com.imageaiplatform.stage.domain.DockerClient.Container("late","created"));
+        assertThat(dockerService.sweep("host")).isOne();
+        assertThat(dockerStore.job("a1").reason()).isNull();
+        assertThat(dockerStore.job("a1").target().id()).isEqualTo("late");
+        assertThat(dao.leaseForAttempt("a1").state()).isEqualTo("RELEASED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"35,5", "180,30", "1200,300", "21600,1800"})
+    void missingContainersAreSelectedOnlyWhenDue(int elapsedSeconds,int intervalSeconds) {
+        var target=unstartedDockerAttempt();
+        var now=dao.now();
+        jdbc.update("UPDATE processor_attempt SET container_absent_since=?,container_last_checked_at=?,container_absence_count=3 WHERE attempt_id='a1'",
+                now.minusSeconds(elapsedSeconds),now.minusSeconds(intervalSeconds/2));
+        assertThat(dockerService.sweep("host")).isZero();
+        verifyNoInteractions(docker);
+        verify(dockerStore,never()).lockJob(anyString());
+        assertThat(dockerStore.job("a1").count()).isEqualTo(3);
+
+        jdbc.update("UPDATE processor_attempt SET container_last_checked_at=? WHERE attempt_id='a1'",now.minusSeconds(intervalSeconds));
+        when(docker.inspect(target)).thenReturn(new com.imageaiplatform.stage.domain.DockerClient.Container(null,"absent"));
+        assertThat(dockerService.sweep("host")).isOne();
+        verify(docker).inspect(target);
+        assertThat(dockerStore.job("a1").count()).isEqualTo(4);
+        assertThat(dockerStore.job("a1").reason()).isNull();
+    }
+
+    @Test void staleAbsenceDoesNotOverwriteAnotherSchedulersObservation() {
+        var target=unstartedDockerAttempt();
+        var checked=dao.now().truncatedTo(ChronoUnit.MICROS);
+        when(docker.inspect(target)).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            // 목록을 가져온 뒤 Docker가 응답하기 전에 다른 JVM이 같은 시도의 관찰을 기록했다.
+            jdbc.update("UPDATE processor_attempt SET container_absent_since=?,container_last_checked_at=?,container_absence_count=1 WHERE attempt_id='a1'",
+                    checked,checked);
+            return new com.imageaiplatform.stage.domain.DockerClient.Container(null,"absent");
+        });
+        assertThat(dockerService.sweep("host")).isOne();
+        verify(dockerStore).lockJob("a1");
+        verify(dockerStore,never()).observe(anyString(),any(),any(),anyInt());
+        assertThat(dockerStore.job("a1").checked()).isEqualTo(checked);
     }
 
     @Test void terminationIntentKeepsRunningUntilStopped() {

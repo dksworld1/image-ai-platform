@@ -6,12 +6,12 @@ import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import com.imageaiplatform.stage.domain.*;
 import com.imageaiplatform.stage.domain.StageExecutionRows.*;
 import java.io.IOException;
-import java.time.Duration;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 
 @Service
+@EnableConfigurationProperties(DockerCleanupProperties.class)
 public class DockerAttemptService {
     private static final org.slf4j.Logger log=LoggerFactory.getLogger(DockerAttemptService.class);
     private final DockerClient client;
@@ -24,21 +24,15 @@ public class DockerAttemptService {
     private final GpuExecutionEvidence evidence;
     private final StageExecutionProperties settings;
     private final DockerAttemptTransactionService transitions;
-    private final Duration absence,interval;
-    private final int observations;
+    private final DockerCleanupProperties cleanup;
 
     public DockerAttemptService(ExecutionRuntimeSelector claim,DockerClient client,DockerAttemptDao store,GpuLeaseDao dao,
             JavaInstanceRegistry instances,JavaInstanceLiveness liveness,GpuInputPreparation inputs,
             GpuExecutionEvidence evidence,StageExecutionProperties settings,
-            DockerAttemptTransactionService transitions,
-            @Value("${app.stage-execution.docker.cleanup.absence-confirmation-duration:24h}") Duration absence,
-            @Value("${app.stage-execution.docker.cleanup.absence-confirmation-count:3}") int observations,
-            @Value("${app.stage-execution.recovery-interval}") Duration interval) {
+            DockerAttemptTransactionService transitions,DockerCleanupProperties cleanup) {
         this.claim=claim; this.client=client; this.store=store; this.dao=dao; this.instances=instances;
         this.liveness=liveness; this.inputs=inputs; this.evidence=evidence; this.settings=settings;
-        this.transitions=transitions;
-        if(!absence.isPositive() || observations<1) throw new IllegalArgumentException("Docker 정리 기준 오류");
-        this.absence=absence; this.observations=observations; this.interval=interval;
+        this.transitions=transitions; this.cleanup=cleanup;
     }
 
     public GpuAttemptRow cpuInfo(String run,String id) {
@@ -108,26 +102,21 @@ public class DockerAttemptService {
     public int sweep(String host) {
         var root=settings.workRootKey();
         var pending=store.pending(host,root);
-        for(String id:pending) {
+        for(var job:pending) {
             try {
-                var job=store.job(id);
                 if("STARTING".equals(job.status()) || "RUNNING".equals(job.status())) reconcileCpu(job,false);
-                else cleanup(id);
-            } catch(RuntimeException failure) { log.warn("Docker 시도 재확인 {}",id,failure); }
+                else cleanup(job);
+            } catch(RuntimeException failure) { log.warn("Docker 시도 재확인 {}",job.target().attempt(),failure); }
         }
         int checked=pending.size();
         if(!store.hasAbsent(host,root)) return checked;
-        for(String name:client.managed()) {
-            for(String id:store.rediscovered(host,root,name)) {
-                checked++;
-                cleanup(id);
-            }
-        }
-        return checked;
+        var rediscovered=store.rediscovered(host,root,client.managed());
+        for(var job:rediscovered) cleanup(job);
+        return checked+rediscovered.size();
     }
 
-    public void cleanup(String id) {
-        var job=store.job(id);
+    private void cleanup(Job job) {
+        var id=job.target().attempt();
         if(job.target().name()==null || "RUNNING".equals(job.status()) || "STARTING".equals(job.status())
                 || "REMOVED".equals(job.reason())) return;
         try {
@@ -135,11 +124,13 @@ public class DockerAttemptService {
             if("absent".equals(c.state())) {
                 if(job.reason()!=null) return;
                 var now=dao.now();
-                if(job.checked()!=null && now.isBefore(job.checked().plus(interval))) return;
-                boolean confirm=job.since()!=null && !now.isBefore(job.since().plus(absence))
-                        && job.count()+1>=observations && "absent".equals(client.inspect(job.target()).state());
-                transitions.observeMissing(id, job, now, confirm);
-                return;
+                boolean confirm=job.since()!=null && !now.isBefore(job.since().plus(cleanup.absenceConfirmationDuration()))
+                        && job.count()+1>=cleanup.absenceConfirmationCount();
+                if(confirm) c=client.inspect(job.target());
+                if("absent".equals(c.state())) {
+                    transitions.observeMissing(id, job, now, confirm);
+                    return;
+                }
             }
             transitions.observePresent(id, c);
             if("created".equals(c.state())) {
@@ -147,7 +138,7 @@ public class DockerAttemptService {
             }
             if(client.remove(job.target(),c)) transitions.markRemoved(id, c);
         } catch(RuntimeException unavailable) {
-            transitions.resetObservations(id);
+            transitions.resetObservations(job);
             log.warn("Docker 정리 재시도 {}",id,unavailable);
         }
     }

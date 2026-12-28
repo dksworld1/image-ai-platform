@@ -10,9 +10,10 @@ public interface DockerAttemptDao {
                       Integer count,OffsetDateTime checked) {}
 
     Job job(String id);
-    List<String> pending(String host,String root);
+    Job lockJob(String id);
+    List<Job> pending(String host,String root);
     boolean hasAbsent(String host,String root);
-    List<String> rediscovered(String host,String root,String name);
+    List<Job> rediscovered(String host,String root,List<String> names);
     void name(Target t);
     void approve(Target t,String id,OffsetDateTime now,OffsetDateTime deadline);
     void terminate(String id,OffsetDateTime now);

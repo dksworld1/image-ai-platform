@@ -27,18 +27,43 @@
       <arg column="container_last_checked_at" javaType="java.time.OffsetDateTime"/>
     </constructor>
   </resultMap>
-  <sql id="tables">
+  <sql id="attemptColumns">
+    a.attempt_id, a.execution_group_id, a.docker_daemon_id, a.docker_image_id, a.container_id,
+    a.processor_run_id, a.status, a.owner_instance_id, a.execution_deadline_at,
+    a.termination_requested_at, a.execution_finished_at, a.container_cleanup_reason,
+    a.container_absent_since, a.container_absence_count, a.container_last_checked_at
+  </sql>
+  <sql id="jobs">
+    SELECT <include refid="attemptColumns"/>, p.run_id, l.lease_id
     FROM processor_attempt a JOIN processor_run p ON p.processor_run_id=a.processor_run_id
     LEFT JOIN gpu_lease l ON l.attempt_id=a.attempt_id WHERE a.execution_group_type='DOCKER'
   </sql>
   <select id="job" resultMap="snapshot" useCache="false" flushCache="true">
-    SELECT a.*,p.run_id,l.lease_id <include refid="tables"/> AND a.attempt_id=#{value}
+    <include refid="jobs"/> AND a.attempt_id=#{value}
   </select>
-  <select id="pending" resultType="string" useCache="false" flushCache="true">
-    SELECT a.attempt_id <include refid="tables"/>
+  <!-- 다른 실행 경로와 잠금 순서가 역전되지 않도록 시도 행만 잠근다. -->
+  <select id="lockJob" resultMap="snapshot" useCache="false" flushCache="true">
+    SELECT <include refid="attemptColumns"/>,
+      (SELECT p.run_id FROM processor_run p WHERE p.processor_run_id=a.processor_run_id) AS run_id,
+      (SELECT l.lease_id FROM gpu_lease l WHERE l.attempt_id=a.attempt_id) AS lease_id
+    FROM processor_attempt a WHERE a.attempt_id=#{value} AND a.execution_group_type='DOCKER' FOR UPDATE
+  </select>
+  <select id="pending" resultMap="snapshot" useCache="false" flushCache="true">
+    <include refid="jobs"/>
     AND a.host_id=#{host} AND a.work_root_key=#{root} AND a.container_cleaned_at IS NULL
     AND ((l.lease_id IS NULL AND a.status IN ('STARTING','RUNNING') AND p.use_gpu=FALSE)
-      OR (a.execution_group_id IS NOT NULL AND a.status IN ('FINALIZING','SUCCEEDED','FAILED','TIMED_OUT')))
+      OR (a.execution_group_id IS NOT NULL AND a.status IN ('FINALIZING','SUCCEEDED','FAILED','TIMED_OUT')
+        AND (a.container_absent_since IS NULL OR a.container_last_checked_at IS NULL
+          OR CURRENT_TIMESTAMP >= CASE
+            <!-- 확정 기한을 처음 넘긴 경우 긴 재확인 간격 때문에 최종 확인이 지연되지 않게 한다. -->
+            WHEN DATEADD(MILLISECOND, #{confirmationMs}, a.container_absent_since) &lt;= CURRENT_TIMESTAMP
+              AND a.container_last_checked_at &lt; DATEADD(MILLISECOND, #{confirmationMs}, a.container_absent_since)
+              THEN DATEADD(MILLISECOND, #{recoveryMs}, a.container_last_checked_at)
+            <foreach collection="rechecks" item="step">
+              WHEN DATEADD(MILLISECOND, #{step.afterMs}, a.container_absent_since) &lt;= CURRENT_TIMESTAMP
+                THEN DATEADD(MILLISECOND, #{step.intervalMs}, a.container_last_checked_at)
+            </foreach>
+          END)))
   </select>
   <sql id="absent">
     FROM processor_attempt WHERE host_id=#{host} AND work_root_key=#{root}
@@ -47,8 +72,11 @@
   <select id="hasAbsent" resultType="java.lang.Boolean" useCache="false" flushCache="true">
     SELECT EXISTS(SELECT 1 <include refid="absent"/>)
   </select>
-  <select id="rediscovered" resultType="string" useCache="false" flushCache="true">
-    SELECT attempt_id <include refid="absent"/> AND execution_group_id=#{name}
+  <select id="rediscovered" resultMap="snapshot" useCache="false" flushCache="true">
+    <include refid="jobs"/>
+    AND a.host_id=#{host} AND a.work_root_key=#{root} AND a.container_cleanup_reason='ABSENT_CONFIRMED'
+    AND a.execution_group_id IN
+    <foreach collection="names" item="name" open="(" separator="," close=")">#{name}</foreach>
   </select>
   <sql id="change">
     UPDATE processor_attempt SET updated_at=CURRENT_TIMESTAMP,updated_by='0',

@@ -35,6 +35,12 @@ app:
         absence-confirmation-duration: 24h
         # 컨테이너가 없음을 확인해야 하는 최소 횟수.
         absence-confirmation-count: 3
+        # 최초 미발견 후 경과 시간별 재확인 간격. 0부터 오름차순으로 지정한다.
+        absence-rechecks:
+          - { after: 0s, interval: 5s }
+          - { after: 1m, interval: 30s }
+          - { after: 10m, interval: 5m }
+          - { after: 1h, interval: 30m }
     work-directory: ./data/stage-runs
     work-root-key: work
     timeout: PT5M

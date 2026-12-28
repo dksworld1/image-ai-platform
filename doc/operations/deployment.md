@@ -78,6 +78,24 @@ app:
 
 [ADR-124](../decisions/ADR-124-container-absence.md)의 장기 미발견 기본값은 `app.stage-execution.docker.cleanup` 아래 `absence-confirmation-duration: 24h`와 `absence-confirmation-count: 3`입니다. 두 조건과 최종 부재 확인이 모두 필요합니다. 데몬 장애나 대상 불일치가 계속되면 연결 대상과 권한을 점검합니다. ABSENT_CONFIRMED는 실제 삭제 시각을 보증하지 않습니다.
 
+종료된 Docker 시도의 미발견 재확인 간격은 `application.yaml`의 다음 목록에서 조정합니다. 외부 YAML에서 변경할 때는 목록 전체를 지정합니다.
+
+```yaml
+app:
+  stage-execution:
+    docker:
+      cleanup:
+        absence-rechecks:
+          - { after: 0s, interval: 5s }
+          - { after: 1m, interval: 30s }
+          - { after: 10m, interval: 5m }
+          - { after: 1h, interval: 30m }
+```
+
+`after`는 최초 미발견 이후 경과 시간입니다. 0초부터 오름차순으로 지정합니다. 각 구간의 `interval`은 마지막 확인부터 다음 확인까지의 최소 간격이며 1ms 이상이어야 합니다. 예를 들어 처음 미발견된 지 6시간이 지났다면 마지막 확인 후 30분 이상 지난 첫 복구 주기에 재검사합니다. 실제 간격은 `recovery-interval`보다 짧을 수 없습니다. 부재 확정 기한을 처음 넘기면 긴 간격을 기다리지 않고 복구 주기 기준으로 확인합니다.
+
+이 설정은 실행 중인 작업 감시, GPU 임대 반납, 부재 확정 후 지연 생성된 컨테이너의 관리 라벨 대조에는 적용되지 않습니다. 기존 미발견 기록은 그대로 사용하며 스키마 변경은 필요 없습니다.
+
 [ADR-125](../decisions/ADR-125-runtime-recovery.md) 적용 후에는 Docker 연결 대상 변경이나 재설치 전에 기존 데몬에서 실행과 정리가 끝났는지 확인합니다. 저장한 데몬 ID가 다르면 자동 삭제와 부재 확정이 중단됩니다. 기존 ID를 새 값으로 덮어쓰지 말고 원래 연결 대상과 잔존 작업을 확인합니다.
 
 1. **최초 도입** — 운영 DB를 백업하고 활성 스테이지·프로세서 버전 연결을 기록합니다. 이미지 매핑용 DDL은 필요 없습니다. 실행 모드와 컨테이너 정리 기록용 V57을 적용하고 도입 전 파이프라인의 모드는 NATIVE로 이관합니다.
