@@ -3,10 +3,13 @@ package com.imageaiplatform.stage.service;
 import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import com.imageaiplatform.stage.domain.ExecutionRuntimeSelector;
 import com.imageaiplatform.stage.domain.StageExecutionRows.AttemptRow;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class GpuCompletionService {
+    private static final Logger log = LoggerFactory.getLogger(GpuCompletionService.class);
     private final GpuLeaseDao dao;
     private final GpuExecutionEvidence evidence;
     private final ExecutionRuntimeSelector groups;
@@ -46,6 +49,10 @@ public class GpuCompletionService {
             }
             return Outcome.PENDING;
         }
-        return completion.finish(runId, snapshot, lease, decision);
+        var outcome=completion.finish(runId, snapshot, lease, decision);
+        if(outcome!=Outcome.PENDING)
+            log.debug("[실행] GPU 임대 반납 완료 | attemptId={} leaseId={} status={} reason={}",
+                    snapshot.attemptId(),lease.leaseId(),outcome,decision.reason());
+        return outcome;
     }
 }

@@ -42,7 +42,10 @@ app:
     reservation-timeout: PT1M
     preparation-timeout: PT30M
     input-preparation-timeout: PT30M
+    # 복구 작업을 마친 뒤 다음 작업까지 기다리는 시간
     recovery-interval: PT5S
+    # 복구 스케줄러 DEBUG 요약의 최소 출력 간격. PT0S는 매 주기, 더 길게 설정하면 누적 출력한다.
+    recovery-log-interval: PT5S
     max-log-bytes: 65536
     max-parallel-processors: 2
     max-parallel-gpu-jobs: 1

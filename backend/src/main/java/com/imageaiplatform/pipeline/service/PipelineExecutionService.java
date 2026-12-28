@@ -38,6 +38,7 @@ public class PipelineExecutionService {
             Request request,java.util.function.Consumer<String> link) {
         String actor=actor();
         String id=execution.accept(expectedPipelineId, resolveVersion, request, link, actor);
+        log.debug("[실행] 파이프라인 접수 완료, 실행 가능한 스테이지 확인 | pipelineRunId={}",id);
         try { execution.advance(id); }
         catch(RuntimeException failure) {
             // 접수는 이미 커밋되었으므로 주기 복구에서 같은 실행을 재확인한다.
@@ -55,8 +56,9 @@ public class PipelineExecutionService {
     }
 
     /** 알림이 사라져도 DB에 남은 실행을 같은 절차로 조사한다. */
-    public void recoverPending() {
-        for(var id:runs.running()) {
+    public int recoverPending() {
+        var running=runs.running();
+        for(var id:running) {
             var run=runs.run(id);
             if(run==null)continue;
             var previous=SecurityContextHolder.getContext();
@@ -67,6 +69,7 @@ public class PipelineExecutionService {
             catch(RuntimeException failure) { log.warn("파이프라인 실행 {}을 다음 주기에 재확인합니다.",id,failure); }
             finally { SecurityContextHolder.setContext(previous); }
         }
+        return running.size();
     }
 
     private Detail detail(String id) { return new Detail(runs.run(id),runs.inputs(id),runs.stages(id),runs.outputs(id)); }

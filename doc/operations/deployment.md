@@ -641,6 +641,15 @@ local은 공통 `AUTO`를 상속해 Linux에서 `SYSTEMD`, Windows에서 `WINDOW
 
 GPU 실행과 복구에는 같은 호스트의 `nvidia-smi`, GPU 접근 권한, 동일한 `work-root-key`에 연결된 영속 작업 경로가 필요합니다. `app.stage-execution.recovery-interval` 기본값은 PT5S입니다. Windows Job은 로컬 테스트용이며 핸들 없는 자식의 종료를 증명할 수 없으면 임대를 보존합니다.
 
+로컬 백엔드 콘솔에서 `[실행]`으로 검색하면 학습 접수부터 결과 저장까지의 DEBUG 로그가 보입니다. `trainingRunId`에서 시작해 `pipelineRunId`, `stageRunId`, `processorRunId`, `attemptId` 순으로 연결된 ID를 따라갑니다. `inputs`와 `outputs`는 포트별 아티팩트 ID입니다. GPU 임대 반납 시 `FINALIZING`이면 출력 등록이 남아 있으므로 마지막 학습 상태 동기화의 `SUCCEEDED` 또는 `FAILED`를 확인합니다.
+
+| Spring 설정 | 기본값 | 동작 |
+| --- | --- | --- |
+| `app.stage-execution.recovery-interval` | `PT5S` | 복구 작업 종료 후 다음 점검까지 대기하는 시간 |
+| `app.stage-execution.recovery-log-interval` | `PT5S` | `[스케줄러]` DEBUG 요약 출력의 최소 간격. `PT0S`이면 매 주기 출력 |
+
+첫 점검 종료 시 한 번 출력하고 이후에는 설정한 출력 간격이 지난 첫 주기 종료 시 누적 요약을 출력합니다. 예를 들어 출력 간격만 `PT1M`으로 늘리면 복구 주기는 유지됩니다. 요약에는 집계한 주기 수, 중단된 주기 수, 대기 시간을 제외한 총 작업 시간, GPU·Docker·스테이지·파이프라인·학습·추론 점검 건수와 스케줄러가 반납한 GPU 임대 건수가 표시됩니다. 같은 작업을 여러 주기에서 확인하면 매번 점검 건수에 포함합니다. 개별 실행 상태 변경과 경고는 요약 간격과 무관하게 기록합니다.
+
 서비스 계정에 GPU 장치와 작업·입력·저장 경로 접근 권한을 부여합니다. Java와 작업 서비스가 동일한 영속 작업 경로를 볼 수 있어야 합니다. 별도 셸이나 환경 변수 주입 없이 서버가 관리하는 절대 경로와 UUID만 인자로 전달합니다. 시스템 전체 서비스 관리자에 대한 제어 권한은 부여하지 않습니다. 이 구성은 신뢰된 플러그인 전용입니다.
 
 ```sh

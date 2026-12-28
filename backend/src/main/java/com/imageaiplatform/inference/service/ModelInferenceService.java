@@ -118,8 +118,9 @@ public class ModelInferenceService {
         }
     }
 
-    public void recoverPending() {
-        for(var run:dao.pending()) {
+    public int recoverPending() {
+        var pending=dao.pending();
+        for(var run:pending) {
             if("RUNNING".equals(run.status())&&run.stageRunId()!=null) {
                 var stage=executionDao.run(run.stageRunId());
                 if(stage!=null && ("SUCCEEDED".equals(stage.status())||"FAILED".equals(stage.status())))
@@ -131,6 +132,7 @@ public class ModelInferenceService {
                 executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));
             }
         }
+        return pending.size();
     }
 
     @PreAuthorize("@authorizationService.hasPermission('model:inference:read')")

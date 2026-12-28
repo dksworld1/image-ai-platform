@@ -34,6 +34,10 @@ public class GpuRecoveryScheduler {
     private final PipelineExecutionService pipelines;
     private final StageExecutionProperties settings;
     private final Duration interval;
+    private final long logIntervalNanos;
+    // 단일 스케줄러 스레드가 마지막 출력 이후의 점검 횟수를 누적한다.
+    private long lastLogNanos, cycles, workNanos, gpuChecks, gpuReleased, dockerChecks;
+    private long stageChecks, pipelineChecks, trainingChecks, inferenceChecks, interruptedCycles;
     private final DockerAttemptService docker;
     private final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("gpu-recovery-").factory());
@@ -42,11 +46,14 @@ public class GpuRecoveryScheduler {
             StageExecutionDao runs,GpuExecutionService execution,GpuCompletionService completion,
             StageExecutionService stages,StageExecutionProperties settings,ModelTrainingService training,ModelInferenceService inference,
             PipelineExecutionService pipelines,DockerAttemptService docker,
-            @Value("${app.stage-execution.recovery-interval}") Duration interval) {
+            @Value("${app.stage-execution.recovery-interval}") Duration interval,
+            @Value("${app.stage-execution.recovery-log-interval}") Duration logInterval) {
         this.instances=instances;this.liveness=liveness;this.leases=leases;this.runs=runs;
         this.execution=execution;this.completion=completion;this.stages=stages;this.settings=settings;
         this.training=training;this.inference=inference;this.pipelines=pipelines;
         if(!interval.isPositive()) throw new IllegalArgumentException("복구 주기는 양수여야 합니다.");
+        if(logInterval.isNegative()) throw new IllegalArgumentException("복구 로그 출력 간격은 음수일 수 없습니다.");
+        this.logIntervalNanos=logInterval.toNanos();
         this.interval=interval; this.docker=docker;
     }
 
@@ -56,39 +63,64 @@ public class GpuRecoveryScheduler {
     }
 
     void cycle() {
+        long start=System.nanoTime();
         try {
             var current=instances.current();
             for(var item:runs.activeGpu(current.hostId(),settings.workRootKey())) {
+                gpuChecks++;
                 try {
                     var lease=leases.leaseForAttempt(item.attemptId());
                     var attempt=leases.lockAttempt(item.attemptId());
                     if(lease==null || attempt==null || attempt.gpu()==null) continue;
                     if("RESERVED".equals(lease.state()) || "STARTING".equals(lease.state())) {
-                        if(liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current))
-                            execution.recoverUnstarted(item.runId(),item.processorRunId(),lease);
-                        else execution.expireUnstarted(item.runId(),item.processorRunId(),lease);
+                        boolean ownerDead=liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current);
+                        boolean released=ownerDead
+                                ? execution.recoverUnstarted(item.runId(),item.processorRunId(),lease)
+                                : execution.expireUnstarted(item.runId(),item.processorRunId(),lease);
+                        if(released) {
+                            gpuReleased++;
+                            log.debug("[실행] 미실행 GPU 임대 반납 | attemptId={} leaseId={} state={} reason={}",
+                                    item.attemptId(),lease.leaseId(),lease.state(),ownerDead?"OWNER_CRASHED":"EXPIRED");
+                        }
                     } else if("RUNNING".equals(lease.state())) {
                         // 살아 있는 실행기의 RUNNING 커밋 직후에는 OS 시작이 아직 진행 중일 수 있다.
                         if(attempt.gpu().terminationRequestedAt()==null && !liveness.confirmedDead(leases.instance(lease.ownerInstanceId()),current)
                                 && attempt.gpu().executionDeadlineAt().isAfter(leases.now())) continue;
-                        completion.reconcile(item.runId(),attempt);
+                        if(completion.reconcile(item.runId(),attempt)!=GpuCompletionService.Outcome.PENDING) gpuReleased++;
                     }
                 } catch(RuntimeException failure) {
                     log.warn("GPU 시도 {} 복구를 다음 주기에 재확인합니다.",item.attemptId(),failure);
                 }
             }
-            try { docker.sweep(current.hostId()); }
+            try { dockerChecks+=docker.sweep(current.hostId()); }
             catch(RuntimeException failure) { log.warn("Docker 정리 주기 실패",failure); }
             for(var run:runs.recoverableRuns()) {
+                stageChecks++;
                 try { stages.recover(run); }
                 catch(RuntimeException failure) { log.warn("스테이지 {} 복구를 재확인합니다.",run.runId(),failure); }
             }
-            pipelines.recoverPending();
-            training.recoverPending();
-            inference.recoverPending();
+            pipelineChecks+=pipelines.recoverPending();
+            trainingChecks+=training.recoverPending();
+            inferenceChecks+=inference.recoverPending();
         } catch(RuntimeException failure) {
+            interruptedCycles++;
             log.warn("GPU 복구 주기를 완료할 수 없습니다.",failure);
+        } finally {
+            logActivity(start);
         }
+    }
+
+    private void logActivity(long start) {
+        long now=System.nanoTime();
+        cycles++;
+        workNanos+=now-start;
+        if(lastLogNanos!=0 && now-lastLogNanos<logIntervalNanos) return;
+        log.debug("[스케줄러] 복구 점검 요약 | 주기={} 중단={} 작업시간Ms={} | 점검 건수 GPU={} Docker={} 스테이지={} 파이프라인={} 학습={} 추론={} | GPU 임대 반납={}",
+                cycles,interruptedCycles,TimeUnit.NANOSECONDS.toMillis(workNanos),gpuChecks,dockerChecks,
+                stageChecks,pipelineChecks,trainingChecks,inferenceChecks,gpuReleased);
+        lastLogNanos=now;
+        cycles=interruptedCycles=workNanos=gpuChecks=gpuReleased=dockerChecks=0;
+        stageChecks=pipelineChecks=trainingChecks=inferenceChecks=0;
     }
 
     @PreDestroy public void close() { executor.shutdownNow(); }

@@ -105,19 +105,25 @@ public class DockerAttemptService {
         catch(IOException unavailable) { log.warn("시작권 재확인 {}",attempt.attemptId()); }
     }
 
-    public void sweep(String host) {
+    public int sweep(String host) {
         var root=settings.workRootKey();
-        for(String id:store.pending(host,root)) {
+        var pending=store.pending(host,root);
+        for(String id:pending) {
             try {
                 var job=store.job(id);
                 if("STARTING".equals(job.status()) || "RUNNING".equals(job.status())) reconcileCpu(job,false);
                 else cleanup(id);
             } catch(RuntimeException failure) { log.warn("Docker 시도 재확인 {}",id,failure); }
         }
-        if(!store.hasAbsent(host,root)) return;
+        int checked=pending.size();
+        if(!store.hasAbsent(host,root)) return checked;
         for(String name:client.managed()) {
-            for(String id:store.rediscovered(host,root,name)) cleanup(id);
+            for(String id:store.rediscovered(host,root,name)) {
+                checked++;
+                cleanup(id);
+            }
         }
+        return checked;
     }
 
     public void cleanup(String id) {

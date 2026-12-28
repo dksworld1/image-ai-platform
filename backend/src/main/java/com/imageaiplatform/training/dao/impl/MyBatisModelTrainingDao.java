@@ -13,7 +13,7 @@ public class MyBatisModelTrainingDao implements ModelTrainingDao {
     @Override public List<com.imageaiplatform.training.domain.ModelCatalog.Choice> models(String id){return session.selectList("modelTraining.models",id);}
     @Override public List<Output> outputs(String id){return session.selectList("modelTraining.outputs",id);}
     @Override public void insert(Run value){session.insert("modelTraining.insert",value);}
-    @Override public void update(Map<String,Object> value){session.update("modelTraining.update",value);}
+    @Override public Integer update(Map<String,Object> value){return session.update("modelTraining.update",value);}
     @Override public Run run(String id){return session.selectOne("modelTraining.run",id);}
     @Override public Run lockRun(String id){return session.selectOne("modelTraining.lockRun",id);}
     @Override public List<Run> pending(){return session.selectList("modelTraining.pending");}

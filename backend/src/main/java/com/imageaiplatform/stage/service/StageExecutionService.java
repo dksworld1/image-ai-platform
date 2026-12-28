@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,6 +38,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Service
 @EnableConfigurationProperties(StageExecutionProperties.class)
 public class StageExecutionService {
+    private static final Logger log = LoggerFactory.getLogger(StageExecutionService.class);
     @org.springframework.beans.factory.annotation.Value("${app.stage-execution.execution-mode:native}")
     private com.imageaiplatform.stage.domain.ExecutionMode executionMode;
     private static final String PERMISSION_DENIED = "PERMISSION_DENIED";
@@ -113,6 +116,8 @@ public class StageExecutionService {
         var prepared=context.inputs();
         var plans=context.processors();
         var runId=run.runId();
+        log.debug("[실행] 스테이지 시작 | pipelineRunId={} stageRunId={} stageVersionId={} mode={} processors={}",
+                context.pipeline()==null?null:context.pipeline().pipelineRunId(),runId,run.stageVersionId(),run.executionMode(),plans.size());
         var scheduled=coordinator.executeAsync(d,(key,committed)->{
             var inputs=new LinkedHashMap<String,String>();
             for(var binding:d.inputBindings())if(binding.targetProcessorNodeKey().equals(key)&&prepared.containsKey(binding.inputKey()))
@@ -122,6 +127,9 @@ public class StageExecutionService {
                     if(artifact!=null)inputs.put(edge.targetPort(),artifact); }
             var plan=plans.get(key);
             var existing=dao.processors(runId).stream().filter(p->p.processorRunId().equals(plan.processorRunId())).findFirst().orElseThrow();
+            log.debug("[실행] 프로세서 실행 계획 확인 | stageRunId={} processorRunId={} processorVersionId={} status={} device={} runtimeRef={} inputs={}",
+                    runId,plan.processorRunId(),plan.plugin().processorVersionId(),existing.status(),
+                    Boolean.TRUE.equals(plan.plugin().gpuRequired())?"GPU":"CPU",plan.plugin().runtimeRef(),inputs);
             if("SUCCEEDED".equals(existing.status())) {
                 var ports=definitions.processorOutputs(plan.plugin().processorVersionId());
                 var outputs=new LinkedHashMap<String,String>();
@@ -138,6 +146,8 @@ public class StageExecutionService {
                         && ("STARTING".equals(a.status())||"RUNNING".equals(a.status())||"FINALIZING".equals(a.status()))).findFirst().orElse(null);
                 if(attempt==null || attempt.gpu()==null)
                     return CompletableFuture.completedFuture(new NodeResult(Map.of(),"이전 실행 상태를 확인할 수 없습니다."));
+                log.debug("[실행] 기존 프로세서 시도 복구 | processorRunId={} attemptId={} status={}",
+                        plan.processorRunId(),attempt.attemptId(),attempt.status());
                 if("FINALIZING".equals(attempt.status()))
                     return gpuExecutor.finalizeExisting(attempt.attemptId(),id->finalizeAttempt(run,plan,id));
                 if(plan.docker() && !Boolean.TRUE.equals(plan.plugin().gpuRequired()))
@@ -162,12 +172,15 @@ public class StageExecutionService {
         });
         if(scheduled.error()!=null) {
             runs.failStage(runId, scheduled.error());
+            log.debug("[실행] 프로세서 실행 실패로 스테이지 종료 | stageRunId={}",runId);
             return;
         }
         var results=scheduled.outputs();
         try {
-        runs.finishStage(run, results);
+            runs.finishStage(run, results);
+            log.debug("[실행] 스테이지 출력 확정 완료 | stageRunId={} status=SUCCEEDED",runId);
         }catch(RuntimeException failure){
+            log.debug("[실행] 스테이지 출력 확정 실패 | stageRunId={} cause={}",runId,failure.getClass().getSimpleName());
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:"스테이지 최종 출력 확정에 실패했습니다.";
             runs.failOutput(runId, message);
         }
@@ -183,6 +196,7 @@ public class StageExecutionService {
             var ports=definitions.processorInputs(plan.plugin().processorVersionId());
             runs.beginAttempt(run, plan, attemptId, ports, inputs);
             attemptStarted=true;
+            log.debug("[실행] CPU 실행 시도 준비 | processorRunId={} attemptId={} mode={}",plan.processorRunId(),attemptId,run.executionMode());
             if(plan.docker()) {
                 var launch=launchForStart(plan);
                 dockerManaged=true; // 이후 상태 전이는 Docker 감시 경로가 담당한다.
@@ -195,14 +209,18 @@ public class StageExecutionService {
                     ports,definitions.processorOutputs(plan.plugin().processorVersionId()),dao);
             var outputDirs=request.outputDirs();
             runs.checkRunAccess(run);
+            log.debug("[실행] 네이티브 Python 실행 | attemptId={}",attemptId);
             result=runner.run(launchForStart(plan),directory,request.body());
+            log.debug("[실행] 네이티브 Python 종료 | attemptId={} status={} exitCode={}",attemptId,result.status(),result.exitCode());
             if(!result.status().equals("SUCCEEDED")){runs.failAttempt(plan.processorRunId(),attemptId,result,result.error());return CompletableFuture.completedFuture(new NodeResult(Map.of(),result.error()));}
             var files=validateOutputs(directory,outputDirs,result.outputs(),request.outputPorts());
             runs.checkRunAccess(run);
             var outputPlans=prepareOutputs(run,attemptId,directory,outputDirs,files,plan.plugin().processorVersionId());
             var outputs=runs.finishNative(run, plan, attemptId, outputPlans, result);
+            log.debug("[실행] 프로세서 출력 아티팩트 등록 완료 | processorRunId={} attemptId={} outputs={}",plan.processorRunId(),attemptId,outputs);
             return CompletableFuture.completedFuture(new NodeResult(outputs,null));
         }catch(Exception failure){
+            log.debug("[실행] CPU 실행 처리 실패 | processorRunId={} attemptId={} cause={}",plan.processorRunId(),attemptId,failure.getClass().getSimpleName());
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:
                     failure instanceof IllegalArgumentException||failure instanceof ArtifactConflictException?failure.getMessage():"입출력 준비 또는 결과 저장에 실패했습니다.";
             if(dockerManaged) throw new IllegalStateException(message,failure);
@@ -244,12 +262,14 @@ public class StageExecutionService {
             runs.checkRunAccess(run);
             var outputPlans=prepareOutputs(run,attemptId,directory,dirs,files,plan.plugin().processorVersionId());
             var outputs=runs.finishManaged(run, plan, attemptId, outputPlans, names);
+            log.debug("[실행] 프로세서 출력 아티팩트 등록 완료 | processorRunId={} attemptId={} outputs={}",plan.processorRunId(),attemptId,outputs);
             return new NodeResult(outputs,null);
         } catch(IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         } catch(java.io.UncheckedIOException failure) {
             throw failure;
         } catch(IllegalArgumentException | ArtifactConflictException | AccessDeniedException | NoSuchElementException failure) {
+            log.debug("[실행] 프로세서 결과 검증 실패 | processorRunId={} attemptId={} cause={}",plan.processorRunId(),attemptId,failure.getClass().getSimpleName());
             String message=isPermissionDenied(failure)?PERMISSION_DENIED:"프로세서 결과 검증에 실패했습니다.";
             runs.failFinalization(run, plan, attemptId, message);
             return new NodeResult(Map.of(),message);

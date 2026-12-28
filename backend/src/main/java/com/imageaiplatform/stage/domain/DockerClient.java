@@ -5,12 +5,15 @@ import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
 import com.imageaiplatform.storage.domain.ArtifactStorageProperties;
 import java.nio.file.Path;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class DockerClient {
+    private static final Logger log = LoggerFactory.getLogger(DockerClient.class);
     public record Target(String attempt, String name, String daemon, String image, String id, String lease) {}
     public record Container(String id,String state) {}
     private final GroupCommand commands;
@@ -64,6 +67,7 @@ public class DockerClient {
 
     public Target plan(String attempt,Launch launch,Lease lease) {
         validateRef(launch.imageRef());
+        log.debug("[실행] 로컬 Docker 이미지 확인 | attemptId={} image={}/{}",attempt,root,launch.imageRef());
         String daemon=daemon();
         String image=cli("image","inspect","--format","{{.Id}}",root+"/"+launch.imageRef());
         if(!image.matches("sha256:[0-9a-f]{64}")) throw new IllegalStateException("로컬 이미지 ID 오류");
@@ -94,6 +98,7 @@ public class DockerClient {
         catch(IllegalStateException uncertain) { /* 응답 유실 시 이름으로 검증하며 재생성하지 않는다. */ }
         var created=inspect(target);
         if(!"created".equals(created.state())) throw new IllegalStateException("컨테이너 생성 확인 실패");
+        log.debug("[실행] Docker 컨테이너 생성 완료 | attemptId={} name={} containerId={}",target.attempt(),target.name(),created.id());
         return created.id();
     }
 
@@ -135,6 +140,7 @@ public class DockerClient {
     public void start(Target t) {
         if(t.id()==null || !"created".equals(inspect(t).state())) throw new IllegalStateException("시작 불가");
         cli("start",t.id());
+        log.debug("[실행] Docker 시작 명령 완료 | attemptId={} containerId={}",t.attempt(),t.id());
     }
 
     public void stop(Target t) {

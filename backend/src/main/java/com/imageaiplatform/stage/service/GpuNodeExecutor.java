@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.concurrent.DelegatingSecurityContextRunnable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ import org.springframework.dao.TransientDataAccessException;
 /** 준비와 결과 확정은 프로세서 풀, 실제 OS 실행 대기는 GPU 풀에서 처리한다. */
 @Service
 public class GpuNodeExecutor {
+    private static final Logger log = LoggerFactory.getLogger(GpuNodeExecutor.class);
     private final GpuLeaseService admission;
     private final GpuExecutionService execution;
     private final GpuCompletionService completion;
@@ -47,7 +50,9 @@ public class GpuNodeExecutor {
     public CompletableFuture<NodeResult> submit(String runId,String processorId,PythonScriptRunner.Launch launch,
             Function<String,NodeResult> finalizeOutput) {
         var result=new CompletableFuture<NodeResult>();
-        reserve(runId,processorId,UUID.randomUUID().toString(),launch,finalizeOutput,result);
+        var attemptId=UUID.randomUUID().toString();
+        log.debug("[실행] GPU 임대 요청 | stageRunId={} processorRunId={} attemptId={}",runId,processorId,attemptId);
+        reserve(runId,processorId,attemptId,launch,finalizeOutput,result);
         return result;
     }
 
@@ -59,6 +64,7 @@ public class GpuNodeExecutor {
                 var processor=runs.processors(runId).stream().filter(p->p.processorRunId().equals(processorId)).findFirst().orElse(null);
                 if(processor==null || !"WAITING".equals(processor.status()) || processor.waitingDeadlineAt()==null
                         || !processor.waitingDeadlineAt().isAfter(leases.now())) {
+                    log.debug("[실행] GPU 미할당으로 대기 종료 | processorRunId={} attemptId={}",processorId,attemptId);
                     result.complete(new NodeResult(Map.of(),"GPU 임대 대기가 종료되었습니다."));
                     return;
                 }
@@ -68,8 +74,11 @@ public class GpuNodeExecutor {
                 }).exceptionally(error->{result.completeExceptionally(error);return null;}),context),1,TimeUnit.SECONDS);
                 return;
             }
+            log.debug("[실행] GPU 임대 완료, 작업 디렉터리와 입력 준비 | attemptId={} leaseId={} gpuUuid={} reservedMiB={}",
+                    attemptId,lease.get().leaseId(),lease.get().gpuUuid(),lease.get().reservedMib());
             var prepared=execution.prepare(runId,processorId,lease.get());
             if(prepared.isEmpty()) {
+                log.debug("[실행] GPU 실행 준비 중단 | attemptId={}",attemptId);
                 result.complete(new NodeResult(Map.of(),"GPU 실행 준비가 종료되었습니다."));
                 return;
             }
@@ -78,15 +87,19 @@ public class GpuNodeExecutor {
                 try {
                     var authorized=execution.authorizeStart(runId,processorId,prepared.get(),launch);
                     if(authorized.isEmpty()) {
+                        log.debug("[실행] GPU 실행 승인 취소 | attemptId={}",attemptId);
                         result.complete(new NodeResult(Map.of(),"GPU 실행 승인이 취소되었습니다."));
                         return;
                     }
                     var attempt=authorized.get();
+                    log.debug("[실행] GPU 실행 승인, 시작 요청 | attemptId={} groupType={} groupId={} deadline={}",
+                            attemptId,attempt.gpu().executionGroupType(),attempt.gpu().executionGroupId(),attempt.gpu().executionDeadlineAt());
                     try {
                         groups.runtime(attempt).start(attempt,launch,Duration.between(leases.now(),attempt.gpu().executionDeadlineAt()));
                         if(launch.imageRef()==null) execution.recordProcess(attempt,groups.runtime(attempt).inspect(attempt,launch.executable(),Duration.ZERO).mainPid());
                     } catch(IOException | RuntimeException uncertain) {
                         // 시작 명령의 응답이 없어도 그룹이 생성되었을 수 있다. 종료 증거로 판정한다.
+                        log.debug("[실행] GPU 시작 결과 미확인, 실행 그룹 감시 계속 | attemptId={} cause={}",attemptId,uncertain.getClass().getSimpleName());
                     }
                     watch(runId,attempt,finalizeOutput,result);
                 } catch(InterruptedException interrupted) {

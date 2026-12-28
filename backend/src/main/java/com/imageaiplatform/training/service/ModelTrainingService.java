@@ -21,6 +21,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ModelTrainingService {
+    private static final Logger log = LoggerFactory.getLogger(ModelTrainingService.class);
     private final ModelTrainingDao dao;
     private final StageDao stageDao;
     private final StageService stages;
@@ -87,41 +90,66 @@ public class ModelTrainingService {
         for(var permission:List.of("stage:execution:run","stage:execution:read","stage:definition:read","dataset:version:read",
                 "pipeline:definition:read","pipeline:artifact:read","pipeline:artifact:create","pipeline:artifact:update"))authorization.requirePermission(actor,permission);
         var name=request.name()==null?"모델 학습":request.name().trim();require(!name.isBlank()&&name.length()<=200,"학습 이름은 1~200자여야 합니다.");
+        log.debug("[실행] 학습 요청 검증 및 라벨 스냅샷 준비 | 장치 선택={}",
+                request.useGpu()==null?"플러그인 기본값":Boolean.TRUE.equals(request.useGpu())?"GPU":"CPU");
         var run=inputPreparation.accept(request, actor, name);
+        log.debug("[실행] 학습 접수 완료 | trainingRunId={} datasetId={} datasetVersionId={} labelVersionId={} labelArtifactId={} stageVersionId={} status={}",
+                run.runId(),run.datasetId(),run.datasetVersionId(),run.labelVersionId(),run.labelArtifactId(),run.stageVersionId(),run.status());
         var context=SecurityContextHolder.createEmptyContext();context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
         try{executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));}
-        catch(RejectedExecutionException error){update(run,"FAILED",null,"실행기에 학습을 제출하지 못했습니다.",now());}
+        catch(RejectedExecutionException error){
+            log.debug("[실행] 학습 작업 제출 거절 | trainingRunId={}",run.runId());
+            update(run,"FAILED",null,"실행기에 학습을 제출하지 못했습니다.",now());
+        }
         return dao.item(run.runId());
     }
     private void execute(Run run){
         String claim=inputPreparation.claim(run);
-        if(claim==null)return;
+        if(claim==null){
+            log.debug("[실행] 입력 준비 미선점, 작업 종료 | trainingRunId={}",run.runId());
+            return;
+        }
         while(true) {
         try{
+            log.debug("[실행] 이미지 아티팩트 준비 시작 | trainingRunId={} datasetVersionId={}",run.runId(),run.datasetVersionId());
             var image=inputPreparation.prepareImages(run, claim);
+            log.debug("[실행] 학습 입력 준비 완료 | trainingRunId={} imageArtifactId={} labelArtifactId={}",
+                    run.runId(),image,run.labelArtifactId());
             var request=new PipelineExecution.Request(Map.of("images",image,"labels",run.labelArtifactId()),run.useGpu());
             var result=pipelineEngine.startLinked(null,()->trainingVersion(run),request,id->{
                 var values=preparation.values(run.runId(),run.createdBy(),claim);
                 values.put("pipeline",id);
                 if(dao.linkPipeline(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
+                log.debug("[실행] 학습과 파이프라인 연결 | trainingRunId={} pipelineRunId={}",run.runId(),id);
             });
             // 학습 동시 실행 슬롯은 파이프라인이 끝날 때까지 유지한다.
             var pipeline=result.run();
             if("RUNNING".equals(pipeline.status()))syncPipeline(run,pipeline);
             while("RUNNING".equals(pipeline.status())){
                 try { Thread.sleep(500); }
-                catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}
+                catch(InterruptedException interrupted){
+                    log.debug("[실행] 학습 완료 대기 중단 | trainingRunId={} pipelineRunId={}",run.runId(),pipeline.pipelineRunId());
+                    Thread.currentThread().interrupt();return;
+                }
                 pipeline=pipelineRuns.run(pipeline.pipelineRunId());
             }
             syncPipeline(run,pipeline);
             return;
         }catch(RuntimeException error){
             var current=dao.run(run.runId());
-            if(current.pipelineRunId()!=null)return;
-            if(preparation.retryable(error) && preparation.waitForRetry(current.preparationDeadlineAt())) continue;
+            if(current.pipelineRunId()!=null){
+                log.debug("[실행] 학습 상태 동기화는 복구 주기에 재확인 | trainingRunId={} pipelineRunId={} cause={}",
+                        run.runId(),current.pipelineRunId(),error.getClass().getSimpleName());
+                return;
+            }
+            if(preparation.retryable(error) && preparation.waitForRetry(current.preparationDeadlineAt())) {
+                log.debug("[실행] 학습 준비 재시도 | trainingRunId={} cause={}",run.runId(),error.getClass().getSimpleName());
+                continue;
+            }
             var values=preparation.values(run.runId(),run.createdBy(),claim);
             values.put("error",error.getMessage()==null?"학습 실행에 실패했습니다.":error.getMessage().substring(0,Math.min(2000,error.getMessage().length())));
-            dao.failPreparation(values);
+            var changed=dao.failPreparation(values);
+            log.debug("[실행] 학습 준비 실패 | trainingRunId={} cause={} updatedRows={}",run.runId(),error.getClass().getSimpleName(),changed);
             return;
         }
         }
@@ -137,7 +165,11 @@ public class ModelTrainingService {
         } else {
             var version=definitions.version(previous);
             var nodes=definitions.nodes(previous);
-            if(nodes.size()==1 && nodes.getFirst().stageVersionId().equals(run.stageVersionId()))return previous;
+            if(nodes.size()==1 && nodes.getFirst().stageVersionId().equals(run.stageVersionId())){
+                log.debug("[실행] 기존 학습 파이프라인 버전 재사용 | trainingRunId={} pipelineId={} pipelineVersionId={}",
+                        run.runId(),version.pipelineId(),previous);
+                return previous;
+            }
             draft=pipelines.nextDraft(version.pipelineId(),previous);
         }
         var outputs=new ArrayList<PipelineDefinition.Output>();
@@ -150,7 +182,10 @@ public class ModelTrainingService {
                 List.of(),List.of(new PipelineDefinition.Binding("images","train","images"),
                         new PipelineDefinition.Binding("labels","train","labels")),outputs);
         var saved=pipelines.save(draft.pipeline().pipelineId(),draft.version().pipelineVersionId(),graph).version();
-        return pipelines.publish(saved.pipelineId(),saved.pipelineVersionId(),saved.revision()).version().pipelineVersionId();
+        var versionId=pipelines.publish(saved.pipelineId(),saved.pipelineVersionId(),saved.revision()).version().pipelineVersionId();
+        log.debug("[실행] 학습 파이프라인 {} | trainingRunId={} pipelineId={} pipelineVersionId={} stageVersionId={}",
+                previous==null?"신규 구성":"새 버전 구성",run.runId(),saved.pipelineId(),versionId,run.stageVersionId());
+        return versionId;
     }
 
     private static PipelineDefinition.Position position(int x,int y){
@@ -161,13 +196,17 @@ public class ModelTrainingService {
         var stages=pipelineRuns.stages(pipeline.pipelineRunId());
         var stage=stages.isEmpty()?null:stages.getFirst();
         var error=stage!=null && "FAILED".equals(stage.status()) && stage.error()!=null?stage.error():pipeline.error();
-        if(!"RUNNING".equals(pipeline.status()) || (stage!=null && run.stageRunId()==null))
-            update(run,pipeline.status(),stage==null?null:stage.runId(),error,pipeline.finishedAt());
+        if(!"RUNNING".equals(pipeline.status()) || (stage!=null && run.stageRunId()==null)){
+            if(!update(run,pipeline.status(),stage==null?null:stage.runId(),error,pipeline.finishedAt()))return;
+            log.debug("[실행] 학습 상태 동기화 | trainingRunId={} pipelineRunId={} stageRunId={} status={}",
+                    run.runId(),pipeline.pipelineRunId(),stage==null?null:stage.runId(),pipeline.status());
+        }
     }
 
     /** 기동 및 주기 복구에서 호출한다. 실제 선점은 행 잠금 후 한 번만 성공한다. */
-    public void recoverPending() {
-        for(var run:dao.pending()) {
+    public int recoverPending() {
+        var pending=dao.pending();
+        for(var run:pending) {
             if("RUNNING".equals(run.status())&&run.pipelineRunId()!=null) {
                 syncPipeline(run,pipelineRuns.run(run.pipelineRunId()));
             } else if(preparation.resumable(run.status(),run.preparingInstanceId(),run.preparationDeadlineAt())) {
@@ -177,6 +216,7 @@ public class ModelTrainingService {
                 executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));
             }
         }
+        return pending.size();
     }
     @PreAuthorize("@authorizationService.hasPermission('model:training:read')")
     public List<Item> list(String workspaceId){inputPreparation.member(workspaceId);return dao.list(workspaceId);}
@@ -206,9 +246,10 @@ public class ModelTrainingService {
         return dao.outputs(run.runId());
     }
     private Run accessible(String id){var run=dao.run(id);if(run==null)throw new NoSuchElementException("학습 실행이 없습니다.");inputPreparation.member(run.workspaceId());return run;}
-    private void update(Run run,String status,String stageRunId,String error,OffsetDateTime finish){
+    private boolean update(Run run,String status,String stageRunId,String error,OffsetDateTime finish){
         var values=new HashMap<String,Object>();values.put("id",run.runId());values.put("status",status);values.put("stageRunId",stageRunId);values.put("error",error==null?null:error.substring(0,Math.min(2000,error.length())));
-        values.put("finishedAt",finish);values.put("now",now());values.put("actor",run.createdBy());dao.update(values);
+        values.put("finishedAt",finish);values.put("now",now());values.put("actor",run.createdBy());
+        return Integer.valueOf(1).equals(dao.update(values));
     }
     private static String actor(){return SecurityContextHolder.getContext().getAuthentication().getName();}
     private static OffsetDateTime now(){return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);}
