@@ -15,9 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class GpuCompletionTransactionService {
     private final GpuLeaseDao dao;
     private final DockerAttemptDao docker;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public GpuCompletionTransactionService(GpuLeaseDao dao,
-            DockerAttemptDao docker) {
+            DockerAttemptDao docker, org.springframework.context.ApplicationEventPublisher events) {
+        this.events=events;
         this.dao = dao;
         this.docker = docker;
     }
@@ -42,6 +44,7 @@ public class GpuCompletionTransactionService {
         var transition=new Transition(lease,current.processorRunId(),now,decision.finishedAt(),"0",null,
                 decision.reason(),decision.timedOut()?"TIMED_OUT":"FAILED","FAILED");
         if(dao.releaseRunning(transition)!=1) throw new IllegalStateException("임대 반납 경합");
+        events.publishEvent(new GpuAllocationQueue.GpuAvailableEvent());
         if(decision.success()) {
             changed(dao.finalizeAttempt(transition));
             changed(dao.finalizeProcessor(transition));

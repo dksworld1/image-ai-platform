@@ -53,6 +53,7 @@ import static org.mockito.Mockito.*;
 class GpuLeaseServiceTest {
     @Autowired @Qualifier("appDataSource") DataSource source;
     @Autowired GpuLeaseService service;
+    @Autowired com.imageaiplatform.stage.service.GpuAllocationQueue allocation;
     @Autowired GpuExecutionService execution;
     @Autowired GpuCompletionService completion;
     @Autowired StageExecutionDao runs;
@@ -112,6 +113,61 @@ class GpuLeaseServiceTest {
         when(discovery.devices()).thenReturn(List.of(new Candidate("g1", "GPU", 8192L)));
     }
 
+    private java.util.Optional<Lease> reserve(String run,String processor,String attempt) {
+        if(!service.begin(run,processor).isPositive())return java.util.Optional.empty();
+        return java.util.Optional.ofNullable(service.reserve(run,processor,attempt).lease());
+    }
+
+    @Test void fifoWaitsForAvailabilityAndCommittedReleaseWithoutPolling() throws Exception {
+        allocation.recoverAvailability();
+        verifyNoInteractions(discovery);
+        when(discovery.devices()).thenReturn(List.of());
+        var first=allocation.submit("r1","p1","a1");
+        var second=allocation.submit("r2","p2","a2");
+        verify(dao,timeout(3000)).lockProcessor("p2");
+        verify(discovery,after(1200).times(1)).devices();
+        assertThat(first.isDone()).isFalse();
+        assertThat(second.isDone()).isFalse();
+        when(discovery.devices()).thenReturn(List.of(new Candidate("g1","GPU",8192L)));
+        allocation.recoverAvailability();
+        var lease=first.get(5,TimeUnit.SECONDS);
+        assertThat(lease.attemptId()).isEqualTo("a1");
+        assertThat(second.isDone()).isFalse();
+        doThrow(new IOException("input failure")).when(preparation).prepare(any(),any(),any(),any());
+        assertThat(execution.prepare("r1","p1",lease)).isEmpty();
+        assertThat(second.get(5,TimeUnit.SECONDS).attemptId()).isEqualTo("a2");
+        assertThat(dao.unreleasedLeases("g1")).extracting(Lease::attemptId).containsExactly("a2");
+    }
+
+    @Test void availabilityDuringDiscoveryIsNotLost() throws Exception {
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var resume=new java.util.concurrent.CountDownLatch(1);
+        when(discovery.devices()).thenAnswer(call->{
+            entered.countDown();
+            if(!resume.await(5,TimeUnit.SECONDS))throw new IllegalStateException("discovery timeout");
+            return List.of();
+        }).thenReturn(List.of(new Candidate("g1","GPU",8192L)));
+        var result=allocation.submit("r1","p1","a1");
+        assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+        allocation.available(new com.imageaiplatform.stage.service.GpuAllocationQueue.GpuAvailableEvent());
+        resume.countDown();
+        assertThat(result.get(5,TimeUnit.SECONDS).attemptId()).isEqualTo("a1");
+        verify(discovery,times(2)).devices();
+    }
+
+    @Test void expiresNonHeadWithoutRetryingHead() throws Exception {
+        when(discovery.devices()).thenReturn(List.of());
+        jdbc.update("UPDATE processor_run SET waiting_deadline_at=? WHERE processor_run_id='p2'",dao.now().plusSeconds(1));
+        var first=allocation.submit("r1","p1","a1");
+        var second=allocation.submit("r2","p2","a2");
+        assertThat(second.get(5,TimeUnit.SECONDS)).isNull();
+        assertThat(runs.processors("r2").getFirst().status()).isEqualTo("FAILED");
+        verify(discovery,times(1)).devices();
+        when(discovery.devices()).thenReturn(List.of(new Candidate("g1","GPU",8192L)));
+        allocation.recoverAvailability();
+        assertThat(first.get(5,TimeUnit.SECONDS).attemptId()).isEqualTo("a1");
+    }
+
     @ParameterizedTest
     @CsvSource({
             "2,j2,g1", // 같은 GPU, 다른 JVM
@@ -142,10 +198,10 @@ class GpuLeaseServiceTest {
         }).when(dao).lockRun(anyString());
 
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var a = pool.submit(() -> service.reserve("r1", "p1", "a1", "work"));
+            var a = pool.submit(() -> reserve("r1", "p1", "a1"));
             var b = pool.submit(() -> {
                 second.set(true);
-                return service.reserve("r"+secondRun, "p"+secondRun, "a2", "work");
+                return reserve("r"+secondRun, "p"+secondRun, "a2");
             });
             var first = a.get(10, TimeUnit.SECONDS);
             var other = b.get(10, TimeUnit.SECONDS);
@@ -173,6 +229,9 @@ class GpuLeaseServiceTest {
             try {
                 lock.execute("SELECT * FROM gpu_device WHERE gpu_uuid='busy' FOR UPDATE");
                 assertThat(reserve().gpuUuid()).isEqualTo("g2");
+                verify(dao,times(1)).lockAvailable(anyList());
+                verify(dao,times(1)).unreleasedLeases("g2");
+                verify(dao,never()).unreleasedLeases("busy");
             } finally {
                 other.rollback();
             }
@@ -185,7 +244,7 @@ class GpuLeaseServiceTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt_input", Integer.class)).isOne();
             throw new IllegalStateException("injected failure after lease insert");
         }).when(dao).insertLease(any());
-        assertThatThrownBy(() -> service.reserve("r1", "p1", "a1", "work"))
+        assertThatThrownBy(() -> reserve("r1", "p1", "a1"))
                 .isInstanceOf(IllegalStateException.class).hasMessage("injected failure after lease insert");
         assertCounts(0);
     }
@@ -198,18 +257,18 @@ class GpuLeaseServiceTest {
             Thread.sleep(100);
             lockedAt.set(OffsetDateTime.now().truncatedTo(ChronoUnit.MILLIS));
             return device;
-        }).when(dao).lockDevice("g1");
-        var lease = service.reserve("r1", "p1", "a1", "work").orElseThrow();
+        }).when(dao).lockAvailable(anyList());
+        var lease = reserve("r1", "p1", "a1").orElseThrow();
         assertThat(lease.reservationDeadlineAt()).isAfterOrEqualTo(lockedAt.get().plus(settings.reservationTimeout()));
     }
 
     private Lease reserve() {
-        return service.reserve("r1", "p1", "a1", "work").orElseThrow();
+        return reserve("r1", "p1", "a1").orElseThrow();
     }
 
     @Test void expiredWaitFailsBeforeDiscovery() {
         jdbc.update("UPDATE processor_run SET waiting_deadline_at=? WHERE processor_run_id='p1'", dao.now().minusSeconds(1));
-        assertThat(service.reserve("r1", "p1", "a1", "work")).isEmpty();
+        assertThat(reserve("r1", "p1", "a1")).isEmpty();
         verifyNoInteractions(discovery);
         assertThat(runs.processors("r1").getFirst().status()).isEqualTo("FAILED");
         assertThat(runs.attempts("r1")).isEmpty();
@@ -217,7 +276,7 @@ class GpuLeaseServiceTest {
 
     @Test void unavailableDevicesPreserveOriginalWait() {
         when(discovery.devices()).thenReturn(List.of());
-        assertThat(service.reserve("r1", "p1", "a1", "work")).isEmpty();
+        assertThat(reserve("r1", "p1", "a1")).isEmpty();
         verify(discovery).devices();
         assertCounts(0);
     }
@@ -387,7 +446,7 @@ class GpuLeaseServiceTest {
         assertThat(execution.authorizeStart("r1","p1",starting)).isEmpty();
         assertReleased("FAILED","WAITING");
         assertThat(runs.processors("r1").getFirst().waitingDeadlineAt()).isEqualTo(deadline);
-        assertThat(service.reserve("r1","p1","a2","work")).isPresent();
+        assertThat(reserve("r1","p1","a2")).isPresent();
         assertThat(runs.attempts("r1")).hasSize(2);
     }
 

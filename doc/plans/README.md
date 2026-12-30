@@ -10,6 +10,8 @@
 
 ## 문서 목록
 
+- [예정 개발 아이템](development-backlog.md) — 분야 구분 없이 관리하는 공통 개발 목록
+
 - [이미지 분류 학습·모델 선택·추론 결과·평가](backend/model-classification-workflow.md): 과제 1~4 사용자 승인·구현·실제 데이터 검증 완료.
 
 - [모델 학습·추론 향후 과제](backend/model-ml-follow-up.md): 2026-12-15, 과제 1~4 완료와 남은 미승인 과제.

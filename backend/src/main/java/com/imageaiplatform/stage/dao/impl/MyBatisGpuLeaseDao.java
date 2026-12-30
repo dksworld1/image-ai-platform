@@ -105,8 +105,11 @@ public class MyBatisGpuLeaseDao implements GpuLeaseDao {
     @Override public Device device(String gpuUuid) {
         return session.selectOne("gpuLease.device", gpuUuid);
     }
-    @Override public Device lockDevice(String gpuUuid) {
-        return session.selectOne("gpuLease.lockDevice", gpuUuid);
+    @Override public Device lockAvailable(List<com.imageaiplatform.stage.domain.GpuDiscovery.Candidate> candidates) {
+        return session.selectOne("gpuLease.lockAvailable", candidates);
+    }
+    @Override public Device available(List<com.imageaiplatform.stage.domain.GpuDiscovery.Candidate> candidates) {
+        return session.selectOne("gpuLease.available", candidates);
     }
     @Override public Device lockLeasedDevice(String gpuUuid) {
         return session.selectOne("gpuLease.lockLeasedDevice", gpuUuid);

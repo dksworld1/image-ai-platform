@@ -40,7 +40,8 @@ public interface GpuLeaseDao {
     JavaInstance lockInstance(String instanceId);
     void insertDevice(Device device);
     Device device(String gpuUuid);
-    Device lockDevice(String gpuUuid);
+    Device lockAvailable(List<com.imageaiplatform.stage.domain.GpuDiscovery.Candidate> candidates);
+    Device available(List<com.imageaiplatform.stage.domain.GpuDiscovery.Candidate> candidates);
     Device lockLeasedDevice(String gpuUuid);
     void insertLease(Lease lease);
     Lease lockLease(String leaseId);

@@ -60,7 +60,9 @@ labels 포트의 파일:
 
 [ADR-129](../../decisions/ADR-129-training-pipeline.md)에 따라 ModelTrainingService는 이미지와 라벨을 준비한 뒤 활성 멤버 행을 잠그고 같은 공간·사용자의 이전 학습에서 같은 스테이지 버전을 찾습니다. 기존 공개 버전은 재사용하고 처음 선택한 구성은 PipelineService로 작성·공개합니다. 새 버전이 필요하면 기존 작성본을 보존하고 다음 버전 번호를 발급합니다.
 
-PipelineExecutionService는 매번 pipeline_run을 만들고 pipeline_run_input에 images와 labels의 아티팩트 ID를 기록합니다. 입력 타입 컬럼은 추가하지 않습니다. 학습 연결까지 커밋한 뒤 실행을 진행합니다. 스케줄러는 pipeline_run_id로 상태를 동기화하고 모델과 파일은 pipeline_run_output에서 읽습니다. 스테이지 실행 ID는 로그 조회와 과거 이력의 출력 조회에만 사용합니다. 파이프라인 ID가 없는 이전 방식의 RUNNING 이력은 학습 복구 대상에서 제외하므로 전환 전에 기존 학습을 완료해야 합니다.
+PipelineExecutionService는 매번 pipeline_run을 만들고 pipeline_run_input에 포트별 아티팩트 ID를 기록합니다. 입력 타입 컬럼은 추가하지 않습니다. 학습 연결까지 커밋한 뒤 실행을 진행합니다. 모델과 파일은 pipeline_run_output에서 읽습니다. 스테이지 실행 ID는 로그 조회와 과거 이력의 출력 조회에만 사용합니다. 파이프라인 ID가 없는 이전 방식의 RUNNING 이력은 학습 복구 대상에서 제외하므로 전환 전에 기존 학습을 완료해야 합니다.
+
+스테이지가 추가되거나 파이프라인이 종료되면 PipelineChanged 커밋 후 리스너가 모델 스테이지와 학습 상태를 동기화합니다. 학습 워커는 동시 실행 한도를 유지하면서 완료 신호를 기다립니다. 복구 시 누락된 모델 스테이지 연결과 종료 상태를 보완하고 다른 JVM에서 이미 종료한 작업의 로컬 슬롯도 해제합니다.
 
 app.training.max-concurrent-runs(기본 2)는 모델 학습 작업 동시 수입니다. 스테이지 내부 프로세서 제한은 기존 app.stage-execution.max-parallel-processors를 따릅니다. 두 실행 풀은 별도여서 대기 작업이 프로세서 풀을 점유하지 않습니다. 모델 학습 전용 프로세스 밖 대기열이나 분산 선점은 없습니다.
 

@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -27,6 +28,9 @@ public class PipelineRunService {
     private final StageExecutionService execution;
     private final ProcessorAccessService access;
     private final ArtifactService artifacts;
+    private final ApplicationEventPublisher events;
+    public record PipelineAccepted(String pipelineRunId, String actor) {}
+    public record PipelineChanged(String pipelineRunId) {}
 
     public PipelineRunService(PipelineDao definitions,
             PipelineExecutionDao runs,
@@ -34,7 +38,8 @@ public class PipelineRunService {
             GpuLeaseDao locks,
             StageExecutionService execution,
             ProcessorAccessService access,
-            ArtifactService artifacts) {
+            ArtifactService artifacts, ApplicationEventPublisher events) {
+        this.events = events;
         this.definitions = definitions;
         this.runs = runs;
         this.stages = stages;
@@ -73,6 +78,7 @@ public class PipelineRunService {
         for(var input:inputs)runs.insert(new Input(id(),runId,input.pipelineInputId(),
                 request.inputs().get(input.inputName()),now,now,actor,actor));
         link.accept(runId);
+        events.publishEvent(new PipelineAccepted(runId,actor));
         return runId;
     }
 
@@ -96,6 +102,7 @@ public class PipelineRunService {
             fail(id,"선행 스테이지 실행에 실패했습니다.");return;
         }
         var catalog=definitions.stages(context.workspaceId());
+        int previousSize=existing.size();
         for(var node:nodes) {
             if(existing.containsKey(node.stageNodeId()))continue;
             var parents=edges.stream().filter(e->e.targetStageNodeId().equals(node.stageNodeId())).toList();
@@ -125,6 +132,7 @@ public class PipelineRunService {
                     new StageExecution.Request(values),context,stageRunId->runs.link(stageRunId,id,node.stageNodeId()));
             existing.put(node.stageNodeId(),new Stage(node.stageNodeId(),detail.run().runId(),"RUNNING",null));
         }
+        if(existing.size()!=previousSize) events.publishEvent(new PipelineChanged(id));
         if(existing.size()!=nodes.size()||existing.values().stream().anyMatch(n->!"SUCCEEDED".equals(n.status())))return;
         var stored=new HashSet<String>();
         for(var output:runs.outputs(id))stored.add(output.pipelineOutputId());
@@ -143,6 +151,7 @@ public class PipelineRunService {
         }
         pending.forEach((output,artifact)->runs.insert(new Output(id(),id,output,artifact,now,now,actor,actor)));
         runs.finish(id,"SUCCEEDED",null,now,"0");
+        events.publishEvent(new PipelineChanged(id));
     }
 
     private void fail(String id,String error) {
@@ -153,6 +162,8 @@ public class PipelineRunService {
         for(var stageId:stageIds)
             stages.skipWaiting(Map.of("id",stageId,"now",at,"actor","0"));
         runs.finish(id,"FAILED",error,now(),"0");
+        events.publishEvent(new com.imageaiplatform.stage.service.GpuAllocationQueue.WaitingCancelled(stageIds));
+        events.publishEvent(new PipelineChanged(id));
     }
 
     private static String portName(List<com.imageaiplatform.pipeline.domain.PipelineRows.PortRow> ports,String id) {

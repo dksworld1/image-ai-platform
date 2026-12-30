@@ -19,6 +19,8 @@
 - [업무 트랜잭션과 후속 처리의 선언적 관리](decisions/ADR-131-declarative-transactions.md)
 - [파이프라인의 독립 작성본 복제](decisions/ADR-132-pipeline-drafts.md)
 - [공개 파이프라인 학습과 포트별 입력 준비](decisions/ADR-133-training-port-inputs.md)
+- [파이프라인 진행 및 학습 완료 이벤트](decisions/ADR-134-pipeline-events.md)
+- [JVM별 단일 소비자와 GPU 가용 이벤트](decisions/ADR-135-gpu-allocation-queue.md)
 - [폐기된 아티팩트셋 테이블 정리](decisions/ADR-130-retire-artifact-sets.md)
 - [모델 학습의 파이프라인 자동 구성과 실행](decisions/ADR-129-training-pipeline.md)
 - [플러그인 루트와 상대경로](decisions/ADR-128-plugin-root.md)
@@ -98,6 +100,7 @@
 - [DB 테이블 정의서](db-schema/tables/README.md): 기능별 DB 테이블 구조 및 제약
 - [공통 스키마 생성 규칙](db-schema/schema-rules.md): 생성·수정 공통 컬럼과 시스템 작업자 ID `'0'`
 - [DB 마이그레이션 설정](operations/database-migration.md): DB별 Flyway 활성화, SQL·seed 경로와 생략 처리
+- [예정 개발 아이템](plans/development-backlog.md) — 분야 구분 없이 관리하는 공통 개발 목록
 - [개발 계획·설계·진척 관리](plans/README.md): 로드맵·작업계획·설계 제안·단계별 구현 기록의 통합 목록
 - [개발 로드맵](plans/README.md#개발-로드맵): 현재 상태와 다음 설계 항목
 - [과거 버전으로 편집 시작](decisions/ADR-053-edit-from-dataset-version.md): 확정 스냅샷·바이트를 보전하며 공유 편집본을 준비하고 다음 번호로 새 버전 생성

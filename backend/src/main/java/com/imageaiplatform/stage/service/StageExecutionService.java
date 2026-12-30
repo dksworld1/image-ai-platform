@@ -171,18 +171,18 @@ public class StageExecutionService {
             return executeProcessor(run,plan,Map.copyOf(inputs));
         });
         if(scheduled.error()!=null) {
-            runs.failStage(runId, scheduled.error());
+            runs.failStage(context, scheduled.error());
             log.debug("[실행] 프로세서 실행 실패로 스테이지 종료 | stageRunId={}",runId);
             return;
         }
         var results=scheduled.outputs();
         try {
-            runs.finishStage(run, results);
+            runs.finishStage(context, results);
             log.debug("[실행] 스테이지 출력 확정 완료 | stageRunId={} status=SUCCEEDED",runId);
         }catch(RuntimeException failure){
             log.debug("[실행] 스테이지 출력 확정 실패 | stageRunId={} cause={}",runId,failure.getClass().getSimpleName());
             var message=isPermissionDenied(failure)?PERMISSION_DENIED:"스테이지 최종 출력 확정에 실패했습니다.";
-            runs.failOutput(runId, message);
+            runs.failStage(context, message);
         }
 
     }
@@ -277,7 +277,9 @@ public class StageExecutionService {
     }
 
     private List<OutputPlan> prepareOutputs(RunRow run,String attemptId,Path directory,Map<String,String> dirs,
-            Map<String,List<Path>> files,String version) {
+            Map<String,List<Path>> files,String version) throws IOException {
+        // 실행 디렉터리와 저장소가 사용하는 실제 루트를 기준으로 상대 경로를 계산한다.
+        var workRoot=settings.workDirectory().toRealPath();
         var result=new ArrayList<OutputPlan>();
         var existing=dao.attemptOutputs(run.runId()).stream().filter(o->o.attemptId().equals(attemptId)).toList();
         for(var port:definitions.processorOutputs(version)) {
@@ -288,7 +290,7 @@ public class StageExecutionService {
             var expected=new LinkedHashMap<String,String>();
             for(var file:files.get(port.portName())) {
                 var internal=directory.resolve(dirs.get(port.portName())).relativize(file).toString().replace('\\','/');
-                var relative=settings.workDirectory().toAbsolutePath().normalize().relativize(file.toAbsolutePath().normalize()).toString().replace('\\','/');
+                var relative=workRoot.relativize(file).toString().replace('\\','/');
                 require(expected.put(internal,relative)==null,"출력 파일 경로가 중복됩니다.");
             }
             var prepared=artifacts.prepareOutput(attemptId,port.portId(),settings.workRootKey(),expected,

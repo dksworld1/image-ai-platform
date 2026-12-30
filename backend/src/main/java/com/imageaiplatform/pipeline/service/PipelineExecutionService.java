@@ -3,6 +3,10 @@ package com.imageaiplatform.pipeline.service;
 import com.imageaiplatform.pipeline.dao.PipelineExecutionDao;
 import com.imageaiplatform.pipeline.domain.PipelineExecution.*;
 import com.imageaiplatform.stage.service.ProcessorAccessService;
+import com.imageaiplatform.stage.service.StageRunService.StageFinished;
+import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.event.TransactionPhase;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,10 +21,12 @@ public class PipelineExecutionService {
     private final PipelineExecutionDao runs;
     private final ProcessorAccessService access;
     private final PipelineRunService execution;
+    private final StageExecutionCoordinator coordinator;
 
     public PipelineExecutionService(PipelineExecutionDao runs,
             ProcessorAccessService access,
-            PipelineRunService execution) {
+            PipelineRunService execution, StageExecutionCoordinator coordinator) {
+        this.coordinator = coordinator;
         this.runs = runs;
         this.access = access;
         this.execution = execution;
@@ -38,13 +44,18 @@ public class PipelineExecutionService {
             Request request,java.util.function.Consumer<String> link) {
         String actor=actor();
         String id=execution.accept(expectedPipelineId, resolveVersion, request, link, actor);
-        log.debug("[실행] 파이프라인 접수 완료, 실행 가능한 스테이지 확인 | pipelineRunId={}",id);
-        try { execution.advance(id); }
-        catch(RuntimeException failure) {
-            // 접수는 이미 커밋되었으므로 주기 복구에서 같은 실행을 재확인한다.
-            log.warn("파이프라인 실행 {}의 초기 진행을 다음 주기에 재확인합니다.",id,failure);
-        }
+        log.debug("[실행] 파이프라인 접수 완료 | pipelineRunId={}",id);
         return detail(id);
+    }
+
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    public void accepted(PipelineRunService.PipelineAccepted event) {
+        coordinator.dispatch(() -> advance(event.pipelineRunId(),event.actor()));
+    }
+
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    public void finished(StageFinished event) {
+        coordinator.dispatch(() -> advance(event.pipelineRunId(),event.actor()));
     }
 
     @PreAuthorize("@authorizationService.hasPermission('stage:execution:read')")
@@ -57,19 +68,20 @@ public class PipelineExecutionService {
 
     /** 알림이 사라져도 DB에 남은 실행을 같은 절차로 조사한다. */
     public int recoverPending() {
-        var running=runs.running();
-        for(var id:running) {
-            var run=runs.run(id);
-            if(run==null)continue;
-            var previous=SecurityContextHolder.getContext();
-            var context=SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(run.createdBy(),null,List.of()));
-            SecurityContextHolder.setContext(context);
-            try { execution.advance(id); }
-            catch(RuntimeException failure) { log.warn("파이프라인 실행 {}을 다음 주기에 재확인합니다.",id,failure); }
-            finally { SecurityContextHolder.setContext(previous); }
-        }
-        return running.size();
+        var pending=runs.recoverable();
+        for(var run:pending) advance(run.pipelineRunId(),run.createdBy());
+        return pending.size();
+    }
+
+    private void advance(String id,String actor) {
+        var previous=SecurityContextHolder.getContext();
+        var context=SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(actor,null,List.of()));
+        SecurityContextHolder.setContext(context);
+        try { execution.advance(id); }
+        catch(RuntimeException failure) {
+            log.warn("파이프라인 실행 {}을 다음 주기에 재확인합니다.",id,failure);
+        } finally { SecurityContextHolder.setContext(previous); }
     }
 
     private Detail detail(String id) { return new Detail(runs.run(id),runs.inputs(id),runs.stages(id),runs.outputs(id)); }

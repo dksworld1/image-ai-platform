@@ -8,6 +8,7 @@ import com.imageaiplatform.stage.domain.PythonScriptRunner;
 import com.imageaiplatform.stage.domain.StageExecutionRows.*;
 import com.imageaiplatform.stage.domain.StageRows.PortRow;
 import com.imageaiplatform.stage.service.StageAdmissionService.ProcessorContext;
+import com.imageaiplatform.stage.service.StageAdmissionService.StageContext;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -15,6 +16,7 @@ import java.util.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -25,13 +27,16 @@ public class StageRunService {
     private final ProcessorAccessService processorAccess;
     private final ArtifactService artifacts;
     private final DockerAttemptService docker;
+    private final ApplicationEventPublisher events;
+    public record StageFinished(String pipelineRunId, String actor) {}
 
     public StageRunService(StageDao definitions,
             StageExecutionDao dao,
             GpuLeaseDao leases,
             ProcessorAccessService processorAccess,
             ArtifactService artifacts,
-            DockerAttemptService docker) {
+            DockerAttemptService docker, ApplicationEventPublisher events) {
+        this.events = events;
         this.definitions = definitions;
         this.dao = dao;
         this.leases = leases;
@@ -44,15 +49,20 @@ public class StageRunService {
             ArtifactService.PreparedOutput output) {}
 
     @Transactional("appTransactionManager")
-    public void failStage(String runId, String error) {
+    public void failStage(StageContext context, String error) {
+        var runId=context.run().runId();
+        if (!"RUNNING".equals(leases.lockRun(runId).status())) return;
         dao.skipWaiting(values(runId,"SKIPPED",error));
         dao.finishRun(values(runId,"FAILED",error));
+        notifyPipeline(context);
     }
 
     @Transactional("appTransactionManager")
-    public void finishStage(RunRow run, Map<List<String>,String> results) {
+    public void finishStage(StageContext context, Map<List<String>,String> results) {
+        var run=context.run();
         var versionId=run.stageVersionId();
         var runId=run.runId();
+        if (!"RUNNING".equals(leases.lockRun(runId).status())) return;
         var actor=run.createdBy();
         checkRunAccess(run);
         var at=now();for(var o:definitions.outputs(versionId)){
@@ -62,11 +72,12 @@ public class StageRunService {
             if(artifact!=null)dao.insertOutputRow(new OutputRow(id(),runId,o.stageOutputId(),artifact,at,at,actor,actor));
         }
         dao.finishRun(values(runId,"SUCCEEDED",null));
+        notifyPipeline(context);
     }
 
-    @Transactional("appTransactionManager")
-    public void failOutput(String runId, String message) {
-        dao.finishRun(values(runId,"FAILED",message));
+    private void notifyPipeline(StageContext context) {
+        var pipeline=context.pipeline();
+        if(pipeline!=null)events.publishEvent(new StageFinished(pipeline.pipelineRunId(),pipeline.userKey()));
     }
 
     @Transactional("appTransactionManager")

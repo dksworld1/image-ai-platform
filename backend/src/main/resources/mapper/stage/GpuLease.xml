@@ -176,8 +176,20 @@
   <select id="device" resultMap="Device" useCache="false" flushCache="true">
     SELECT * FROM gpu_device WHERE gpu_uuid=#{value}
   </select>
-  <select id="lockDevice" resultMap="Device" useCache="false" flushCache="true">
-    SELECT * FROM gpu_device WHERE gpu_uuid=#{value} FOR UPDATE NOWAIT
+  <sql id="availableDevice">
+    SELECT d.* FROM gpu_device d WHERE d.status='ACTIVE'
+      AND (d.gpu_uuid,d.total_mib) IN
+      <foreach collection="list" item="gpu" open="(" separator="," close=")">
+        (#{gpu.uuid},#{gpu.totalMib})
+      </foreach>
+      AND NOT EXISTS (SELECT 1 FROM gpu_lease l WHERE l.gpu_uuid=d.gpu_uuid AND l.released_at IS NULL)
+    ORDER BY d.gpu_uuid FETCH FIRST 1 ROW ONLY
+  </sql>
+  <select id="lockAvailable" resultMap="Device" useCache="false" flushCache="true">
+    <include refid="availableDevice"/> FOR UPDATE SKIP LOCKED
+  </select>
+  <select id="available" resultMap="Device" useCache="false" flushCache="true">
+    <include refid="availableDevice"/>
   </select>
   <select id="lockLeasedDevice" resultMap="Device" useCache="false" flushCache="true">
     SELECT * FROM gpu_device WHERE gpu_uuid=#{value} FOR UPDATE

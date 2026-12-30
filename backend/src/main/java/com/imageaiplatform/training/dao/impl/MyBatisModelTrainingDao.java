@@ -19,7 +19,8 @@ public class MyBatisModelTrainingDao implements ModelTrainingDao {
     @Override public Integer update(Map<String,Object> value){return session.update("modelTraining.update",value);}
     @Override public Run run(String id){return session.selectOne("modelTraining.run",id);}
     @Override public Run lockRun(String id){return session.selectOne("modelTraining.lockRun",id);}
-    @Override public List<Run> pending(){return session.selectList("modelTraining.pending");}
+    @Override public Run byPipeline(String id){return session.selectOne("modelTraining.byPipeline",id);}
+    @Override public List<Run> pending(List<String> waiting){return session.selectList("modelTraining.pending",waiting);}
     @Override public Integer claimPreparation(Map<String,Object> v){return session.update("modelTraining.claimPreparation",v);}
     @Override public Integer setImage(Map<String,Object> v){return session.update("modelTraining.setImage",v);}
     @Override public String lockMember(Run run){return session.selectOne("modelTraining.lockMember",run);}

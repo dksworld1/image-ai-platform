@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"datasource.app.url=jdbc:h2:mem:model-training;DB_CLOSE_DELAY=-1","datasource.audit.url=jdbc:h2:mem:model-training-audit;DB_CLOSE_DELAY=-1","datasource.catalog.url=jdbc:h2:mem:model-training-catalog;DB_CLOSE_DELAY=-1","datasource.archive.url=jdbc:h2:mem:model-training-archive;DB_CLOSE_DELAY=-1","app.training.max-concurrent-runs=1","app.stage-execution.recovery-interval=PT0.3S"})
 @ActiveProfiles("test")
 class ModelTrainingTest {
-    static final Path ROOT=Path.of("target","model-training-"+UUID.randomUUID()).toAbsolutePath().resolve("training-test");
+    static final Path ROOT=Path.of(System.getProperty("trainingCrashRoot","target/model-training-"+UUID.randomUUID())).toAbsolutePath().resolve("training-test");
     @DynamicPropertySource static void settings(DynamicPropertyRegistry r)throws Exception{
         Files.createDirectories(ROOT);
         Files.writeString(ROOT.resolve("train.py"),"""
@@ -56,7 +56,16 @@ class ModelTrainingTest {
         r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
         r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
-        r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());r.add("app.stage-execution.timeout",()->"PT10S");
+        r.add("app.stage-execution.work-directory",()->ROOT.resolve("runs").toString());
+        if(System.getProperty("trainingCrashRoot")!=null) {
+            r.add("datasource.app.url",()->"jdbc:h2:file:"+System.getProperty("trainingCrashDb")+";WRITE_DELAY=0;LOCK_TIMEOUT=15000");
+            r.add("app.stage-execution.execution-mode",()->"docker");
+            r.add("app.stage-execution.timeout",()->"PT3M");
+            r.add("app.stage-execution.recovery-interval",()->"PT3S");
+        } else {
+            r.add("app.stage-execution.timeout",()->"PT10S");
+            r.add("app.stage-execution.recovery-interval",()->"PT1H");
+        }
         r.add("app.storage.artifacts.roots[work]",()->ROOT.resolve("runs").toString());
         r.add("app.storage.artifacts.roots[local]",()->ROOT.resolve("artifacts").toString());r.add("app.storage.images.directory",()->ROOT.resolve("images").toString());r.add("app.storage.files.directory",()->ROOT.resolve("files").toString());
     }
@@ -173,6 +182,18 @@ class ModelTrainingTest {
         assertThat(result.at("/inputs/2/artifactId").asText()).isEqualTo(existing);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=?",Integer.class,result.at("/item/run/pipelineRunId").asText())).isEqualTo(2);
     }
+    @Test void repairsMissingTrainingCompletionWithoutRestartingPipeline() throws Exception {
+        Files.writeString(barrier.resolve("release"),"ready");
+        var id=start().at("/run/runId").asText();
+        assertThat(completed(id).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        var pipeline=training.run(id).pipelineRunId();
+        jdbc.update("UPDATE model_training_run SET status='RUNNING',finished_at=NULL WHERE run_id=?",id);
+        assertThat(trainingService.recoverPending()).isOne();
+        assertThat(training.run(id).status()).isEqualTo("SUCCEEDED");
+        assertThat(training.run(id).pipelineRunId()).isEqualTo(pipeline);
+        assertThat(trainingService.recoverPending()).isZero();
+    }
+
     @Test void preparesFilesOrCombinedDataset() {
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                 org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("owner",null,List.of()));

@@ -8,7 +8,7 @@ public interface PipelineExecutionDao {
     Run run(String id);
     Run parentOfStage(String stageRunId);
     Run lock(String id);
-    List<String> running();
+    List<Run> recoverable();
     List<Input> inputs(String id);
     List<Stage> stages(String id);
     List<Output> outputs(String id);

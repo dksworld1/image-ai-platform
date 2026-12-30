@@ -7,6 +7,10 @@ import com.imageaiplatform.pipeline.dao.PipelineExecutionDao;
 import com.imageaiplatform.pipeline.domain.PipelineDefinition;
 import com.imageaiplatform.pipeline.domain.PipelineExecution;
 import com.imageaiplatform.pipeline.service.PipelineExecutionService;
+import com.imageaiplatform.pipeline.service.PipelineRunService.PipelineChanged;
+import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import com.imageaiplatform.pipeline.service.PipelineService;
 import com.imageaiplatform.stage.dao.StageDao;
 import com.imageaiplatform.stage.service.ModelPreparation;
@@ -47,6 +51,9 @@ public class ModelTrainingService {
     private final PipelineExecutionDao pipelineRuns;
 
     private final ExecutorService executor;
+    private final StageExecutionCoordinator coordinator;
+    private final ConcurrentMap<String,CountDownLatch> completion = new ConcurrentHashMap<>();
+    private final Set<String> submitted = ConcurrentHashMap.newKeySet();
 
     public ModelTrainingService(ModelTrainingDao dao,
             StageDao stageDao,
@@ -60,6 +67,7 @@ public class ModelTrainingService {
             PipelineDao definitions,
             PipelineExecutionService pipelineEngine,
             PipelineExecutionDao pipelineRuns,
+            StageExecutionCoordinator coordinator,
             @Value("${app.training.max-concurrent-runs}") Integer parallelism) {
         this.dao = dao;
         this.stageDao = stageDao;
@@ -73,6 +81,7 @@ public class ModelTrainingService {
         this.definitions = definitions;
         this.pipelineEngine = pipelineEngine;
         this.pipelineRuns = pipelineRuns;
+        this.coordinator = coordinator;
         executor=Executors.newFixedThreadPool(parallelism,Thread.ofPlatform().daemon().name("model-training-",0).factory());
     }
     @PreAuthorize("@authorizationService.hasPermission('model:training:run')")
@@ -105,13 +114,29 @@ public class ModelTrainingService {
         log.debug("[실행] 학습 접수 완료 | trainingRunId={} datasetId={} datasetVersionId={} labelVersionId={} labelArtifactId={} stageVersionId={} status={}",
                 run.runId(),run.datasetId(),run.datasetVersionId(),run.labelVersionId(),run.labelArtifactId(),run.stageVersionId(),run.status());
         var context=SecurityContextHolder.createEmptyContext();context.setAuthentication(SecurityContextHolder.getContext().getAuthentication());
-        try{executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));}
+        try{submit(run,context);}
         catch(RejectedExecutionException error){
             log.debug("[실행] 학습 작업 제출 거절 | trainingRunId={}",run.runId());
             update(run,"FAILED",null,"실행기에 학습을 제출하지 못했습니다.",now());
         }
         return dao.item(run.runId());
     }
+    private void submit(Run run,org.springframework.security.core.context.SecurityContext context) {
+        if(!submitted.add(run.runId()))return;
+        try {
+            executor.execute(new DelegatingSecurityContextRunnable(()->{
+                try { execute(run); }
+                finally {
+                    completion.remove(run.runId());
+                    submitted.remove(run.runId());
+                }
+            },context));
+        } catch(RejectedExecutionException failure) {
+            submitted.remove(run.runId());
+            throw failure;
+        }
+    }
+
     private void execute(Run run){
         String claim=inputPreparation.claim(run);
         if(claim==null){
@@ -125,24 +150,17 @@ public class ModelTrainingService {
                     :inputPreparation.prepareInputs(run,claim);
             log.debug("[실행] 학습 입력 준비 완료 | trainingRunId={} pipelineVersionId={} inputs={}",run.runId(),run.pipelineVersionId(),inputs);
             var request=new PipelineExecution.Request(inputs,run.useGpu());
-            var result=pipelineEngine.startLinked(null,()->run.pipelineVersionId()==null?trainingVersion(run):run.pipelineVersionId(),request,id->{
+            var done=new CountDownLatch(1);
+            completion.put(run.runId(),done);
+            pipelineEngine.startLinked(null,()->run.pipelineVersionId()==null?trainingVersion(run):run.pipelineVersionId(),request,id->{
                 var values=preparation.values(run.runId(),run.createdBy(),claim);
                 values.put("pipeline",id);
                 if(dao.linkPipeline(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
                 log.debug("[실행] 학습과 파이프라인 연결 | trainingRunId={} pipelineRunId={}",run.runId(),id);
             });
-            // 학습 동시 실행 슬롯은 파이프라인이 끝날 때까지 유지한다.
-            var pipeline=result.run();
-            if("RUNNING".equals(pipeline.status()))syncPipeline(run,pipeline);
-            while("RUNNING".equals(pipeline.status())){
-                try { Thread.sleep(500); }
-                catch(InterruptedException interrupted){
-                    log.debug("[실행] 학습 완료 대기 중단 | trainingRunId={} pipelineRunId={}",run.runId(),pipeline.pipelineRunId());
-                    Thread.currentThread().interrupt();return;
-                }
-                pipeline=pipelineRuns.run(pipeline.pipelineRunId());
-            }
-            syncPipeline(run,pipeline);
+            // 실행 슬롯은 유지하되 완료 이벤트 또는 다른 JVM의 복구 결과를 기다린다.
+            try { done.await(); }
+            catch(InterruptedException interrupted){ Thread.currentThread().interrupt(); }
             return;
         }catch(RuntimeException error){
             var current=dao.run(run.runId());
@@ -214,17 +232,39 @@ public class ModelTrainingService {
         }
     }
 
+    @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+    public void pipelineChanged(PipelineChanged event) {
+        coordinator.dispatch(() -> {
+            try {
+                var run=dao.byPipeline(event.pipelineRunId());
+                if(run!=null) synchronizeTraining(run);
+            } catch(RuntimeException failure) {
+                log.warn("학습 이력 동기화를 복구 주기에 재시도합니다. pipelineRunId={}",event.pipelineRunId(),failure);
+            }
+        });
+    }
+
+    private void synchronizeTraining(Run run) {
+        if("RUNNING".equals(run.status())) {
+            var pipeline=pipelineRuns.run(run.pipelineRunId());
+            syncPipeline(run,pipeline);
+            if("RUNNING".equals(pipeline.status()))return;
+        }
+        var done=completion.get(run.runId());
+        if(done!=null)done.countDown();
+    }
+
     /** 기동 및 주기 복구에서 호출한다. 실제 선점은 행 잠금 후 한 번만 성공한다. */
     public int recoverPending() {
-        var pending=dao.pending();
+        var pending=dao.pending(List.copyOf(completion.keySet()));
         for(var run:pending) {
-            if("RUNNING".equals(run.status())&&run.pipelineRunId()!=null) {
-                syncPipeline(run,pipelineRuns.run(run.pipelineRunId()));
-            } else if(preparation.resumable(run.status(),run.preparingInstanceId(),run.preparationDeadlineAt())) {
+            if(run.pipelineRunId()!=null) {
+                synchronizeTraining(run);
+            } else if(!submitted.contains(run.runId()) && preparation.resumable(run.status(),run.preparingInstanceId(),run.preparationDeadlineAt())) {
                 var context=SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
                         .authenticated(run.createdBy(),null,List.of()));
-                executor.execute(new DelegatingSecurityContextRunnable(()->execute(run),context));
+                submit(run,context);
             }
         }
         return pending.size();
@@ -265,5 +305,5 @@ public class ModelTrainingService {
     private static String actor(){return SecurityContextHolder.getContext().getAuthentication().getName();}
     private static OffsetDateTime now(){return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);}
     private static void require(boolean value,String message){if(!value)throw new IllegalArgumentException(message);}
-    @PreDestroy public void close(){executor.shutdown();}
+    @PreDestroy public void close(){executor.shutdownNow();}
 }

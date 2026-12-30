@@ -331,6 +331,20 @@ Docker 제어 권한은 신뢰된 실행기로 제한한다. 플러그인에 Doc
 
 Docker CLI, systemd, nvidia-smi 제어 명령은 `GroupCommand`에서 stdout과 stderr를 동시에 분리해 읽는다. stdout만 파싱에 사용한다. stderr는 앞 64 KiB까지 보관하고 나머지도 끝까지 읽는다. 정상 종료 시 stderr가 있으면 Java 앱에 WARN으로 기록한다. 시작 실패, 비정상 종료, 시간 초과 등은 ERROR로 기록하고 예외를 던진다. 비정상 종료 시 종료 코드와 stderr를 포함하며 시간 초과 시점까지 수집한 stderr도 남긴다. Docker 컨테이너 부재를 확인하는 `inspect`의 예상 실패는 전체 목록으로 재확인한 후 부재 상태로 처리하며 ERROR를 남기지 않는다. 그 밖의 Docker 오류는 예외로 전파한다. 플러그인 자체의 실행 로그는 Supervisor가 별도로 관리한다.
 
+### 2026-12-31 GPU 할당 변경 후 재검증
+
+- WSL Debian의 테스트 작업 루트를 심볼릭 링크로 지정했을 때 Python은 성공했지만 Java에서 출력 상대 경로에 상위 경로 참조가 생겨 저장소 검증이 실패했다. 실행 디렉터리와 동일하게 작업 루트도 실제 경로로 해석해 상대 경로를 계산한다. 출력 파일의 심볼릭 링크와 저장소 밖으로 나가는 경로는 계속 거부한다.
+- 일반 이벤트 테스트에서 주기 복구를 지연하는 설정이 Docker 컨테이너 정리까지 지연시켰다. Docker 통합 테스트와 복구 JVM에는 원래 복구 주기를 적용했다.
+- 수정 후 같은 링크 경로에서 GPU 임대 25건, Python 실행 및 출력 검증 2건, Docker CPU·GPU 실행과 단일 JVM 복구 및 두 JVM 경합 3건이 통과했다. 두 JVM의 소유권 갱신 건수는 각각 1과 0이었다.
+- 학습 파이프라인 강제 종료 시험도 재실행했다. 파이프라인 `2c13205e-bec5-4f0b-b95c-64565bb4ce50`에서 JVM 4016 종료 후 컨테이너 생존을 확인했다. JVM 4501로 인계해 CUDA 출력 5, 학습 성공, 임대 반납과 컨테이너 정리까지 확인했다. Debian 선별 검증 총 31건 통과, 실패·오류·건너뜀 0건.
+
+### 2026-12-30 학습 파이프라인 JVM 강제 종료 검증
+
+- WSL Debian, Java 21, H2 파일 DB(`WRITE_DELAY=0`), RTX 3060 Ti, 로컬 `image-ai/pytorch:torch251-cu124-v1` 조합으로 [TrainingPipelineCrashTest](../../../backend/src/test/java/com/imageaiplatform/training/TrainingPipelineCrashTest.java)를 실행했다. Debian 직접 통합이 꺼져 있어 테스트 전용 경로 변환과 Windows Docker CLI를 사용했다. 실제 JVM과 스케줄러는 Debian에서, 플러그인은 Linux 컨테이너에서 실행했다.
+- 학습 API로 이미지와 라벨을 접수하고 A → B1 → B2 → B3 → C 순서로 이전 출력값에 1을 더하는 CUDA 테스트 플러그인을 실행했다. B2가 CUDA 텐서를 생성했고 B3가 WAITING인 상태에서 첫 JVM을 강제 종료했다. 컨테이너 생존을 확인하고 새 JVM의 자동 복구로 기존 Stage B 소유권이 이전된 뒤 B2의 실행을 계속했다.
+- 1건 통과, 실패·오류·건너뜀 0건. 파이프라인 `cb0fc96a-ce46-45f4-87f0-0a089672409b`와 B2 시도 `1645c2de-e432-43cf-9f79-ee314089459d`가 유지됐다. 스테이지 3개, 실행 시도 5개, 프로세서 출력 5개, 출력에서 다음 입력으로 이어지는 연결 4개, GPU 반납 및 컨테이너 삭제 각 5개를 확인했다. 최종 출력은 5이며 파이프라인과 학습 이력이 모두 SUCCEEDED였다.
+- 재실행은 Docker에서 접근할 수 있는 경로를 작업 폴더로 지정해 backend에서 `mvn test -Dtest=TrainingPipelineCrashTest -DdockerIT=true -DtrainingITDir=/path/to/shared/test-directory`로 수행한다. 이 시험은 JVM 장애 복구와 데이터 전달을 검증하며 모델 수렴이나 호스트 재부팅은 범위에 포함하지 않는다.
+
 ### 2026-12-27 구현 검증
 
 - Windows Docker Desktop, Java 21, H2 테스트 DB에서 V57과 MyBatis 전환 후 관련 회귀 68건 중 66건 통과. 기본 실행에서 제외된 Docker 통합 2건은 별도 실행해 모두 통과했다.

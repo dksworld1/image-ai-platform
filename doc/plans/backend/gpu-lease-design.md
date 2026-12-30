@@ -1,8 +1,8 @@
 # DB 기반 GPU 메모리 임대 설계 제안
 
 - 종류: 설계 제안
-- 상태: ADR-079~112 반영. 실행 풀·종료 대조·복구 스케줄러와 업무 입력 연결 구현. Linux 실장비 검증 대기
-- 갱신일: 2026-12-24
+- 상태: ADR-079~112 및 ADR-135 반영. JVM별 FIFO 할당, 가용 이벤트, SKIP LOCKED 장치 선택 구현. WSL Debian에서 Docker GPU 학습 복구 검증. 운영 Linux 호스트 검증은 별도
+- 갱신일: 2026-12-31
 - 작성일: 2026-12-22
 - 구현 순서와 재개 지점: [GPU 임대 및 실행 복구 작업계획](../gpu-execution-implementation-plan.md)
 - 관련 기록: [GPU UUID별 임대 잠금](../../decisions/ADR-079-gpu-lease-lock.md), [스테이지 실행](python-plugin-stage-design.md), [병렬 조정자](../../decisions/ADR-060-local-stage-parallel-coordinator.md), [장시간 실행 과제](model-ml-follow-up.md)
@@ -132,6 +132,14 @@ nvidia-smi --query-gpu=uuid,name,memory.total --format=csv,noheader,nounits
 
 학습·추론 요청은 [업무 입력 준비](pipeline-stage-dispatch.md#업무-입력-준비)를 마친 뒤에만 이 절차로 진입합니다. 임대 전에는 DB에서 입력 연결과 사용자 권한을 확인합니다. 호스트의 파일 접근 여부는 [실제 입력 복사](#실행-출력-크기와-입력-접근) 시 판정합니다.
 
+[ADR-135](../../decisions/ADR-135-gpu-allocation-queue.md)에 따라 JVM마다 GPU 할당 소비자 하나가 FIFO 큐, 가용 신호, 만료 예약을 순서대로 처리합니다.
+
+- 신규 요청과 스테이지 복구로 재구성한 WAITING 작업 모두 큐에 등록합니다. 첫 요청은 즉시 할당을 시도하고 뒤에 추가된 요청은 앞선 요청을 추월하지 않습니다. 기존 RUNNING 시도는 새 임대 없이 감시를 재개합니다.
+- 선두가 임대되면 준비를 프로세서 풀로 넘기고 다음 요청을 처리합니다. 실제 실행은 GPU 풀에서 수행합니다. 가용 장치가 없으면 소비자는 작업별 재시도를 예약하지 않습니다.
+- 정상 종료, 실패, 만료 및 복구 중 반납은 같은 트랜잭션에서 `GpuAvailableEvent`를 발행합니다. 커밋 후 소비자에 할당 작업을 제출합니다. 할당 도중 수신한 신호도 현재 시도 이후 처리합니다.
+- 복구 스케줄러는 `recovery-interval` 주기에 대기 중인 큐가 있을 때만 JVM 여력을 확인합니다. 여력이 있으면 로컬 유휴 장치를 잠금 없이 조회해 동일한 이벤트를 발행합니다. 타 JVM 반납과 알림 누락을 보완하며, 신호 자체에는 임대 권한이 없습니다.
+- 최초 DB 대기 기한에 맞춰 각 작업에 만료 처리를 한 번 예약합니다. 만료 시 행 잠금과 DB 시각으로 재확인하고 아직 기한 전이면 남은 시간만 재예약합니다. 승인이나 파이프라인 실패로 대기가 끝나면 예약을 취소합니다.
+
 [ADR-107](../../decisions/ADR-107-gpu-admission-release.md)에 따라 신규 승인 전 JVM 실행 여력을 먼저 확인합니다. 기존 시도의 중복 요청은 원래 임대를 먼저 확인합니다.
 
 - 선점 트랜잭션에서 상위 실행과 프로세서 행 다음에 현재 JVM의 java_instance 행을 잠급니다. 잠금 획득 후 해당 owner_instance_id의 미반납 임대 수를 다시 조회합니다. RESERVED·STARTING·RUNNING을 한 건씩 세고 GPU 풀의 실행 스레드 수를 중복 차감하지 않습니다.
@@ -142,9 +150,9 @@ nvidia-smi --query-gpu=uuid,name,memory.total --format=csv,noheader,nounits
 [GPU 임대 직전 Java 장애 복구 제안](pipeline-stage-dispatch.md)에서는 시도 ID를 미리 발급하되, 프로세서 선점 및 시도 INSERT를 예약 INSERT와 함께 커밋합니다. 장치 잠금 전에 상위 실행과 프로세서 행을 먼저 잠그며 후보 탐색과 재시도 대기는 트랜잭션 밖에서 수행합니다.
 
 1. GPU가 필요한 시도는 한 장을 요청합니다. 같은 시도 ID의 기존 임대가 있으면 재사용 여부를 상태에 따라 확인하고 새 행을 만들지 않습니다.
-2. 후보 장치 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 활성 상태와 등록된 총 용량을 재확인합니다. 같은 `gpu_uuid`에 `released_at IS NULL`인 행이 하나라도 있으면 호스트와 JVM에 관계없이 승인을 거절합니다. 정리 중이거나 복구 대기 중인 임대도 포함합니다.
+2. 로컬 탐색 결과와 UUID·총메모리가 일치하는 ACTIVE 장치 중 미반납 임대가 없는 장치 한 대를 `NOT EXISTS`와 `ORDER BY gpu_uuid FETCH FIRST 1 ROW ONLY FOR UPDATE SKIP LOCKED`로 선택합니다. 잠금 획득 후 같은 트랜잭션에서 해당 UUID의 미반납 임대를 재조회합니다. `released_at IS NULL`인 행이 하나라도 있으면 호스트와 JVM에 관계없이 승인을 거절합니다.
 3. 미반납 임대가 없으면 `reserved_mib = gpu_device.total_mib`로 RESERVED 행을 생성합니다. 장치 검사부터 예약 INSERT까지 한 트랜잭션으로 처리합니다. 시도 ID 고유 제약과 기존 기한 검사를 유지합니다.
-4. 사용 중이면 선점을 롤백하고 다른 후보를 찾거나 대기 기한 안에서 재시도합니다. 대기 중에는 잠금을 유지하지 않습니다. 승인·반납·용량 변경은 같은 장치 행부터 잠급니다. 서로 다른 GPU는 독립적으로 승인합니다.
+4. 할당하지 못하면 트랜잭션을 종료하고 선두를 유지한 채 다음 신호를 기다립니다. 대기 중에는 잠금을 유지하지 않습니다. 승인과 반납은 같은 장치 행을 잠그며 서로 다른 GPU는 독립적으로 승인합니다.
 
 예를 들어 24,576 MiB 장치에 두 JVM이 동시에 요청하면 첫 승인 건에 24,576 MiB를 기록합니다. 실제 사용량이 2,048 MiB여도 반납 전에는 두 번째 임대를 승인하지 않습니다.
 

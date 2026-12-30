@@ -271,11 +271,15 @@ app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자�
 
 LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬을 생성한다. InferenceResultService는 완료된 표준 결과 아티팩트를 접수 입력의 원본 이미지와 연결하고 동일 공간/권한 경계 안에서 제공한다. 프런트는 분류 결과 표·이미지 상세 모달·지표를 표시하며 기존 실행엔진과 파일·로그 다운로드를 유지한다. [ADR-069](../decisions/ADR-069-image-classification-workflow.md)을 따른다.
 
-## 파이프라인 실행 — 2026-12-26
+## 파이프라인 실행 — 2026-12-30
 
 [실행 컨텍스트](../plans/backend/pipeline-stage-dispatch.md)는 공개 버전과 실행별 DB 행으로 구성합니다. 상위 정책과 입력은 PipelineExecutionContext에 담고, 정상 접수와 복구가 동일한 경로로 StageContext와 ProcessorContext를 재구성합니다.
 
-PipelineExecutionService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지는 기존 실행 서비스로 접수하며 커밋 후 제출합니다. GPU 복구 스케줄러도 같은 대조를 수행합니다. 실행 계약과 저장 구조는 [ADR-113](../decisions/ADR-113-pipeline-execution.md), [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.
+[ADR-134](../decisions/ADR-134-pipeline-events.md)에 따라 접수와 스테이지 종료가 커밋되면 Spring 이벤트 리스너가 실행 조율 풀에 작업을 제출합니다. PipelineRunService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지를 접수하고 커밋 후 실행합니다. 학습 이력도 변경 이벤트로 동기화합니다. 복구 스케줄러는 진행이나 종료 반영이 필요한 후보만 다시 처리합니다. 저장 구조는 [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.
+
+## GPU 할당
+
+[ADR-135](../decisions/ADR-135-gpu-allocation-queue.md)에 따라 JVM별 단일 소비자가 FIFO 큐에서 신규 요청과 복구된 대기 요청을 처리합니다. 가용 장치가 없으면 작업별 반복 조회를 중단하고 임대 반납 커밋 또는 복구 스케줄러의 가용 신호를 기다립니다. [장치 선택과 임대 승인](../plans/backend/gpu-lease-design.md#b-gpu별-단일-임대-승인)은 DB에서 처리합니다. 준비와 결과 확정은 프로세서 풀, 실행과 감시는 GPU 풀이 담당합니다.
 
 ## GPU 스테이지 재개
 

@@ -39,13 +39,14 @@ public class GpuRecoveryScheduler {
     private long lastLogNanos, cycles, workNanos, gpuChecks, gpuReleased, dockerChecks;
     private long stageChecks, pipelineChecks, trainingChecks, inferenceChecks, interruptedCycles;
     private final DockerAttemptService docker;
+    private final GpuAllocationQueue allocation;
     private final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("gpu-recovery-").factory());
 
     public GpuRecoveryScheduler(JavaInstanceRegistry instances,JavaInstanceLiveness liveness,GpuLeaseDao leases,
             StageExecutionDao runs,GpuExecutionService execution,GpuCompletionService completion,
             StageExecutionService stages,StageExecutionProperties settings,ModelTrainingService training,ModelInferenceService inference,
-            PipelineExecutionService pipelines,DockerAttemptService docker,
+            PipelineExecutionService pipelines,DockerAttemptService docker,GpuAllocationQueue allocation,
             @Value("${app.stage-execution.recovery-interval}") Duration interval,
             @Value("${app.stage-execution.recovery-log-interval}") Duration logInterval) {
         this.instances=instances;this.liveness=liveness;this.leases=leases;this.runs=runs;
@@ -55,6 +56,7 @@ public class GpuRecoveryScheduler {
         if(logInterval.isNegative()) throw new IllegalArgumentException("복구 로그 출력 간격은 음수일 수 없습니다.");
         this.logIntervalNanos=logInterval.toNanos();
         this.interval=interval; this.docker=docker;
+        this.allocation=allocation;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -102,6 +104,7 @@ public class GpuRecoveryScheduler {
             pipelineChecks+=pipelines.recoverPending();
             trainingChecks+=training.recoverPending();
             inferenceChecks+=inference.recoverPending();
+            allocation.recoverAvailability();
         } catch(RuntimeException failure) {
             interruptedCycles++;
             log.warn("GPU 복구 주기를 완료할 수 없습니다.",failure);

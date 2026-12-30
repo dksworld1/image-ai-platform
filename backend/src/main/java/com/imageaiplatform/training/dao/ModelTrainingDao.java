@@ -12,7 +12,8 @@ public interface ModelTrainingDao {
     Integer update(Map<String,Object> values);
     Run run(String runId);
     Run lockRun(String runId);
-    List<Run> pending();
+    Run byPipeline(String pipelineRunId);
+    List<Run> pending(List<String> waiting);
     Integer claimPreparation(Map<String,Object> values);
     Integer setImage(Map<String,Object> values);
     String lockMember(Run run);

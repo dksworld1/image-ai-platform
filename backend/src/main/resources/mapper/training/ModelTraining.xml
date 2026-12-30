@@ -117,8 +117,22 @@ WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DES
   <select id="lockRun" resultMap="Run" useCache="false" flushCache="true">
     SELECT * FROM model_training_run WHERE run_id=#{value} FOR UPDATE
   </select>
+  <select id="byPipeline" resultMap="Run" useCache="false">
+    SELECT * FROM model_training_run WHERE pipeline_run_id=#{value}
+  </select>
   <select id="pending" resultMap="Run" useCache="false" flushCache="true">
-    SELECT * FROM model_training_run WHERE status IN ('QUEUED','PREPARING') OR (status='RUNNING' AND pipeline_run_id IS NOT NULL)
+    SELECT t.* FROM model_training_run t WHERE t.status IN ('QUEUED','PREPARING')
+      OR (t.status='RUNNING' AND EXISTS (
+        SELECT 1 FROM pipeline_run p WHERE p.pipeline_run_id=t.pipeline_run_id
+          AND (p.status!='RUNNING' OR (t.stage_run_id IS NULL AND EXISTS (
+            SELECT 1 FROM stage_run s JOIN pipeline_output o ON o.source_stage_node_id=s.stage_node_id
+            WHERE s.pipeline_run_id=p.pipeline_run_id AND o.pipeline_version_id=p.pipeline_version_id AND o.output_name='model'
+          )))
+      ))
+      <if test="list != null and !list.isEmpty()">
+        OR (t.status IN ('SUCCEEDED','FAILED') AND t.run_id IN
+          <foreach collection="list" item="id" open="(" separator="," close=")">#{id}</foreach>)
+      </if>
   </select>
   <update id="claimPreparation">
     UPDATE model_training_run SET status='PREPARING',preparing_instance_id=#{owner},preparation_id=#{preparation},

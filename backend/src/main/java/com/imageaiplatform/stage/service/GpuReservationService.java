@@ -7,6 +7,7 @@ import com.imageaiplatform.stage.domain.GpuLeaseRows.*;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
 import com.imageaiplatform.stage.domain.StageExecutionRows.*;
 import java.util.List;
+import java.time.Duration;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,33 +32,55 @@ public class GpuReservationService {
     private record Waiting(RunRow run, ProcessorRunRow processor, List<Input> inputs, Integer number, String runtimeRef) {}
 
     @Transactional("appTransactionManager")
-    public boolean startWaiting(String runId, String processorRunId, JavaInstance owner, String attemptId) {
-        var job = waiting(runId, processorRunId, owner.instanceId(), attemptId);
-        if (job == null) return false;
+    public Duration startWaiting(String runId, String processorRunId, JavaInstance owner) {
+        var run=leases.lockRun(runId);
+        var processor=leases.lockProcessor(processorRunId);
+        if(run==null || !"RUNNING".equals(run.status()) || processor==null || !runId.equals(processor.runId())
+                || !"WAITING".equals(processor.status())
+                || (processor.waitingInstanceId()!=null && !owner.instanceId().equals(processor.waitingInstanceId())))
+            return Duration.ZERO;
         var now = leases.now();
-        var deadline = job.processor().waitingDeadlineAt();
+        var deadline = processor.waitingDeadlineAt();
         if (deadline != null) {
-            if (deadline.isAfter(now)) return true;
+            if (deadline.isAfter(now)) return Duration.between(now,deadline);
             leases.expireWaiting(new Claim(processorRunId, owner.instanceId(), now, deadline, "0"));
-            return false;
+            return Duration.ZERO;
         }
-        return leases.startWaiting(new Claim(processorRunId, owner.instanceId(), now,
-                now.plus(settings.gpuWaitTimeout()), job.run().createdBy())) == 1;
+        deadline=now.plus(settings.gpuWaitTimeout());
+        return leases.startWaiting(new Claim(processorRunId,owner.instanceId(),now,deadline,run.createdBy()))==1
+                ? settings.gpuWaitTimeout() : Duration.ZERO;
     }
 
     @Transactional("appTransactionManager")
-    public Lease reserveDevice(String runId, String processorRunId, JavaInstance owner, String attemptId,
-            GpuDiscovery.Candidate candidate, StageExecutionProperties.ExecutionGroup group, String workRootKey) {
-        var job = waiting(runId, processorRunId, owner.instanceId(), attemptId);
-        if (job == null || leases.lockInstance(owner.instanceId()) == null) return null;
-        if (leases.unreleasedCount(owner.instanceId()) >= settings.maxParallelGpuJobs()) return null;
-        var locked = leases.lockDevice(candidate.uuid());
-        if (!eligible(locked, candidate) || !leases.unreleasedLeases(candidate.uuid()).isEmpty()) return null;
-        return insertReservation(job, owner, locked, group, attemptId, workRootKey);
+    public Duration expire(String runId,String processorId,String instanceId) {
+        var run=leases.lockRun(runId);
+        var processor=leases.lockProcessor(processorId);
+        if(run==null || processor==null || !runId.equals(processor.runId()) || !"WAITING".equals(processor.status())
+                || processor.waitingDeadlineAt()==null) return Duration.ZERO;
+        var now=leases.now();
+        var deadline=processor.waitingDeadlineAt();
+        if(deadline.isAfter(now))return Duration.between(now,deadline);
+        leases.expireWaiting(new Claim(processorId,instanceId,now,deadline,"0"));
+        return Duration.ZERO;
     }
 
-    static boolean eligible(Device device, GpuDiscovery.Candidate candidate) {
-        return device != null && "ACTIVE".equals(device.status()) && device.totalMib().equals(candidate.totalMib());
+    public record Allocation(Lease lease, Boolean waiting) {}
+
+    @Transactional("appTransactionManager")
+    public Allocation reserveDevice(String runId, String processorRunId, JavaInstance owner, String attemptId,
+            List<GpuDiscovery.Candidate> candidates) {
+        var job = waiting(runId, processorRunId, owner.instanceId(), attemptId);
+        if (job == null || leases.lockInstance(owner.instanceId()) == null) return new Allocation(null,false);
+        if (candidates.isEmpty() || leases.unreleasedCount(owner.instanceId()) >= settings.maxParallelGpuJobs())
+            return new Allocation(null,true);
+        var locked = leases.lockAvailable(candidates);
+        if (locked==null || !leases.unreleasedLeases(locked.gpuUuid()).isEmpty()) return new Allocation(null,true);
+        var group="DOCKER".equals(job.run().executionMode())
+                ? new StageExecutionProperties.ExecutionGroup(
+                    System.getProperty("os.name").startsWith("Windows") ? StageExecutionProperties.ExecutionOs.WINDOWS
+                            : StageExecutionProperties.ExecutionOs.LINUX,StageExecutionProperties.ExecutionGroupType.DOCKER)
+                : settings.processGroup().resolve().orElseThrow();
+        return new Allocation(insertReservation(job,owner,locked,group,attemptId,settings.workRootKey()),false);
     }
 
     private Waiting waiting(String runId, String processorRunId, String instanceId, String attemptId) {

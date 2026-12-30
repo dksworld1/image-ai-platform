@@ -678,6 +678,8 @@ labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한�
 
 ## 파이프라인 실행 API — 2026-12-24
 
+접수 커밋 후 첫 스테이지가 비동기로 생성되므로 202 응답의 `stages`가 비어 있을 수 있습니다. 이후 실행 상세에서 생성된 스테이지를 확인합니다.
+
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수. 선택 필드 useGpu는 true면 전체 GPU, false면 전체 CPU, 생략·null이면 각 프로세서 기본값. 202와 Location 반환 |

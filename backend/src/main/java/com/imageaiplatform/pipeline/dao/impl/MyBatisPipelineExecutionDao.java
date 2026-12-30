@@ -17,7 +17,7 @@ public class MyBatisPipelineExecutionDao implements PipelineExecutionDao {
     public Run run(String id) { return session.selectOne("pipelineExecution.run",id); }
     public Run parentOfStage(String id) { return session.selectOne("pipelineExecution.parentOfStage",id); }
     public Run lock(String id) { return session.selectOne("pipelineExecution.lock",id); }
-    public List<String> running() { return session.selectList("pipelineExecution.running"); }
+    public List<Run> recoverable() { return session.selectList("pipelineExecution.recoverable"); }
     public List<Input> inputs(String id) { return session.selectList("pipelineExecution.inputs",id); }
     public List<Stage> stages(String id) { return session.selectList("pipelineExecution.stages",id); }
     public List<Output> outputs(String id) { return session.selectList("pipelineExecution.outputs",id); }

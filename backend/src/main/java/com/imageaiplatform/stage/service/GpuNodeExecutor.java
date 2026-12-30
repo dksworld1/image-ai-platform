@@ -6,7 +6,7 @@ import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
 import com.imageaiplatform.stage.domain.StageExecutionProperties;
 import com.imageaiplatform.stage.domain.StageExecutionRows.AttemptRow;
 import com.imageaiplatform.stage.domain.StageExecutionCoordinator.NodeResult;
-import com.imageaiplatform.stage.dao.StageExecutionDao;
+import com.imageaiplatform.stage.domain.GpuLeaseRows.Lease;
 import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
@@ -26,23 +26,21 @@ import org.springframework.dao.TransientDataAccessException;
 @Service
 public class GpuNodeExecutor {
     private static final Logger log = LoggerFactory.getLogger(GpuNodeExecutor.class);
-    private final GpuLeaseService admission;
+    private final GpuAllocationQueue admission;
     private final GpuExecutionService execution;
     private final GpuCompletionService completion;
     private final ExecutionRuntimeSelector groups;
     private final GpuLeaseDao leases;
-    private final StageExecutionDao runs;
     private final StageExecutionCoordinator processors;
-    private final StageExecutionProperties settings;
     private final ExecutorService gpu;
     private final ScheduledExecutorService retries=Executors.newSingleThreadScheduledExecutor(
-            Thread.ofPlatform().daemon().name("gpu-admission-").factory());
+            Thread.ofPlatform().daemon().name("gpu-finalize-retry-").factory());
 
-    public GpuNodeExecutor(GpuLeaseService admission,GpuExecutionService execution,GpuCompletionService completion,
-            ExecutionRuntimeSelector groups,GpuLeaseDao leases,StageExecutionDao runs,StageExecutionCoordinator processors,
+    public GpuNodeExecutor(GpuAllocationQueue admission,GpuExecutionService execution,GpuCompletionService completion,
+            ExecutionRuntimeSelector groups,GpuLeaseDao leases,StageExecutionCoordinator processors,
             StageExecutionProperties settings) {
         this.admission=admission; this.execution=execution; this.completion=completion; this.groups=groups;
-        this.leases=leases; this.runs=runs; this.processors=processors; this.settings=settings;
+        this.leases=leases; this.processors=processors;
         gpu=Executors.newFixedThreadPool(settings.maxParallelGpuJobs(),
                 Thread.ofPlatform().daemon().name("stage-gpu-").factory());
     }
@@ -52,31 +50,26 @@ public class GpuNodeExecutor {
         var result=new CompletableFuture<NodeResult>();
         var attemptId=UUID.randomUUID().toString();
         log.debug("[실행] GPU 임대 요청 | stageRunId={} processorRunId={} attemptId={}",runId,processorId,attemptId);
-        reserve(runId,processorId,attemptId,launch,finalizeOutput,result);
+        admission.submit(runId,processorId,attemptId).thenAccept(lease->{
+            if(lease==null) {
+                result.complete(new NodeResult(Map.of(),"GPU 임대 대기가 종료되었습니다."));
+                return;
+            }
+            processors.submit(()->{
+                prepare(runId,processorId,lease,launch,finalizeOutput,result);
+                return null;
+            }).exceptionally(error->{result.completeExceptionally(error);return null;});
+        }).exceptionally(error->{result.completeExceptionally(error);return null;});
         return result;
     }
 
-    private void reserve(String runId,String processorId,String attemptId,PythonScriptRunner.Launch launch,
+    private void prepare(String runId,String processorId,Lease lease,PythonScriptRunner.Launch launch,
             Function<String,NodeResult> finalizeOutput,CompletableFuture<NodeResult> result) {
         try {
-            var lease=admission.reserve(runId,processorId,attemptId,settings.workRootKey());
-            if(lease.isEmpty()) {
-                var processor=runs.processors(runId).stream().filter(p->p.processorRunId().equals(processorId)).findFirst().orElse(null);
-                if(processor==null || !"WAITING".equals(processor.status()) || processor.waitingDeadlineAt()==null
-                        || !processor.waitingDeadlineAt().isAfter(leases.now())) {
-                    log.debug("[실행] GPU 미할당으로 대기 종료 | processorRunId={} attemptId={}",processorId,attemptId);
-                    result.complete(new NodeResult(Map.of(),"GPU 임대 대기가 종료되었습니다."));
-                    return;
-                }
-                var context=SecurityContextHolder.getContext();
-                retries.schedule(new DelegatingSecurityContextRunnable(()->processors.submit(()->{
-                    reserve(runId,processorId,attemptId,launch,finalizeOutput,result); return null;
-                }).exceptionally(error->{result.completeExceptionally(error);return null;}),context),1,TimeUnit.SECONDS);
-                return;
-            }
+            var attemptId=lease.attemptId();
             log.debug("[실행] GPU 임대 완료, 작업 디렉터리와 입력 준비 | attemptId={} leaseId={} gpuUuid={} reservedMiB={}",
-                    attemptId,lease.get().leaseId(),lease.get().gpuUuid(),lease.get().reservedMib());
-            var prepared=execution.prepare(runId,processorId,lease.get());
+                    attemptId,lease.leaseId(),lease.gpuUuid(),lease.reservedMib());
+            var prepared=execution.prepare(runId,processorId,lease);
             if(prepared.isEmpty()) {
                 log.debug("[실행] GPU 실행 준비 중단 | attemptId={}",attemptId);
                 result.complete(new NodeResult(Map.of(),"GPU 실행 준비가 종료되었습니다."));

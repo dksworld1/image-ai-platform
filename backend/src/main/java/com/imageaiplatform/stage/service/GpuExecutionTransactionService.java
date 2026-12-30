@@ -23,12 +23,14 @@ public class GpuExecutionTransactionService {
     private final GpuReservationService admission;
     private final StageExecutionProperties settings;
     private final DockerAttemptDao store;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public GpuExecutionTransactionService(GpuLeaseDao dao,
             JavaInstanceRegistry instances,
             GpuReservationService admission,
             StageExecutionProperties settings,
-            DockerAttemptDao store) {
+            DockerAttemptDao store, org.springframework.context.ApplicationEventPublisher events) {
+        this.events=events;
         this.dao = dao;
         this.instances = instances;
         this.admission = admission;
@@ -141,6 +143,7 @@ public class GpuExecutionTransactionService {
         var value=new Transition(lease,processorId,now,null,"0",null,reason,
                 "PREPARATION_TIMEOUT".equals(reason)?"TIMED_OUT":"FAILED",retry?"WAITING":"FAILED");
         changed(dao.releaseUnstarted(value));
+        events.publishEvent(new GpuAllocationQueue.GpuAvailableEvent());
         changed(dao.failUnstarted(value));
         changed(dao.endProcessor(value));
         return true;
@@ -197,6 +200,7 @@ public class GpuExecutionTransactionService {
         var values = new Transition(job.lease(), job.processor().processorRunId(), now, null, "0", null,
                 reason, "PREPARATION_TIMEOUT".equals(reason) ? "TIMED_OUT" : "FAILED", retry ? "WAITING" : "FAILED");
         changed(dao.releaseUnstarted(values));
+        events.publishEvent(new GpuAllocationQueue.GpuAvailableEvent());
         changed(dao.failUnstarted(values));
         changed(dao.endProcessor(values));
     }

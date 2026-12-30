@@ -61,6 +61,9 @@ class StageExecutionTest {
     static final Path ROOT=Path.of("target","stage-execution-"+TEST_ID).toAbsolutePath();
     static final Path PLUGINS=ROOT.resolve("test-plugin");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r)throws Exception{
+        // 일반 이벤트 검증에서만 주기 복구를 지연한다. Docker 정리와 복구 JVM에는 실제 주기가 필요하다.
+        if(!Boolean.getBoolean("dockerIT") && System.getProperty("dockerCrashId")==null)
+            r.add("app.stage-execution.recovery-interval",()->"PT1H");
         Files.createDirectories(PLUGINS);
         if(System.getProperty("dockerCrashId")!=null) {
             r.add("datasource.app.url",()->System.getProperty("crashDb","jdbc:h2:file:"+ROOT.resolve("db")+";WRITE_DELAY=0"));
@@ -202,7 +205,7 @@ class StageExecutionTest {
     void rolledBackPipelineNeverDispatchesItsStage() throws Exception {
         createBranchPipeline();
         var id=startPipeline();
-        assertThat(pipelineRuns.stages(id)).hasSize(1);
+        assertThat(pipelineRuns.stages(id)).isEmpty();
         verify(coordinator,never()).dispatch(any());
         org.springframework.test.context.transaction.TestTransaction.flagForRollback();
         org.springframework.test.context.transaction.TestTransaction.end();
@@ -210,10 +213,23 @@ class StageExecutionTest {
         verify(coordinator,never()).dispatch(any());
     }
 
+    @Test void eventsAdvanceBranchesAndJoinWithoutScheduler() throws Exception {
+        createBranchPipeline();
+        var id=startPipeline();
+        for(int i=0;i<400 && "RUNNING".equals(pipelineRuns.run(id).status());i++) Thread.sleep(50);
+        assertThat(pipelineRuns.run(id).status()).isEqualTo("SUCCEEDED");
+        assertThat(pipelineRuns.stages(id)).extracting(s->s.stageNodeId()).containsExactlyInAnyOrder("A","B","C","D");
+        assertThat(pipelineRuns.outputs(id)).hasSize(1);
+    }
+
     @Test void resumesPipelineBranchesWithoutDuplicatingTheJoin() throws Exception {
         createBranchPipeline();
+        // 접수 커밋 직후 첫 워커 제출만 유실시킨다.
+        doNothing().doCallRealMethod().when(coordinator).dispatch(any());
         jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
         var id=startPipeline("\"useGpu\":false,");
+        assertThat(pipelineRuns.stages(id)).isEmpty();
+        assertThat(pipelineRuns.recoverable()).extracting(r->r.pipelineRunId()).contains(id);
         assertThat(jdbc.queryForObject("SELECT use_gpu FROM pipeline_run WHERE pipeline_run_id=?",Boolean.class,id)).isFalse();
         var initial=com.imageaiplatform.pipeline.domain.PipelineExecutionContext.from(pipelineRuns.run(id),pipelineRuns.inputs(id));
         assertThat(initial.inputArtifacts()).containsValue(input);
@@ -250,7 +266,6 @@ class StageExecutionTest {
         var id=startPipeline();
         String state="RUNNING";
         for(int i=0;i<400&&"RUNNING".equals(state);i++) {
-            pipelineExecution.recoverPending();
             state=jdbc.queryForObject("SELECT status FROM pipeline_run WHERE pipeline_run_id=?",String.class,id);
             if("RUNNING".equals(state))Thread.sleep(50);
         }
@@ -526,7 +541,7 @@ class StageExecutionTest {
         jdbc.update("INSERT INTO java_instance(instance_id,host_id,pid,process_started_at) VALUES('jvm','host',123,?)",at);
         var device=new Device("device","GPU",4096L,"ACTIVE",at,at,"0","0");
         leases.insertDevice(device);
-        assertThat(leases.lockDevice("device")).isEqualTo(device);
+        assertThat(leases.lockAvailable(java.util.List.of(new GpuDiscovery.Candidate("device","GPU",4096L)))).isEqualTo(device);
         runDao.insertRunRow(new RunRow("r","sv","a","RUNNING",null,at,null,at,at,"owner","owner","NATIVE"));
         var cpu=new ProcessorRunRow("p1","r","n1","pv","RUNNING","{}",null,null,at,at,"owner","owner",null);
         var waiting=new ProcessorRunRow("p2","r","n2","pv","WAITING","{}","jvm",at.plusHours(1),at,at,"owner","owner",null);
