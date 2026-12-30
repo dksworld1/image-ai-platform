@@ -17,6 +17,7 @@
 | `viewport_x` | `DECIMAL(18,4)` | 불가 | `없음` |
 | `viewport_y` | `DECIMAL(18,4)` | 불가 | `없음` |
 | `viewport_zoom` | `DECIMAL(18,4)` | 불가 | `없음` |
+| `description` | `VARCHAR(2000)` | 허용 | `없음` |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | 불가 | `CURRENT_TIMESTAMP` |
 | `created_by` | `VARCHAR(100)` | 불가 | `'0'` |

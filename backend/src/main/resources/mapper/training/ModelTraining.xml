@@ -25,6 +25,7 @@
 <arg column="updated_by" javaType="java.lang.String"/>
 <arg column="use_gpu" javaType="java.lang.Boolean"/>
 <arg column="pipeline_run_id" javaType="java.lang.String"/>
+<arg column="pipeline_version_id" javaType="java.lang.String"/>
 </constructor></resultMap>
 <resultMap id="Item" type="com.imageaiplatform.training.domain.ModelTraining$Item"><constructor>
 <idArg column="run_id" resultMap="Run" javaType="com.imageaiplatform.training.domain.ModelTraining$Run"/>
@@ -34,24 +35,49 @@
 <arg column="label_version_number" javaType="java.lang.Integer"/>
 <arg column="stage_name" javaType="java.lang.String"/>
 <arg column="stage_version_number" javaType="java.lang.Integer"/>
+<arg column="pipeline_name" javaType="java.lang.String"/>
+<arg column="pipeline_version_number" javaType="java.lang.Integer"/>
 </constructor></resultMap>
+<insert id="insertInput">
+INSERT INTO model_training_run_input(run_id,pipeline_input_id,source_type,artifact_id,dataset_id,version_id,dataset_kind,label_version_id,created_at,updated_at,created_by,updated_by)
+VALUES(#{runId},#{pipelineInputId},#{source},#{artifactId,jdbcType=VARCHAR},#{datasetId,jdbcType=VARCHAR},#{versionId,jdbcType=VARCHAR},
+       #{kind,jdbcType=VARCHAR},#{labelVersionId,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})
+</insert>
+<select id="inputs" resultType="com.imageaiplatform.training.domain.ModelTraining$Input">
+SELECT i.run_id AS runId,i.pipeline_input_id AS pipelineInputId,p.input_name AS portName,i.source_type AS source,
+       i.artifact_id AS artifactId,i.dataset_id AS datasetId,i.version_id AS versionId,i.dataset_kind AS kind,
+       i.label_version_id AS labelVersionId,i.created_at AS createdAt,i.updated_at AS updatedAt,i.created_by AS createdBy,i.updated_by AS updatedBy
+FROM model_training_run_input i JOIN pipeline_input p ON p.pipeline_input_id=i.pipeline_input_id
+WHERE i.run_id=#{value} ORDER BY p.input_name
+</select>
+<update id="resolveInput">
+UPDATE model_training_run_input SET artifact_id=#{artifact},updated_at=#{now},updated_by=#{actor}
+WHERE run_id=#{id} AND pipeline_input_id=#{port} AND artifact_id IS NULL
+AND EXISTS (SELECT 1 FROM model_training_run WHERE run_id=#{id} AND status='PREPARING'
+            AND preparation_id=#{preparation} AND preparation_deadline_at &gt; #{now})
+</update>
 <insert id="insert">
 INSERT INTO model_training_run(run_id,workspace_id,name,dataset_id,dataset_version_id,label_version_id,
     label_artifact_id,image_artifact_id,stage_version_id,stage_run_id,status,
     preparing_instance_id,preparation_id,preparation_deadline_at,error,started_at,finished_at,
-    created_at,updated_at,created_by,updated_by,use_gpu)
-VALUES(#{runId},#{workspaceId},#{name},#{datasetId},#{datasetVersionId},#{labelVersionId},
-    #{labelArtifactId},#{imageArtifactId,jdbcType=VARCHAR},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},
+    created_at,updated_at,created_by,updated_by,use_gpu,pipeline_version_id)
+VALUES(#{runId},#{workspaceId},#{name},#{datasetId,jdbcType=VARCHAR},#{datasetVersionId,jdbcType=VARCHAR},#{labelVersionId,jdbcType=VARCHAR},
+    #{labelArtifactId,jdbcType=VARCHAR},#{imageArtifactId,jdbcType=VARCHAR},#{stageVersionId},#{stageRunId,jdbcType=VARCHAR},#{status},
     #{preparingInstanceId,jdbcType=VARCHAR},#{preparationId,jdbcType=VARCHAR},#{preparationDeadlineAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
     #{error,jdbcType=VARCHAR},#{startedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},
-    #{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{useGpu,jdbcType=BOOLEAN})
+    #{createdAt},#{updatedAt},#{createdBy},#{updatedBy},#{useGpu,jdbcType=BOOLEAN},#{pipelineVersionId,jdbcType=VARCHAR})
 </insert>
 <update id="update">UPDATE model_training_run SET status=#{status},stage_run_id=#{stageRunId,jdbcType=VARCHAR},error=#{error,jdbcType=VARCHAR},
 finished_at=#{finishedAt,jdbcType=TIMESTAMP_WITH_TIMEZONE},updated_at=#{now},updated_by=#{actor}
 WHERE run_id=#{id} AND status IN ('QUEUED','RUNNING')</update>
-<sql id="items">SELECT r.*,d.name AS dataset_name,v.version_number AS dataset_version_number,l.name AS label_name,l.version_number AS label_version_number,s.name AS stage_name,sv.version_no AS stage_version_number
-FROM model_training_run r JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version v ON v.version_id=r.dataset_version_id
-JOIN dataset_label_version l ON l.label_version_id=r.label_version_id JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id</sql>
+<sql id="items">SELECT r.*,d.name AS dataset_name,v.version_number AS dataset_version_number,l.name AS label_name,l.version_number AS label_version_number,s.name AS stage_name,sv.version_no AS stage_version_number,
+       p.name AS pipeline_name,pv.version_no AS pipeline_version_number
+FROM model_training_run r LEFT JOIN dataset d ON d.dataset_id=r.dataset_id LEFT JOIN dataset_version v ON v.version_id=r.dataset_version_id
+LEFT JOIN pipeline_version pv ON pv.pipeline_version_id=r.pipeline_version_id LEFT JOIN pipeline p ON p.pipeline_id=pv.pipeline_id
+LEFT JOIN pipeline_input lp ON lp.pipeline_version_id=r.pipeline_version_id AND lp.input_name='labels'
+LEFT JOIN model_training_run_input li ON li.run_id=r.run_id AND li.pipeline_input_id=lp.pipeline_input_id
+LEFT JOIN dataset_label_version l ON l.label_version_id=COALESCE(r.label_version_id,li.label_version_id)
+JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id</sql>
 <select id="run" resultMap="Run">SELECT * FROM model_training_run WHERE run_id=#{value}</select>
 <select id="item" resultMap="Item"><include refid="items"/> WHERE r.run_id=#{value}</select>
 <select id="list" resultMap="Item"><include refid="items"/> WHERE r.workspace_id=#{value} ORDER BY r.created_at DESC,r.run_id</select>
@@ -85,7 +111,7 @@ s.name AS stage_name,sv.version_no AS stage_version_number,a.created_at AS model
 FROM model_training_run r <include refid="outputJoin"/> AND o.output_name='model'
 JOIN artifact a ON a.artifact_id=o.artifact_id AND a.status='AVAILABLE'
 JOIN stage_version sv ON sv.stage_version_id=r.stage_version_id JOIN stage s ON s.stage_id=sv.stage_id
-JOIN dataset d ON d.dataset_id=r.dataset_id JOIN dataset_version dv ON dv.version_id=r.dataset_version_id
+LEFT JOIN dataset d ON d.dataset_id=r.dataset_id LEFT JOIN dataset_version dv ON dv.version_id=r.dataset_version_id
 WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DESC,a.artifact_id
 </select>
   <select id="lockRun" resultMap="Run" useCache="false" flushCache="true">
@@ -111,7 +137,7 @@ WHERE r.workspace_id=#{value} AND r.status='SUCCEEDED' ORDER BY a.created_at DES
   </select>
   <select id="trainingVersion" resultType="string">
     SELECT p.pipeline_version_id FROM model_training_run t JOIN pipeline_run p ON p.pipeline_run_id=t.pipeline_run_id
-    WHERE t.workspace_id=#{workspaceId} AND t.created_by=#{createdBy}
+    WHERE t.workspace_id=#{workspaceId} AND t.created_by=#{createdBy} AND t.pipeline_version_id IS NULL
     ORDER BY CASE WHEN t.stage_version_id=#{stageVersionId} THEN 0 ELSE 1 END, p.created_at DESC
     FETCH FIRST 1 ROW ONLY
   </select>

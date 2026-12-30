@@ -7,7 +7,7 @@ import java.time.OffsetDateTime;
 public final class PipelineRows {
     private PipelineRows() {}
     public record PipelineRow(String pipelineId, String workspaceId, String name, String description, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
-    public record VersionRow(String pipelineVersionId, String pipelineId, Integer versionNo, String status, Long revision, BigDecimal viewportX, BigDecimal viewportY, BigDecimal viewportZoom, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
+    public record VersionRow(String pipelineVersionId, String pipelineId, Integer versionNo, String status, Long revision, BigDecimal viewportX, BigDecimal viewportY, BigDecimal viewportZoom, String description, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record NodeRow(String stageNodeId, String pipelineVersionId, String clientKey, String stageVersionId, String label, BigDecimal positionX, BigDecimal positionY, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record InputRow(String pipelineInputId, String pipelineVersionId, String inputName, String description, BigDecimal positionX, BigDecimal positionY, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}
     public record EdgeRow(String edgeId, String pipelineVersionId, String sourceStageNodeId, String sourceStageOutputId, String targetStageNodeId, String targetStageInputId, OffsetDateTime createdAt, OffsetDateTime updatedAt, String createdBy, String updatedBy) {}

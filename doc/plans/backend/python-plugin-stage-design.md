@@ -37,16 +37,17 @@ app:
 
 - `level`은 DEBUG, INFO, WARNING, ERROR, CRITICAL 중 하나입니다.
 - `maxFileSizeMiB`는 양의 정수입니다. 한 번에 받은 데이터가 남은 공간보다 크면 바이트 단위로 나눠 다음 파일에 이어 씁니다.
-- `maxTotalSizeMiB`는 한 시도의 stdout·stderr 파일을 합산합니다. 미지정 또는 null이면 용량에 따른 삭제 없이 분할만 합니다. 유한한 경우 양의 정수로 지정하고 한도 내에서 가장 오래된 닫힌 파일부터 삭제하는 방안을 제안합니다. 열린 파일만으로 한도를 넘길 때는 기록 중인 파일을 먼저 분할합니다. 분할 크기보다 작은 총한도는 거부합니다.
+- `maxTotalSizeMiB`는 한 시도의 stdout·stderr·supervisor 파일을 합산합니다. 미지정 또는 null이면 용량에 따른 삭제 없이 분할만 합니다. 한도가 있으면 가장 오래된 닫힌 파일부터 삭제합니다. 열린 파일만 남으면 기록 중인 파일을 먼저 분할하고, 해당 파일이 비어 있으면 가장 큰 파일을 분할합니다. 분할 크기보다 작은 총한도는 거부합니다.
 
 ### 실행과 수집
 
-1. Supervisor는 시도별 작업 디렉터리 아래 `logs/`에 `stdout.000001.log`, `stderr.000001.log` 순으로 파일 경로를 정합니다. Runner를 `python -u`로 시작하고 stdout과 stderr에 각각 파이프를 연결합니다.
+1. Supervisor는 시도별 `logs/supervisor.000001.log`에 시도와 그룹 ID, PID, 스트림 수집 결과, 종료 코드와 자체 예외 Traceback을 기록합니다. Runner를 `python -X utf8 -u`로 시작하고 stdout과 stderr를 각각 `logs/stdout.000001.log`, `logs/stderr.000001.log`에 수집합니다.
 2. 두 스트림을 동시에 고정 크기 바이트 블록으로 읽습니다. 분할과 전체 용량 계산은 두 스트림 간에 동기화합니다. 종료 시 남은 출력을 배출하고 파일을 닫은 뒤 [종료 기록 계약](gpu-lease-design.md#종료-기록과-기한-판정)에 따라 exit.json을 원자적으로 게시합니다.
 3. Runner는 요청을 읽고 플러그인 import 전에 루트 로거를 한 번 초기화합니다. 잘못된 레벨은 실행 전에 오류로 알립니다. 지정 레벨 이상에서 `WARNING`까지는 stdout, `ERROR` 이상은 stderr로 한 번씩 출력합니다. 플러그인은 기본 설정을 상속하는 `logging.getLogger(__name__)`을 사용할 수 있습니다.
 4. `print()`는 레벨과 무관하게 stdout에 기록합니다. `file=sys.stderr`를 지정하면 stderr에 기록합니다. 플러그인이 직접 구성한 별도 핸들러는 공통 설정과 다르게 동작할 수 있습니다.
 
-구현 시 import 시점 로그, 레벨 필터, `print()`, 하위 프로세스의 동시 대량 출력과 JVM 종료 후 기록을 검증합니다. 총한도 미설정 시 분할 파일을 스트림별로 연결해 원본 바이트와 대조합니다. 유한한 경우 합산 한도와 삭제 순서를 확인합니다.
+5. Runner는 플러그인 로드, 실행, 출력 검증과 결과 저장을 INFO로 남깁니다. 예외 요약과 Traceback은 stderr로 보냅니다. Supervisor는 Runner 실패 시 stderr 끝 4 KiB에서 마지막 줄을 최대 1,500자로 잘라 `exit.json`의 오류에 포함합니다. Java는 종료 증거와 기한을 검증한 뒤 실패 사유를 보존합니다.
+6. Supervisor 자체 예외는 외부 stderr에도 남깁니다. Windows 네이티브 실행은 시도 폴더의 `supervisor.stderr.log`를 사용합니다. 이 비상 파일은 분할 저장소 밖에 있습니다. Docker 실행은 실패 또는 시간 초과로 종료된 컨테이너를 삭제하기 전에 마지막 64줄 중 stderr를 최대 64 KiB까지 Java 앱 로그에 남깁니다.
 
 ### 로그 오류와 시간 초과
 

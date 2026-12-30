@@ -84,10 +84,19 @@ public class ModelTrainingService {
         return result;
     }
     @PreAuthorize("@authorizationService.hasPermission('model:training:run')")
+    public List<com.imageaiplatform.artifact.domain.Artifact> artifacts(String workspaceId){
+        return artifacts.artifacts(workspaceId).stream().filter(a->"AVAILABLE".equals(a.status())).toList();
+    }
+    @PreAuthorize("@authorizationService.hasPermission('model:training:run')")
     public Item start(Request request){
-        require(request!=null&&request.workspaceId()!=null&&request.datasetId()!=null&&request.datasetVersionId()!=null&&request.labelVersionId()!=null&&request.stageVersionId()!=null,"데이터셋·이미지 버전·연관 라벨·학습 스테이지를 선택해 주세요.");
+        require(request!=null&&request.workspaceId()!=null,"워크스페이스를 선택해 주세요.");
+        if(request.pipelineVersionId()==null)
+            require(request.inputs()==null && request.datasetId()!=null&&request.datasetVersionId()!=null&&request.labelVersionId()!=null&&request.stageVersionId()!=null,"학습 파이프라인과 입력을 선택해 주세요.");
+        else require(request.stageVersionId()==null && request.datasetId()==null && request.datasetVersionId()==null && request.labelVersionId()==null,
+                "파이프라인 입력은 포트별로 지정해 주세요.");
         var actor=actor();
-        for(var permission:List.of("stage:execution:run","stage:execution:read","stage:definition:read","dataset:version:read",
+        if(request.pipelineVersionId()==null)authorization.requirePermission(actor,"dataset:version:read");
+        for(var permission:List.of("stage:execution:run","stage:execution:read","stage:definition:read",
                 "pipeline:definition:read","pipeline:artifact:read","pipeline:artifact:create","pipeline:artifact:update"))authorization.requirePermission(actor,permission);
         var name=request.name()==null?"모델 학습":request.name().trim();require(!name.isBlank()&&name.length()<=200,"학습 이름은 1~200자여야 합니다.");
         log.debug("[실행] 학습 요청 검증 및 라벨 스냅샷 준비 | 장치 선택={}",
@@ -111,12 +120,12 @@ public class ModelTrainingService {
         }
         while(true) {
         try{
-            log.debug("[실행] 이미지 아티팩트 준비 시작 | trainingRunId={} datasetVersionId={}",run.runId(),run.datasetVersionId());
-            var image=inputPreparation.prepareImages(run, claim);
-            log.debug("[실행] 학습 입력 준비 완료 | trainingRunId={} imageArtifactId={} labelArtifactId={}",
-                    run.runId(),image,run.labelArtifactId());
-            var request=new PipelineExecution.Request(Map.of("images",image,"labels",run.labelArtifactId()),run.useGpu());
-            var result=pipelineEngine.startLinked(null,()->trainingVersion(run),request,id->{
+            var inputs=run.pipelineVersionId()==null
+                    ?Map.of("images",inputPreparation.prepareImages(run,claim),"labels",run.labelArtifactId())
+                    :inputPreparation.prepareInputs(run,claim);
+            log.debug("[실행] 학습 입력 준비 완료 | trainingRunId={} pipelineVersionId={} inputs={}",run.runId(),run.pipelineVersionId(),inputs);
+            var request=new PipelineExecution.Request(inputs,run.useGpu());
+            var result=pipelineEngine.startLinked(null,()->run.pipelineVersionId()==null?trainingVersion(run):run.pipelineVersionId(),request,id->{
                 var values=preparation.values(run.runId(),run.createdBy(),claim);
                 values.put("pipeline",id);
                 if(dao.linkPipeline(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
@@ -175,7 +184,7 @@ public class ModelTrainingService {
         var outputs=new ArrayList<PipelineDefinition.Output>();
         for(var port:stageDao.outputs(run.stageVersionId()))
             outputs.add(new PipelineDefinition.Output(port.outputName(),"train",port.outputName(),position(720,60+outputs.size()*150)));
-        var graph=new PipelineDefinition(1,draft.version().revision(),draft.definition().viewport(),
+        var graph=new PipelineDefinition(1,draft.version().revision(),draft.version().description(),draft.definition().viewport(),
                 List.of(new PipelineDefinition.Input("images","images",null,position(40,60)),
                         new PipelineDefinition.Input("labels","labels",null,position(40,220))),
                 List.of(new PipelineDefinition.StageNode("train",run.stageVersionId(),"모델 학습",position(360,100))),
@@ -193,8 +202,10 @@ public class ModelTrainingService {
     }
 
     private void syncPipeline(Run run,PipelineExecution.Run pipeline){
+        if("RUNNING".equals(pipeline.status()) && run.stageRunId()!=null)return;
         var stages=pipelineRuns.stages(pipeline.pipelineRunId());
-        var stage=stages.isEmpty()?null:stages.getFirst();
+        var modelNode=inputPreparation.modelNode(pipeline.pipelineVersionId());
+        var stage=stages.stream().filter(s->modelNode.equals(s.stageNodeId())).findFirst().orElse(null);
         var error=stage!=null && "FAILED".equals(stage.status()) && stage.error()!=null?stage.error():pipeline.error();
         if(!"RUNNING".equals(pipeline.status()) || (stage!=null && run.stageRunId()==null)){
             if(!update(run,pipeline.status(),stage==null?null:stage.runId(),error,pipeline.finishedAt()))return;
@@ -232,7 +243,7 @@ public class ModelTrainingService {
             for(var file:artifacts.files(output.artifactId()))
                 files.add(new FileItem(output.portName(),output.artifactId(),file.fileId(),file.internalName(),file.sizeBytes()));
         }
-        return new Detail(item,execution,files);
+        return new Detail(item,execution,files,dao.inputs(id));
     }
     @PreAuthorize("@authorizationService.hasPermission('model:training:read')")
     public ArtifactService.FileContent output(String id,String artifactId,String fileId){

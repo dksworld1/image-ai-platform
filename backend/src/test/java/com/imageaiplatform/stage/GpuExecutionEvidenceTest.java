@@ -57,6 +57,10 @@ class GpuExecutionEvidenceTest {
                 {"attemptId":"attempt","executionGroupId":"group","status":"SUCCEEDED","exitCode":0,
                  "startedAt":"2026-12-24T00:00:00Z","finishedAt":"2026-12-24T00:00:10Z","logCompleted":true}
                 """;
+        Files.writeString(exit,json.replace("SUCCEEDED","FAILED")
+                .replace("\"logCompleted\":true","\"logCompleted\":false,\"error\":\"LOG_FAILED: OSError: disk full\""));
+        assertThat(evidence.inspect(attempt,lease,"python",now.plusSeconds(11)).reason()).isEqualTo("LOG_FAILED: OSError: disk full");
+        Files.delete(exit);
         Files.createDirectory(exit);
         assertThat(evidence.inspect(attempt,lease,"python",now).stopped()).isFalse();
         Files.delete(exit);

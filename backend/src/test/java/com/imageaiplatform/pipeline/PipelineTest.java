@@ -87,6 +87,30 @@ class PipelineTest {
         assertThat(next.at("/definition/stageNodes")).isEqualTo(d.at("/definition/stageNodes"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_stage_node",Integer.class)).isEqualTo(4);
     }
+    @Test void copiesPublishedGraphIntoIndependentDrafts()throws Exception{
+        var initial=parse(mvc.perform(post("/api/pipelines").header("Authorization",bearer("owner")).contentType("application/json")
+                .content("{\"workspaceId\":\"a\",\"name\":\"전처리\",\"description\":\"최초 설명\"}"))
+                .andExpect(jsonPath("$.version.description").value("최초 설명")).andReturn().getResponse().getContentAsString());
+        var d=save(initial,definition(0).replaceFirst("\\{","{\"versionDescription\":\"공개 설명\","));
+        mvc.perform(post(path(d)+"/publish").header("Authorization",bearer("owner")).contentType("application/json")
+                .content("{\"expectedRevision\":1}")).andExpect(status().isOk());
+        d=parse(mvc.perform(get(path(d)).header("Authorization",bearer("owner"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        var url="/api/pipelines/"+d.at("/pipeline/pipelineId").asText()+"/versions";
+        var body="{\"baseVersionId\":\""+d.at("/version/pipelineVersionId").asText()+"\"}";
+        for(int i=2;i<=3;i++){
+            var copy=parse(mvc.perform(post(url).header("Authorization",bearer("owner")).contentType("application/json").content(body))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.version.versionNo").value(i))
+                    .andExpect(jsonPath("$.version.status").value("DRAFT")).andReturn().getResponse().getContentAsString());
+            assertThat(copy.at("/version/description").asText()).isEqualTo("공개 설명");
+            assertThat(copy.at("/pipeline/description").asText()).isEqualTo("최초 설명");
+            for(var field:java.util.List.of("stageNodes","stageEdges","inputs","inputBindings","outputs","viewport"))
+                assertThat(copy.at("/definition/"+field)).isEqualTo(d.at("/definition/"+field));
+            if(i==2)save(copy,definition(0).replace("첫 처리","편집본"));
+        }
+        assertThat(jdbc.queryForList("SELECT n.label FROM pipeline_stage_node n JOIN pipeline_version v ON v.pipeline_version_id=n.pipeline_version_id WHERE n.client_key='one' ORDER BY v.version_no",String.class))
+                .containsExactly("첫 처리","편집본","첫 처리");
+    }
     @Test void rejectsInvalidGraphsAndKeepsExistingDefinition()throws Exception{
         var d=save(create(),definition(0));
         var invalid=java.util.List.of(

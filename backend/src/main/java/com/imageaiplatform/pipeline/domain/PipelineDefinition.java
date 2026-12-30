@@ -5,7 +5,7 @@ import java.util.List;
 import com.imageaiplatform.pipeline.domain.PipelineRows.*;
 
 /** 캔버스 라이브러리에 의존하지 않는 정의 계약입니다. */
-public record PipelineDefinition(Integer schemaVersion, Long expectedRevision, Viewport viewport,
+public record PipelineDefinition(Integer schemaVersion, Long expectedRevision, String versionDescription, Viewport viewport,
         List<Input> inputs, List<StageNode> stageNodes, List<Edge> stageEdges,
         List<Binding> inputBindings, List<Output> outputs) {
     public record Position(BigDecimal x, BigDecimal y) {}

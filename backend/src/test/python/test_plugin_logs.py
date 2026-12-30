@@ -29,7 +29,7 @@ class LogStoreTest(unittest.TestCase):
     def test_concurrent_writes_preserve_every_byte_across_segments(self):
         store = self.open_store()
         self.assertEqual(sorted(path.name for path in self.root.iterdir()),
-                         ["stderr.000001.log", "stdout.000001.log"])
+                         ["stderr.000001.log", "stdout.000001.log", "supervisor.000001.log"])
         stdout = bytes(range(256)) * 8192 + b"stdout tail"
         stderr = bytes(reversed(range(256))) * 4096 + b"stderr tail"
         with ThreadPoolExecutor(max_workers=2) as workers:
@@ -54,9 +54,17 @@ class LogStoreTest(unittest.TestCase):
         store.close()
 
         segments = {path.name: path.stat().st_size for path in self.root.iterdir()}
-        self.assertEqual(segments, {"stderr.000002.log": MIB // 4,
+        self.assertEqual(segments, {"supervisor.000001.log": 0, "stderr.000002.log": MIB // 4,
                                     "stdout.000001.log": MIB,
                                     "stdout.000002.log": MIB - MIB // 4 + 4})
+
+    def test_supervisor_shares_rotation_and_total_limit(self):
+        store = self.open_store(total_limit=1)
+        store.write("stdout", b"x" * MIB)
+        store.write("supervisor", b"s" * MIB + b"tail")
+        store.close()
+        self.assertEqual(sum(p.stat().st_size for p in self.root.iterdir()), 4)
+        self.assertEqual((self.root / "supervisor.000002.log").read_bytes(), b"tail")
 
     def test_total_limit_rotates_writing_stream_when_only_open_segments_remain(self):
         store = self.open_store(total_limit=1)
@@ -95,10 +103,11 @@ class LogStoreTest(unittest.TestCase):
                 self.open_store()
         self.assertTrue(stdout.closed)
 
-    def test_storage_failures_propagate_and_both_streams_are_closed(self):
+    def test_storage_failures_propagate_and_all_streams_are_closed(self):
         stdout = io.BytesIO()
         stderr = io.BytesIO()
-        with patch.object(Path, "open", side_effect=[stdout, stderr]):
+        supervisor = io.BytesIO()
+        with patch.object(Path, "open", side_effect=[stdout, stderr, supervisor]):
             store = self.open_store()
         with patch.object(stdout, "write", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
@@ -107,6 +116,7 @@ class LogStoreTest(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "close failed"):
                 store.close()
         self.assertTrue(stdout.closed)
+        self.assertTrue(supervisor.closed)
 
 
 if __name__ == "__main__":

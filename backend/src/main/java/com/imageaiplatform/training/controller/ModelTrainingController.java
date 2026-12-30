@@ -13,6 +13,7 @@ public class ModelTrainingController {
     private final ModelTrainingService service;
     public ModelTrainingController(ModelTrainingService service){this.service=service;}
     @GetMapping("/stages") public List<StageChoice> stages(@RequestParam String workspaceId){return service.stages(workspaceId);}
+    @GetMapping("/artifacts") public List<com.imageaiplatform.artifact.domain.Artifact> artifacts(@RequestParam String workspaceId){return service.artifacts(workspaceId);}
     @PostMapping("/runs") @ResponseStatus(HttpStatus.ACCEPTED) public Item start(@RequestBody Request request){return service.start(request);}
     @GetMapping("/runs") public List<Item> list(@RequestParam String workspaceId){return service.list(workspaceId);}
     @GetMapping("/runs/{id}") public Detail detail(@PathVariable String id){return service.detail(id);}

@@ -71,7 +71,7 @@ class ModelTrainingTest {
     String token(String user){return "Bearer "+tokens.issue(user).value();}
     @BeforeEach void setup()throws Exception{
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"model_training_run","pipeline_run_output","pipeline_run_input","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_image_label","dataset_label_image","dataset_label_definition","dataset_label_version","dataset_label_set","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"model_training_run_input","model_training_run","pipeline_run_output","pipeline_run_input","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_image_label","dataset_label_image","dataset_label_definition","dataset_label_version","dataset_label_set","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('all','All')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'all',permission_code FROM auth_permission");
         for(var user:List.of("owner","outsider","unprivileged")){
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -111,6 +111,79 @@ class ModelTrainingTest {
         do{value=detail(id);if(List.of("SUCCEEDED","FAILED").contains(value.at("/item/run/status").asText()))return value;Thread.sleep(30);}while(System.nanoTime()<deadline);
         throw new AssertionError("Training did not complete: "+value);
     }
+    @Test void publishedPipelineConvertsInputsAndReusesArtifacts()throws Exception {
+        Files.writeString(barrier.resolve("release"),"ready");
+        var first=completed(start().at("/run/runId").asText());
+        assertThat(first.at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        var pv=jdbc.queryForObject("SELECT pipeline_version_id FROM pipeline_version",String.class);
+        var request="""
+                {"workspaceId":"space","name":"Selected pipeline","pipelineVersionId":"%s","useGpu":false,"inputs":{
+                "images":{"source":"dataset","datasetId":"d","versionId":"%s","kind":"images"},
+                "labels":{"source":"labels","datasetId":"d","versionId":"%s","labelVersionId":"%s"}}}
+                """.formatted(pv,version,version,label);
+        mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner")).contentType("application/json")
+                .content(request.replace("\"images\":","\"unknown\":"))).andExpect(status().isBadRequest());
+        for(int i=0;i<2;i++){
+            var item=json.readTree(mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner"))
+                    .contentType("application/json").content(request)).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString());
+            String id=item.at("/run/runId").asText();
+            var result=completed(id);
+            assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+            assertThat(result.at("/item/run/name").asText()).isEqualTo("Selected pipeline");
+            assertThat(result.at("/inputs").size()).isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM model_training_run_input i JOIN model_training_run r ON r.run_id=i.run_id "+
+                    "JOIN pipeline_run_input p ON p.pipeline_run_id=r.pipeline_run_id AND p.pipeline_input_id=i.pipeline_input_id AND p.artifact_id=i.artifact_id "+
+                    "JOIN pipeline_run pr ON pr.pipeline_run_id=p.pipeline_run_id WHERE r.run_id=? AND pr.pipeline_version_id=?",Integer.class,id,pv)).isEqualTo(2);
+            var refs=training.inputs(id);
+            if(i==1)for(var ref:refs)assertThat(request).contains(ref.artifactId());
+            request="""
+                    {"workspaceId":"space","name":"Selected pipeline","pipelineVersionId":"%s","inputs":{
+                    "images":{"source":"artifact","artifactId":"%s"},"labels":{"source":"artifact","artifactId":"%s"}}}
+                    """.formatted(pv,refs.get(0).artifactId(),refs.get(1).artifactId());
+        }
+        assertThat(training.models("space")).hasSize(3);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_version",Integer.class)).isOne();
+        mvc.perform(get("/api/model-training/artifacts?workspaceId=space").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].artifactId").exists());
+        // 같은 공개 스테이지를 두 번 배치한 파이프라인에서 세 가지 원본을 함께 사용한다.
+        var path="/api/pipelines/"+jdbc.queryForObject("SELECT pipeline_id FROM pipeline",String.class)+"/versions";
+        var draft=json.readTree(mvc.perform(post(path).header("Authorization",token("owner")).contentType("application/json")
+                .content("{\"baseVersionId\":\""+pv+"\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var graph=(com.fasterxml.jackson.databind.node.ObjectNode)draft.get("definition");
+        graph.withArray("inputs").addObject().put("key","validation").put("name","validation").set("position",graph.at("/inputs/0/position"));
+        graph.withArray("stageNodes").addObject().put("key","other").put("label","Other").put("stageVersionId","sv").set("position",graph.at("/stageNodes/0/position"));
+        graph.withArray("inputBindings").addObject().put("inputKey","validation").put("targetStageNodeKey","other").put("targetPort","images");
+        graph.withArray("inputBindings").addObject().put("inputKey","labels").put("targetStageNodeKey","other").put("targetPort","labels");
+        String next=draft.at("/version/pipelineVersionId").asText();
+        mvc.perform(put(path+"/"+next+"/definition").header("Authorization",token("owner")).contentType("application/json")
+                .content(graph.toString())).andExpect(status().isOk());
+        mvc.perform(post(path+"/"+next+"/publish").header("Authorization",token("owner")).contentType("application/json")
+                .content("{\"expectedRevision\":1}")).andExpect(status().isOk());
+        String existing=json.readTree(request).at("/inputs/images/artifactId").asText();
+        var mixed="""
+                {"workspaceId":"space","name":"Mixed","pipelineVersionId":"%s","inputs":{
+                "images":{"source":"dataset","datasetId":"d","versionId":"%s","kind":"images"},
+                "labels":{"source":"labels","datasetId":"d","versionId":"%s","labelVersionId":"%s"},
+                "validation":{"source":"artifact","artifactId":"%s"}}}
+                """.formatted(next,version,version,label,existing);
+        var accepted=json.readTree(mvc.perform(post("/api/model-training/runs").header("Authorization",token("owner"))
+                .contentType("application/json").content(mixed)).andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString());
+        var result=completed(accepted.at("/run/runId").asText());
+        assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(result.at("/inputs/2/artifactId").asText()).isEqualTo(existing);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run WHERE pipeline_run_id=?",Integer.class,result.at("/item/run/pipelineRunId").asText())).isEqualTo(2);
+    }
+    @Test void preparesFilesOrCombinedDataset() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated("owner",null,List.of()));
+        try {
+            for(var kind:List.of("files","both")){
+                var id=datasetArtifacts.create("space","d",version,kind);
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact_file WHERE artifact_id=?",Integer.class,id))
+                        .isEqualTo(kind.equals("files")?1:3);
+            }
+        } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+    }
     @Test void resumesPreparedImagesWithoutRecreatingThem()throws Exception {
         var now=OffsetDateTime.now();
         var current=instances.current();
@@ -125,7 +198,7 @@ class ModelTrainingTest {
             labels=labelArtifacts.create("space","d",version,label).artifactId();
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
         training.insert(new Run("partial","space","Learning","d",version,label,labels,images,"sv",null,"PREPARING",
-                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner",null,null));
+                "dead-preparer","new-claim",now.plusMinutes(5),null,null,null,now,now,"owner","owner",null,null,null));
         assertThat(training.setImage(Map.of("id","partial","artifact",images,"preparation","old-claim",
                 "now",now,"actor","owner"))).isZero();
         long count=jdbc.queryForObject("SELECT COUNT(*) FROM artifact WHERE data_type='dataset'",Long.class);
@@ -145,7 +218,7 @@ class ModelTrainingTest {
                   ('image-snapshot','space','images','AVAILABLE',FALSE,?,?,'owner','owner')
             """,created,created,created,created);
         var run=new Run("preparing","space","Learning","d",version,label,"label-snapshot","image-snapshot","sv",null,"PREPARING",
-                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null,null);
+                instances.current().instanceId(),UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null,null,null);
         training.insert(run);
 
         assertThat(training.run(run.runId())).isEqualTo(run);

@@ -6,6 +6,9 @@ public interface ModelTrainingDao {
     List<com.imageaiplatform.training.domain.ModelCatalog.Choice> models(String workspaceId);
     List<Output> outputs(String runId);
     void insert(Run run);
+    void insertInput(Input input);
+    List<Input> inputs(String runId);
+    Integer resolveInput(Map<String,Object> values);
     Integer update(Map<String,Object> values);
     Run run(String runId);
     Run lockRun(String runId);

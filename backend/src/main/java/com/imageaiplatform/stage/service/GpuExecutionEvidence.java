@@ -94,10 +94,19 @@ public class GpuExecutionEvidence {
             boolean success=!timeout && "SUCCEEDED".equals(exit.status()) && Integer.valueOf(0).equals(exit.exitCode())
                     && Boolean.TRUE.equals(exit.logCompleted());
             return new Decision(true,success,timeout,exit.finishedAt(),
-                    success?"SUCCEEDED":timeout?"EXECUTION_TIMEOUT":"RUNNER_FAILED");
+                    success?"SUCCEEDED":timeout?"EXECUTION_TIMEOUT":failureReason(exit.error()));
         } catch(IOException | RuntimeException unavailable) {
             return unknown;
         }
+    }
+
+    private static String failureReason(String error) {
+        if(error==null || error.isBlank())return "RUNNER_FAILED";
+        String reason=error.replaceAll("\\p{Cntrl}", " ").strip();
+        // 종료 파일의 임의 문자열이 RESTARTING 등 내부 상태 코드로 해석되지 않도록 한다.
+        if(!reason.matches("(?s)(START_FAILED|LOG_FAILED|RUNNER_FAILED|RESULT_MISSING)(:.*)?"))
+            reason="RUNNER_FAILED: "+reason;
+        return reason.substring(0,Math.min(2000,reason.length()));
     }
 
     private boolean gpuClear(String uuid,AttemptRow attempt) throws IOException {

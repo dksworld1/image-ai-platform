@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+import traceback
 
 from plugin_logs import LogStore
 from plugin_runner import write_result
@@ -18,8 +19,13 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def record(logs, message, level="INFO"):
+    logs.write("supervisor", f"{utc_now()} {level} {message}\n".encode("utf-8", "backslashreplace"))
+
+
 def collect(runner, logs):
     failed = threading.Event()
+    tail = bytearray()
 
     def drain(stream, pipe):
         try:
@@ -27,6 +33,9 @@ def collect(runner, logs):
                 while data := pipe.read1(65536):
                     if not failed.is_set():
                         logs.write(stream, data)
+                        if stream == "stderr":
+                            tail.extend(data)
+                            del tail[:-4096]
         except Exception:
             failed.set()
             try:
@@ -43,7 +52,7 @@ def collect(runner, logs):
         stderr = readers.submit(drain, "stderr", runner.stderr)
         stdout.result()
         stderr.result()
-    return runner.wait()
+    return runner.wait(), tail.decode("utf-8", "replace").strip()
 
 
 def supervise(entry, attempt_id, group_id):
@@ -60,32 +69,48 @@ def supervise(entry, attempt_id, group_id):
     completed = False
     error = None
     runner = None
+    phase = "START_FAILED"
     try:
-        startup = None
-        if os.name == "nt":
-            from windows_job import assign_current, runner_startup_info
-            assign_current(group_id)
-            startup = runner_startup_info()
         request = json.loads(Path("request.json").read_text(encoding="utf-8"))
+        phase = "LOG_FAILED"
         logs = LogStore(Path("logs"), request["execution"]["logging"])
         try:
+            record(logs, f"Starting attempt={attempt_id} group={group_id} supervisorPid={os.getpid()}")
+            phase = "START_FAILED"
+            startup = None
+            if os.name == "nt":
+                from windows_job import assign_current, runner_startup_info
+                assign_current(group_id)
+                startup = runner_startup_info()
             runner = subprocess.Popen(
-                [sys.executable, "-u", str(Path(__file__).with_name("plugin_runner.py").resolve()),
+                [sys.executable, "-X", "utf8", "-u", str(Path(__file__).with_name("plugin_runner.py").resolve()),
                  "--entry", str(entry), "--request", "request.json", "--result", "result.json"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 startupinfo=startup, start_new_session=os.name == "posix")
-            code = collect(runner, logs)
+            phase = "LOG_FAILED"
+            record(logs, f"Runner started pid={runner.pid}")
+            code, stderr = collect(runner, logs)
+            if code != 0:
+                error = f"RUNNER_FAILED: exitCode={code}"
+                if stderr:
+                    error += ": " + stderr.splitlines()[-1][:1500]
+            elif not Path("result.json").is_file():
+                error = "RESULT_MISSING"
+            record(logs, f"Streams collected exitCode={code} result={error or 'SUCCEEDED'}",
+                   "ERROR" if error else "INFO")
+        except Exception:
+            if runner is not None and runner.poll() is None:
+                runner.kill()
+                code = runner.wait()
+            record(logs, f"{phase}\n{traceback.format_exc()}", "ERROR")
+            raise
         finally:
             logs.close()
         completed = True
-        if code != 0:
-            error = "RUNNER_FAILED"
-        elif not Path("result.json").is_file():
-            error = "RESULT_MISSING"
     except Exception as failure:
-        if runner is not None:
-            code = runner.wait()
-        error = f"{'LOG_FAILED' if runner else 'START_FAILED'}: {type(failure).__name__}"
+        # 로그 저장소 초기화·쓰기·닫기까지 실패할 때는 외부 실행 환경으로 전달한다.
+        traceback.print_exc()
+        error = f"{phase}: {type(failure).__name__}: {failure}"[:1600]
 
     write_result(Path("exit.json"), {
         "attemptId": attempt_id, "executionGroupId": group_id,

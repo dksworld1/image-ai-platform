@@ -353,6 +353,9 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .stage-page-heading h1 { margin:0; } .stage-page-heading p { margin:6px 0 0; color:#64748b; }
 .stage-toolbar, .stage-create-form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .stage-toolbar label { display:flex; align-items:center; gap:6px; }
+.pipeline-version-description { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.pipeline-version-description textarea { flex: 1; min-width: 0; resize: vertical; }
+.pipeline-version-description textarea:read-only { background: var(--surface-subtle); }
 .stage-toolbar select { max-width:220px; } .stage-create-form input { flex:1; min-width:160px; }
 .stage-editor-body { display:flex; flex:1; min-height:480px; gap:12px; }
 .stage-canvas { flex:1; min-width:0; min-height:480px; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; background:#f8fafc; }
@@ -389,9 +392,9 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .model-training-page > * { flex-shrink: 0; }
 .model-training-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .model-training-heading label, .model-training-form label { display: flex; flex-direction: column; gap: 8px; }
-.model-training-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin: 16px 0; }
-.model-training-tabs button { border-radius: 8px 8px 0 0; }
-.model-training-tabs [aria-selected="true"] { background: light-dark(#3159cc, #354b8a); color: #fff; }
+.model-training-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin: 16px 0; overflow-x: auto; }
+.model-training-page .model-training-tabs button { flex: none; border-radius: 8px 8px 0 0; }
+.model-training-tabs button[aria-selected="true"] { background: light-dark(#3159cc, #354b8a); color: #fff; }
 .model-training-history { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
 .model-training-history > * { flex-shrink: 0; }
 .model-training-history > .dataset-file-grid { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
@@ -406,6 +409,28 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .training-status-failed, .training-label-incomplete { color: var(--error); }
 .training-status-running { color: var(--accent-strong); }
 .model-training-new { flex: 1 1 0; min-height: 0; overflow: auto; }
+.training-launch { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.training-launch fieldset, .training-launch label { min-width: 0; }
+.training-launch fieldset { margin: 0; border-radius: 10px; background: var(--surface); }
+.training-launch .model-training-toolbar { margin: 0; }
+.training-launch small { color: var(--muted); }
+.training-ports { grid-column: 1 / -1; min-width: 0; }
+.training-ports > div { display: grid; grid-template-columns: minmax(90px, 18%) auto 1fr auto; align-items: center; gap: 14px; padding: 12px 0; }
+.training-ports > div + div { border-top: 1px solid var(--border); }
+.training-ports span { color: var(--text-secondary); font-size: 14px; }
+.training-input-dialog form { display: flex; flex-direction: column; gap: 18px; overflow-wrap: anywhere; }
+.training-input-dialog h2 { font-size: 20px; margin: 0; }
+.training-input-dialog button { padding: 10px 14px; border: 1px solid var(--control-border); background: var(--surface-subtle); color: var(--text); border-radius: 8px; font: inherit; cursor: pointer; }
+.training-input-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+.training-source-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.training-source-options [aria-pressed="true"] { background: var(--selected); color: var(--accent-strong); border-color: var(--accent); font-weight: 700; }
+.training-input-dialog .model-training-actions { justify-content: flex-end; }
+.training-input-dialog [role="alert"] { color: var(--error); }
+@media (max-width: 650px) {
+  .training-ports > div { grid-template-columns: 1fr auto auto; }
+  .training-ports span { grid-row: 2; grid-column: 1 / -1; }
+  .training-source-options button { padding-inline: 4px; }
+}
 .model-training-form fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; padding: 20px; border: 1px solid var(--border); }
 .model-training-form p, .model-training-actions { grid-column: 1 / -1; margin: 0; }
 .model-training-help { color: var(--muted); }
@@ -424,6 +449,42 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .model-training-actions button[type="submit"] { background: var(--submit); border-color: var(--submit); color: #fff; }
 .model-training-page a, .model-training-result a { color: var(--accent-strong); }
 .model-training-page [role="alert"], .model-training-result [role="alert"] { color: var(--error); }
+.model-training-page > .training-pipeline { min-height: 0; flex: 1 1 0; overflow: auto; }
+.training-pipeline .stage-page-heading { flex-wrap: wrap; }
+.training-pipeline .stage-page-heading h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+.training-pipeline .stage-page-heading p { font-size: 14px; overflow-wrap: anywhere; }
+.training-pipeline .stage-page-heading button { flex: none; }
+.training-pipeline .stage-toolbar select { max-width: min(280px, 65vw); }
+.training-pipeline .stage-toolbar small { color: var(--accent-strong); }
+.training-pipeline-form { display: grid; grid-template-columns: 1fr 1fr 1.3fr auto; gap: 14px; align-items: end; padding: 16px; background: var(--surface-subtle); border-radius: 10px; }
+.training-pipeline-form label { display: grid; gap: 7px; font-size: 14px; font-weight: 600; min-width: 0; }
+.training-pipeline-form :is(input,select) { min-width: 0; height: 40px; font-weight: 400; background: var(--field); }
+.training-pipeline .training-pipeline-form button { background: #3159cc; color: white; border-color: transparent; height: 40px; }
+.training-pipeline .training-pipeline-form button:hover:not(:disabled) { background: #2046ac; }
+.training-pipeline .stage-editor-body { min-height: 350px; }
+.training-pipeline :is(.stage-palette,.stage-properties,.stage-canvas) { border-color: var(--border); }
+.training-pipeline .stage-palette button { text-align: left; overflow-wrap: anywhere; padding: 8px 10px; font-size: 14px; }
+.training-pipeline .stage-palette small { color: var(--accent-strong); }
+.training-pipeline .stage-properties h2:not(:first-child) { margin-top: 24px; }
+.training-pipeline aside p { line-height: 1.65; overflow-wrap: anywhere; }
+.training-pipeline .stage-canvas { min-height: 0; background: var(--surface-subtle); }
+.training-pipeline .stage-flow-node { color: var(--text); background: var(--surface); border-color: var(--accent); overflow-wrap: anywhere; }
+.training-pipeline .stage-flow-node.input { background: light-dark(#effdfa,#163535); border-color: light-dark(#0d9488,#49cbbb); }
+.training-pipeline .stage-flow-node.output { background: light-dark(#f6f2ff,#302745); border-color: light-dark(#8658d1,#b496f9); }
+.training-pipeline .stage-node-kind { color: var(--muted); font-size: 11px; }
+.training-pipeline .react-flow { --xy-edge-stroke: var(--control-border); --xy-edge-stroke-selected: var(--accent); --xy-edge-stroke-width: 2; --xy-minimap-background-color: var(--surface); --xy-minimap-node-background-color: var(--control-border); }
+.training-pipeline .react-flow__minimap svg { width: 128px; height: 96px; }
+@media (max-width: 1050px) {
+  .training-pipeline-form { grid-template-columns: 1fr 1fr; }
+  .training-pipeline .stage-editor-body { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 380px auto; }
+  .training-pipeline .stage-canvas { grid-column: 1 / -1; grid-row: 1; }
+  .training-pipeline :is(.stage-palette,.stage-properties) { width: auto; min-width: 0; overflow: visible; }
+}
+@media (max-width: 650px) {
+  .training-pipeline-form, .training-pipeline .stage-editor-body { grid-template-columns: 1fr; }
+  .training-pipeline .stage-toolbar label { flex-wrap: wrap; }
+  .training-pipeline .react-flow__minimap { display: none; }
+}
 
 .inference-inputs { grid-column: 1 / -1; display: grid; gap: 20px; min-width: 0; }
 .model-training-form .inference-input-port { border-color: light-dark(#c3ccdb, #46516a); min-width: 0; }

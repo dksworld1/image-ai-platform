@@ -21,12 +21,13 @@
 <arg column="viewport_x" javaType="java.math.BigDecimal"/>
 <arg column="viewport_y" javaType="java.math.BigDecimal"/>
 <arg column="viewport_zoom" javaType="java.math.BigDecimal"/>
+<arg column="description" javaType="java.lang.String"/>
 <arg column="created_at" javaType="java.time.OffsetDateTime"/>
 <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
 <arg column="created_by" javaType="java.lang.String"/>
 <arg column="updated_by" javaType="java.lang.String"/>
 </constructor></resultMap>
-<insert id="insertVersionRow">INSERT INTO pipeline_version(pipeline_version_id,pipeline_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineVersionId},#{pipelineId},#{versionNo},#{status},#{revision},#{viewportX},#{viewportY},#{viewportZoom},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
+<insert id="insertVersionRow">INSERT INTO pipeline_version(pipeline_version_id,pipeline_id,version_no,status,revision,viewport_x,viewport_y,viewport_zoom,description,created_at,updated_at,created_by,updated_by) VALUES(#{pipelineVersionId},#{pipelineId},#{versionNo},#{status},#{revision},#{viewportX},#{viewportY},#{viewportZoom},#{description,jdbcType=VARCHAR},#{createdAt},#{updatedAt},#{createdBy},#{updatedBy})</insert>
 <resultMap id="NodeRow" type="com.imageaiplatform.pipeline.domain.PipelineRows$NodeRow"><constructor>
 <arg column="stage_node_id" javaType="java.lang.String"/>
 <arg column="pipeline_version_id" javaType="java.lang.String"/>
@@ -122,7 +123,7 @@ FROM stage_input i WHERE i.stage_version_id=#{value} ORDER BY i.input_name</sele
 <select id="stageOutputs" resultMap="PortRow" useCache="false" flushCache="true">SELECT stage_output_id AS port_id,output_name AS port_name,FALSE AS required FROM stage_output WHERE stage_version_id=#{value} ORDER BY output_name</select>
 <select id="isMember" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE'</select>
 <select id="isManager" resultType="java.lang.Boolean" useCache="false" flushCache="true">SELECT COUNT(*) > 0 FROM workspace w JOIN workspace_member m ON m.workspace_id=w.workspace_id WHERE w.workspace_id=#{workspaceId} AND w.status='ACTIVE' AND m.user_key=#{actor} AND m.status='ACTIVE' AND (w.owner_user_key=#{actor} OR m.role_code='ADMIN')</select>
-<update id="updateVersion">UPDATE pipeline_version SET status=#{status},revision=#{revision},viewport_x=#{viewportX},viewport_y=#{viewportY},viewport_zoom=#{viewportZoom},updated_at=#{updatedAt},updated_by=#{updatedBy} WHERE pipeline_version_id=#{pipelineVersionId}</update>
+<update id="updateVersion">UPDATE pipeline_version SET status=#{status},revision=#{revision},viewport_x=#{viewportX},viewport_y=#{viewportY},viewport_zoom=#{viewportZoom},description=#{description,jdbcType=VARCHAR},updated_at=#{updatedAt},updated_by=#{updatedBy} WHERE pipeline_version_id=#{pipelineVersionId}</update>
 <update id="touchPipeline">UPDATE pipeline SET updated_at=#{now},updated_by=#{actor} WHERE pipeline_id=#{pipelineId}</update>
 <delete id="deleteNodeRow">DELETE FROM pipeline_stage_node WHERE pipeline_version_id=#{value}</delete>
 <delete id="deleteInputRow">DELETE FROM pipeline_input WHERE pipeline_version_id=#{value}</delete>

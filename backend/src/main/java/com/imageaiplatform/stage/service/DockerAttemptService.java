@@ -136,6 +136,8 @@ public class DockerAttemptService {
             if("created".equals(c.state())) {
                 closeStart(dao.lockAttempt(id));
             }
+            if(("FAILED".equals(job.status()) || "TIMED_OUT".equals(job.status()))
+                    && ("exited".equals(c.state()) || "dead".equals(c.state()))) client.logFailure(job.target(),c);
             if(client.remove(job.target(),c)) transitions.markRemoved(id, c);
         } catch(RuntimeException unavailable) {
             transitions.resetObservations(job);

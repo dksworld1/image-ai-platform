@@ -253,9 +253,11 @@ manifest.yaml의 출력 required는 기존 constraints_json.required에 저장�
 
 ## 모델 학습 업무 화면 — 2026-12-28
 
-/model-training은 학습 이력 / 새 학습 탭과 별도 실행 상세를 제공합니다. 이미지 버전 선택 후 기존 라벨 버전 API에서 연관 데이터만 조회하고 선택 변경 시 하위 선택을 해제합니다. 접수 후 이력으로 돌아가 상태를 3초 간격으로 갱신합니다.
+/model-training은 학습 이력, 새 학습, 학습 파이프라인 만들기 탭과 별도 실행 상세를 제공합니다. 새 학습은 공개된 파이프라인 버전, 실행 이름, 장치와 포트별 원본을 모델 학습 접수 API로 전송합니다. 접수 후 이력에서 진행 상태를 3초마다 갱신합니다.
 
-ModelTrainingController → ModelTrainingService → ModelTrainingDao/MyBatis 구현은 V39의 업무 실행 이력을 관리합니다. 접수 트랜잭션은 REPEATABLE_READ로 원본 이미지 목록과 라벨 정의·매핑·속성을 읽고 기존 ArtifactService로 라벨 입력 복사본을 확정합니다. 원래 라벨의 덮어쓰기와 학습 입력을 분리합니다. 입력 준비 후 PipelineService로 학습 그래프를 생성하거나 재사용합니다. PipelineExecutionService가 images/labels 아티팩트를 바인딩하고 StageExecutionService를 통해 실행합니다. 학습 상태와 최종 산출물은 pipeline_run 및 pipeline_run_output을 기준으로 조회합니다. 종류를 지정한 이미지 입력은 원본 상대 경로를 유지해 매핑 파일과 대응합니다.
+학습 파이프라인 만들기는 파이프라인 편집기와 /api/pipelines API를 재사용합니다. images·labels 입력과 model 출력을 유지하면서 여러 스테이지를 연결하고 버전별로 저장·공개합니다. 실행 버전은 접수한 pipelineVersionId로 고정합니다.
+
+ModelTrainingController → ModelTrainingService → ModelTrainingDao/MyBatis 구현은 V39의 업무 실행 이력을 관리합니다. 접수 트랜잭션은 REPEATABLE_READ로 원본 이미지 목록과 라벨 정의·매핑·속성을 읽고 기존 ArtifactService로 라벨 입력 복사본을 확정합니다. 원래 라벨의 덮어쓰기와 학습 입력을 분리합니다. V63부터 model_training_run_input에 포트별 원본과 준비된 ID를 보존합니다. 데이터셋은 준비 단계에서 변환하고 기존 아티팩트는 ID를 재사용합니다. 이전 stageVersionId 방식에서만 학습 그래프를 자동 구성합니다. PipelineExecutionService가 각 포트의 아티팩트를 바인딩하고 StageExecutionService를 통해 실행합니다. 학습 상태와 최종 산출물은 pipeline_run 및 pipeline_run_output을 기준으로 조회합니다. 종류를 지정한 이미지 입력은 원본 상대 경로를 유지해 매핑 파일과 대응합니다.
 
 app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자의 인증 컨텍스트를 전달합니다. 이 풀과 기존 프로세서 풀은 별도입니다. 큐는 JVM 메모리에 있으며 상태·입력 복사본은 DB·스토리지에 저장합니다. 재기동 시 접수 전 입력 준비와 접수 후 파이프라인 실행을 구분해 복구합니다. [ADR-129](../decisions/ADR-129-training-pipeline.md).
 

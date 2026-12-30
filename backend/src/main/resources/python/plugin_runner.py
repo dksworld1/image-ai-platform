@@ -7,7 +7,10 @@ import os
 import re
 import sys
 import tempfile
+import traceback
 from pathlib import Path
+
+logger = logging.getLogger("plugin_runner")
 
 
 def configure_logging(level_name):
@@ -50,12 +53,15 @@ def execute(entry, request, work_directory):
         os.environ["CUDA_VISIBLE_DEVICES"] = device_uuid
 
     # 플러그인과 같은 폴더의 보조 모듈도 import할 수 있습니다.
+    logger.info("Loading plugin: %s", entry.name)
     sys.path.insert(0, str(entry.parent))
     spec = importlib.util.spec_from_file_location("processor_plugin", entry)
     plugin = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = plugin
     spec.loader.exec_module(plugin)
+    logger.info("Starting plugin.run")
     result = plugin.run(inputs, parameters=request["parameters"], work_directory=str(work_directory))
+    logger.info("Validating plugin outputs")
 
     if not isinstance(result, dict):
         raise ValueError("run 반환값은 출력 포트 딕셔너리여야 합니다.")
@@ -107,12 +113,16 @@ def main():
     result_file.unlink(missing_ok=True)
     request = json.loads(Path(args.request).read_text(encoding="utf-8"))
     result = execute(Path(args.entry).resolve(), request, Path.cwd())
+    logger.info("Writing result.json")
     write_result(result_file, result)
+    logger.info("Saved result.json")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as error:
+        # 네이티브 CPU 실행기는 첫 줄을 실패 요약으로 보존한다.
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
+        traceback.print_exc()
         sys.exit(1)

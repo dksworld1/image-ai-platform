@@ -152,6 +152,10 @@ public class DockerClient {
         }
     }
 
+    public void logFailure(Target t,Container c) {
+        commands.logContainerErrors(c.id(),t.attempt());
+    }
+
     public boolean remove(Target t,Container c) {
         verify(t);
         if("dead".equals(c.state())) cli("rm","-f",c.id());

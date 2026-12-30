@@ -1,6 +1,6 @@
 import { authFetch } from '../authSession'
 export type ClassificationMetrics = { sampleCount: number; split: string; classes: string[]; accuracy: number; precisionMacro: number; recallMacro: number; f1Macro: number; confusionMatrix: number[][] }
-export type ModelChoice = { artifactId: string; trainingRunId: string; name: string; datasetName: string; datasetVersionNumber: number; stageName: string; stageVersionNumber: number; createdAt: string }
+export type ModelChoice = { artifactId: string; trainingRunId: string; name: string; datasetName: string | null; datasetVersionNumber: number | null; stageName: string; stageVersionNumber: number; createdAt: string }
 export type ModelDetail = { item: ModelChoice; metadata: { format?: string; algorithm?: string; classes?: string[]; preprocessing?: { width: number; height: number; mode: string }; metrics?: ClassificationMetrics } }
 export async function modelRequest<T>(token: string, path: string, signal?: AbortSignal): Promise<T> {
   const response = await authFetch('/api/models' + path, { headers: { Authorization: `Bearer ${token}` }, signal })

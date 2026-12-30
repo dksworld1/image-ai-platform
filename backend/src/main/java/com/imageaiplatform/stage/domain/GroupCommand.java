@@ -34,6 +34,18 @@ public class GroupCommand {
         return run(args, timeout, false);
     }
 
+    void logContainerErrors(String container, String attempt) {
+        String command = "docker logs attempt=" + attempt;
+        try {
+            // 비 TTY 컨테이너의 Supervisor stderr만 기존 64 KiB 진단 한도로 수집한다.
+            var process = new ProcessBuilder("docker", "logs", "--tail", "64", container)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            read(process, timeout, command);
+        } catch (IOException | IllegalStateException unavailable) {
+            log.warn("컨테이너 오류 로그 조회 실패 | attemptId={} cause={}", attempt, unavailable.getMessage());
+        }
+    }
+
     private String run(List<String> args, Duration limit, boolean logFailure) {
         // 전체 인자에는 플러그인 경로와 실행 파라미터가 포함될 수 있다.
         String command = args.getFirst();

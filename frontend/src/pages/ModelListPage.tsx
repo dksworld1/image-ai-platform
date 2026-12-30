@@ -23,7 +23,7 @@ function ModelTable({ rows, onSelect }: { rows: ModelChoice[]; onSelect: (id: st
         onPointerDown={event => start(event, index)} onPointerMove={event => { if (drag.current) resize(index, event.clientX - drag.current.start, drag.current.widths) }}
         onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
         onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const sizes = Array.from(event.currentTarget.closest('tr')!.querySelectorAll('th'), th => th.getBoundingClientRect().width); resize(index, event.key === 'ArrowLeft' ? -16 : 16, sizes) } }} />}</th>)}</tr></thead>
-      <tbody>{rows.map(item => <tr key={item.artifactId}><th scope="row"><button className="dataset-name-button" type="button" onClick={() => onSelect(item.artifactId)}>{item.name}</button></th><td>{item.datasetName}<small>v{item.datasetVersionNumber}</small></td><td>{item.stageName}<small>v{item.stageVersionNumber}</small></td><td>{new Date(item.createdAt).toLocaleString('ko-KR')}</td></tr>)}{!rows.length && <tr><td colSpan={4}>완료된 학습 모델이 없습니다.</td></tr>}</tbody>
+      <tbody>{rows.map(item => <tr key={item.artifactId}><th scope="row"><button className="dataset-name-button" type="button" onClick={() => onSelect(item.artifactId)}>{item.name}</button></th><td>{item.datasetName ?? '기존 아티팩트'}{item.datasetVersionNumber != null && <small>v{item.datasetVersionNumber}</small>}</td><td>{item.stageName}<small>v{item.stageVersionNumber}</small></td><td>{new Date(item.createdAt).toLocaleString('ko-KR')}</td></tr>)}{!rows.length && <tr><td colSpan={4}>완료된 학습 모델이 없습니다.</td></tr>}</tbody>
     </table>
   </DatasetFileGridScroll>
 }

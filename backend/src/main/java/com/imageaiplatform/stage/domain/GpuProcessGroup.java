@@ -45,7 +45,8 @@ public class GpuProcessGroup implements PluginExecutionRuntime {
             systemd.start(id, dir, args, remaining);
         } else {
             var supervisor = new ProcessBuilder(args).directory(dir.toFile())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.appendTo(dir.resolve("supervisor.stderr.log").toFile()))
                     .start();
             supervisor.getOutputStream().close();
             // Job은 Python Supervisor가 생성하므로 생성 확인 전에는 부재로 판정하지 않는다.

@@ -101,7 +101,12 @@ def run(inputs, parameters, work_directory):
             with self.subTest(threshold=threshold):
                 process, _ = self.invoke(plugin, execution={"logging": {"level": threshold}})
                 self.assertEqual(process.returncode, 0, process.stderr)
-                self.assertEqual(process.stdout.splitlines(), [
+                lines = process.stdout.splitlines()
+                self.assertEqual([line for line in lines if line.startswith("INFO:plugin_runner:")],
+                                 ["INFO:plugin_runner:" + message for message in (
+                                     "Loading plugin: plugin.py", "Starting plugin.run", "Validating plugin outputs",
+                                     "Writing result.json", "Saved result.json")] if threshold_index <= 1 else [])
+                self.assertEqual([line for line in lines if not line.startswith("INFO:plugin_runner:")], [
                     *(f"{level}:processor_plugin:{level.lower()} message" for level in levels[threshold_index:3]),
                     "stdout print",
                 ])

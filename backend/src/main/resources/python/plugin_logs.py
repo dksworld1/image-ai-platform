@@ -1,4 +1,4 @@
-"""플러그인의 두 표준 스트림을 시도별 분할 파일에 저장합니다."""
+"""시도별 로그를 분할하고 모든 스트림에 공통 용량 한도를 적용합니다."""
 from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
@@ -19,7 +19,7 @@ class LogStore:
         self._file_limit = file_limit * MIB
         self._total_limit = total_limit * MIB if total_limit is not None else None
         self._directory = directory
-        self._numbers = {"stdout": 1, "stderr": 1}
+        self._numbers = {"stdout": 1, "stderr": 1, "supervisor": 1}
         self._sizes = dict.fromkeys(self._numbers, 0)
         self._total_size = 0
         self._closed = deque()
@@ -69,9 +69,9 @@ class LogStore:
 
     def _remove_oldest(self, stream: str) -> None:
         if not self._closed:
-            # 현재 파일이 비어 있으면 반대편 파일의 바이트만 한도를 점유합니다.
+            # 빈 파일을 회전해도 공간이 생기지 않으므로 사용 중인 파일을 고른다.
             if not self._sizes[stream]:
-                stream = "stderr" if stream == "stdout" else "stdout"
+                stream = max(self._sizes, key=self._sizes.get)
             self._rotate(stream)
         path, size = self._closed[0]
         path.unlink()

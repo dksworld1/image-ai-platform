@@ -38,7 +38,7 @@ public class PipelineService {
         var now=now(); var actor=actor();
         var pipeline=new PipelineRow(id(), workspaceId, name.trim(), description, now,now,actor,actor);
         dao.insertPipelineRow(pipeline);
-        var version=new VersionRow(id(),pipeline.pipelineId(),1,"DRAFT",0L,BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ONE,now,now,actor,actor);
+        var version=new VersionRow(id(),pipeline.pipelineId(),1,"DRAFT",0L,BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ONE,description,now,now,actor,actor);
         dao.insertVersionRow(version);
         return detail(pipeline,version);
     }
@@ -55,9 +55,10 @@ public class PipelineService {
     public Detail save(String pipelineId, String versionId, PipelineDefinition definition) {
         var pipeline=pipeline(pipelineId); manage(pipeline);
         var version=version(pipelineId,versionId,true); writable(version,definition==null?null:definition.expectedRevision());
+        optionalText(definition.versionDescription(),2000);
         validate(pipeline,definition,false);
         replace(version,definition);
-        var changed=changed(version,"DRAFT",definition.viewport()); dao.updateVersion(changed);dao.touchPipeline(pipelineId,changed.updatedAt(),actor());
+        var changed=changed(version,"DRAFT",definition.viewport(),definition.versionDescription()); dao.updateVersion(changed);dao.touchPipeline(pipelineId,changed.updatedAt(),actor());
         return detail(dao.pipeline(pipelineId),changed);
     }
 
@@ -66,7 +67,7 @@ public class PipelineService {
         var pipeline=pipeline(pipelineId); manage(pipeline);
         var version=version(pipelineId,versionId,true);writable(version,revision);
         var definition=definition(version);validate(pipeline,definition,true);
-        var changed=changed(version,"PUBLISHED",definition.viewport());dao.updateVersion(changed);dao.touchPipeline(pipelineId,changed.updatedAt(),actor());
+        var changed=changed(version,"PUBLISHED",definition.viewport(),null);dao.updateVersion(changed);dao.touchPipeline(pipelineId,changed.updatedAt(),actor());
         return detail(dao.pipeline(pipelineId),changed);
     }
 
@@ -74,11 +75,10 @@ public class PipelineService {
     public Detail nextDraft(String pipelineId,String baseVersionId) {
         var pipeline=dao.lockPipeline(pipelineId);if(pipeline==null)throw new NoSuchElementException("파이프라인이 없습니다.");manage(pipeline);
         var versions=dao.versions(pipelineId);
-        if(versions.stream().anyMatch(v->v.status().equals("DRAFT")))throw new PipelineConflictException("이미 작성본이 있습니다.");
         var base=version(pipelineId,baseVersionId,false);
         if(!base.status().equals("PUBLISHED"))throw new PipelineConflictException("공개 버전을 선택해 주세요.");
         var now=now();var actor=actor();
-        var draft=new VersionRow(id(),pipelineId,versions.stream().mapToInt(VersionRow::versionNo).max().orElse(0)+1,"DRAFT",0L,base.viewportX(),base.viewportY(),base.viewportZoom(),now,now,actor,actor);
+        var draft=new VersionRow(id(),pipelineId,versions.stream().mapToInt(VersionRow::versionNo).max().orElse(0)+1,"DRAFT",0L,base.viewportX(),base.viewportY(),base.viewportZoom(),base.description(),now,now,actor,actor);
         dao.insertVersionRow(draft);replace(draft,definition(base));dao.touchPipeline(pipelineId,now,actor);
         return detail(dao.pipeline(pipelineId),draft);
     }
@@ -93,7 +93,7 @@ public class PipelineService {
         var inputKeys=inputs.stream().collect(Collectors.toMap(InputRow::pipelineInputId,InputRow::inputName));
         var inputPorts=new HashMap<String,String>();var outputPorts=new HashMap<String,String>();
         for(var node:nodes){for(var p:dao.stageInputs(node.stageVersionId()))inputPorts.put(p.portId(),p.portName());for(var p:dao.stageOutputs(node.stageVersionId()))outputPorts.put(p.portId(),p.portName());}
-        return new PipelineDefinition(1,version.revision(),new Viewport(version.viewportX(),version.viewportY(),version.viewportZoom()),
+        return new PipelineDefinition(1,version.revision(),version.description(),new Viewport(version.viewportX(),version.viewportY(),version.viewportZoom()),
             inputs.stream().map(i->new Input(i.inputName(),i.inputName(),i.description(),new Position(i.positionX(),i.positionY()))).toList(),
             nodes.stream().map(n->new StageNode(n.clientKey(),n.stageVersionId(),n.label(),new Position(n.positionX(),n.positionY()))).toList(),
             dao.edges(version.pipelineVersionId()).stream().map(e->new Edge(keys.get(e.sourceStageNodeId()),outputPorts.get(e.sourceStageOutputId()),keys.get(e.targetStageNodeId()),inputPorts.get(e.targetStageInputId()))).toList(),
@@ -178,7 +178,7 @@ public class PipelineService {
             var old=oldOutputs.get(o.name());dao.insertOutputRow(new OutputRow(old==null?id():old.pipelineOutputId(),v.pipelineVersionId(),o.name(),nodeIds.get(o.sourceStageNodeKey()),port(graphNodes,stages,o.sourceStageNodeKey(),o.sourcePort(),false).portId(),o.position().x(),o.position().y(),old==null?now:old.createdAt(),now,old==null?actor:old.createdBy(),actor));
         }
     }
-    private VersionRow changed(VersionRow v,String status,Viewport p){return new VersionRow(v.pipelineVersionId(),v.pipelineId(),v.versionNo(),status,v.revision()+1,p.x(),p.y(),p.zoom(),v.createdAt(),now(),v.createdBy(),actor());}
+    private VersionRow changed(VersionRow v,String status,Viewport p,String description){return new VersionRow(v.pipelineVersionId(),v.pipelineId(),v.versionNo(),status,v.revision()+1,p.x(),p.y(),p.zoom(),description==null?v.description():description.isBlank()?null:description.trim(),v.createdAt(),now(),v.createdBy(),actor());}
     private PipelineRow pipeline(String id){var s=dao.pipeline(id);if(s==null)throw new NoSuchElementException("파이프라인이 없습니다.");return s;}
     private VersionRow version(String pipelineId,String id,boolean lock){var v=lock?dao.lockVersion(id):dao.version(id);if(v==null||!v.pipelineId().equals(pipelineId))throw new NoSuchElementException("버전이 없습니다.");return v;}
     private void writable(VersionRow v,Long revision){require(revision!=null,"expectedRevision이 필요합니다.");if(!v.status().equals("DRAFT")||!revision.equals(v.revision()))throw new PipelineConflictException("공개 버전이거나 다른 변경이 저장됐습니다. 다시 불러와 주세요.");}

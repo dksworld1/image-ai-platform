@@ -40,8 +40,13 @@ export default function ModelTrainingResultPage({ accessToken }: { accessToken: 
     {item && <>
       <p role="status" className={`training-status training-status-${item.run.status.toLowerCase()}`}>{statusName(item.run.status)}</p>
       <dl className="model-training-summary">
-        <dt>이미지 데이터</dt><dd>{item.datasetName} · v{item.datasetVersionNumber}</dd>
-        <dt>라벨 버전</dt><dd>{item.labelName} · v{item.labelVersionNumber}</dd>
+        {item.pipelineName && <><dt>파이프라인</dt><dd>{item.pipelineName} · v{item.pipelineVersionNumber}</dd></>}
+        {item.run.pipelineRunId && <><dt>파이프라인 실행 ID</dt><dd>{item.run.pipelineRunId}</dd></>}
+        {item.datasetName && <><dt>입력 데이터</dt><dd>{item.datasetName} · v{item.datasetVersionNumber}</dd></>}
+        {item.labelName && <><dt>라벨 버전</dt><dd>{item.labelName} · v{item.labelVersionNumber}</dd></>}
+        {!!detail?.inputs?.length && <><dt>입력 아티팩트</dt><dd>{detail.inputs.map(input => <div key={input.portName}>
+          <strong>{input.portName}</strong> · {input.source === 'artifact' ? '기존 아티팩트' : input.source === 'labels' ? '라벨' : { images: '이미지', files: '데이터 파일', both: '이미지와 데이터 파일' }[input.kind]} · {input.artifactId ?? '미생성'}
+        </div>)}</dd></>}
         <dt>학습 스테이지</dt><dd>{item.stageName} · v{item.stageVersionNumber}</dd>
         <dt>접수 시각</dt><dd>{new Date(item.run.createdAt).toLocaleString('ko-KR')}</dd>
         <dt>시작 / 종료</dt><dd>{item.run.startedAt ? new Date(item.run.startedAt).toLocaleString('ko-KR') : '-'} / {item.run.finishedAt ? new Date(item.run.finishedAt).toLocaleString('ko-KR') : '-'}</dd>

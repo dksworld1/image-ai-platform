@@ -1,14 +1,14 @@
 import { authFetch } from '../authSession'
 export type Position = { x: number; y: number }
 export type Pipeline = { pipelineId: string; workspaceId: string; name: string; description: string | null }
-export type Version = { pipelineVersionId: string; versionNo: number; status: 'DRAFT' | 'PUBLISHED'; revision: number }
+export type Version = { pipelineVersionId: string; versionNo: number; description: string | null; status: 'DRAFT' | 'PUBLISHED'; revision: number }
 export type Stage = {
   stageVersionId: string; stageId: string; name: string; versionNo: number
   inputs: { portId: string; portName: string; required: boolean }[]
   outputs: { portId: string; portName: string; required: boolean }[]
 }
 export type Definition = {
-  schemaVersion: number; expectedRevision: number; viewport: Position & { zoom: number }
+  schemaVersion: number; versionDescription?: string | null; expectedRevision: number; viewport: Position & { zoom: number }
   inputs: { key: string; name: string; description: string | null; position: Position }[]
   stageNodes: { key: string; stageVersionId: string; label: string; position: Position }[]
   stageEdges: { sourceStageNodeKey: string; sourcePort: string; targetStageNodeKey: string; targetPort: string }[]

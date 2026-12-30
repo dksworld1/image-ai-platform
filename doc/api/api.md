@@ -520,6 +520,10 @@ Detail은 `stage`, `version`, `versions`, `canManage`, `definition`입니다. ve
 | POST /api/pipelines/{pipelineId}/versions/{versionId}/publish | expectedRevision | 공개·고정 후 Detail, publish |
 | POST /api/pipelines/{pipelineId}/versions | baseVersionId | 201, 공개 버전을 복사한 다음 DRAFT Detail, update |
 
+파이프라인에서 ‘이 버전으로 편집’을 누르면 기존 작성본 유무와 관계없이 지정한 공개 버전의 전체 구성을 새 작성본에 즉시 복제합니다. 이후 저장은 해당 작성본 ID와 revision을 사용합니다.
+
+버전별 설명은 `version.description`으로 반환합니다. v1은 파이프라인 설명을, 이후 작성본은 복제한 공개 버전의 설명을 초기값으로 사용합니다. 작성본 정의 저장 시 `versionDescription`에 최대 2,000자를 전달합니다. 생략하거나 null이면 기존 설명을 유지하며 빈 문자열이면 지웁니다. 파이프라인 기본 설명은 유지합니다.
+
 전체 권한명은 `pipeline:definition:{read|create|update|publish}`입니다. 모든 경로는 활성 공간 멤버십이 필요하며 수정·공개·새 작성본은 생성자 또는 공간 소유자/ADMIN으로 제한합니다. 하위 스테이지 편집에는 별도 stage 권한이 필요합니다.
 
 Detail은 pipeline, version, versions, canManage, definition입니다. version은 pipelineVersionId·versionNo·status·revision을 포함합니다. stage 카탈로그 항목은 stageId·stageVersionId·name·versionNo·inputs·outputs이며 각 포트는 portId·portName·required입니다. required는 스테이지 외부 입력에 연결된 필수 프로세서 입력이 하나 이상 존재하는지로 계산합니다.
@@ -587,15 +591,38 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 
 등록 매니페스트는 현재 contractVersion: "2"를 사용합니다. 입출력 포트의 name·description과 required를 선언하고 출력 required는 constraints_json에 저장합니다. required=true 출력은 파일 하나 이상, false는 빈 목록을 허용하되 모든 출력 키가 필요합니다. 실행 응답에서 빈 선택 출력은 artifactId나 출력 행을 생성하지 않습니다. 상세 내부 호출 규약은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다.
 
-## 모델 학습 — 2026-12-28
+## 모델 학습 — 2026-12-30
 
 | API | 권한 | 응답 |
 |---|---|---|
 | GET /api/model-training/stages?workspaceId={id} | model:training:run 및 stage:definition:read | 같은 공간의 호환 공개 스테이지 목록 |
+| GET /api/model-training/artifacts?workspaceId={id} | model:training:run 및 pipeline:artifact:read | 같은 공간의 AVAILABLE 아티팩트 |
 | POST /api/model-training/runs | model:training:run 및 아래 실행 권한 | 202 Item, 비동기 접수 |
 | GET /api/model-training/runs?workspaceId={id} | model:training:read | 최신 접수순 Item 목록 |
 | GET /api/model-training/runs/{id} | model:training:read | Detail |
 | GET /api/model-training/runs/{id}/artifacts/{artifactId}/files/{fileId} | model:training:read 및 기존 출력 읽기 권한 | 해당 실행의 출력 파일 다운로드 |
+
+### 공개 파이프라인 학습 접수
+
+`POST /api/model-training/runs`에 다음과 같이 전달합니다. 예시는 validation 입력도 선언한 공개 버전입니다.
+
+```json
+{
+  "workspaceId": "space-id", "name": "분류 모델", "useGpu": false,
+  "pipelineVersionId": "published-pipeline-version-id",
+  "inputs": {
+    "images": {"source":"dataset","datasetId":"d","versionId":"v","kind":"images"},
+    "labels": {"source":"labels","datasetId":"d","versionId":"v","labelVersionId":"l"},
+    "validation": {"source":"artifact","artifactId":"a"}
+  }
+}
+```
+
+입력 키는 선택한 공개 버전의 전체 입력명과 일치해야 합니다. images·labels 입력과 model 출력이 필요합니다. 각 입력은 독립적으로 원본을 지정합니다. dataset의 kind는 images, files, both 중 하나이며 both는 같은 버전의 두 종류를 하나의 아티팩트에 담습니다. labels는 접수 시 복사하고 artifact는 사용 가능한 기존 ID를 유지합니다. 데이터셋과 라벨에는 dataset:version:read 권한이 필요합니다.
+
+202 응답의 run.runId로 이력을 조회합니다. Item은 pipelineName, pipelineVersionNumber, run.pipelineVersionId를 포함합니다. 준비 중에는 PREPARING이며 파이프라인 접수 후 run.pipelineRunId가 채워집니다. 상세 inputs에서 portName, source, 원본 ID, kind, artifactId를 확인합니다. 변환 전 artifactId는 null입니다. stageRunId와 execution은 model 출력의 원본 스테이지를 가리킵니다. 파이프라인 실행 API는 그대로 포트별 아티팩트 ID만 받습니다.
+
+### 기존 스테이지 기반 접수
 
 ```json
 {
