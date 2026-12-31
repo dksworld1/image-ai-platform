@@ -96,11 +96,12 @@ public class GpuInputPreparation {
 
     private Path createDirectory(RunRow run, AttemptRow attempt) throws IOException {
         if (attempt.gpu() == null || !run.runId().matches("[a-zA-Z0-9_-]+") || !attempt.attemptId().matches("[a-zA-Z0-9_-]+")
-                || !(run.runId() + "/" + attempt.attemptId()).equals(attempt.gpu().workRelativePath()))
+                || (!("stage-" + run.runId() + "/attempt-" + attempt.attemptId()).equals(attempt.gpu().workRelativePath())
+                && !(run.runId() + "/" + attempt.attemptId()).equals(attempt.gpu().workRelativePath())))
             throw new IllegalArgumentException("실행 시도 작업 경로가 일치하지 않습니다.");
         var root = Files.createDirectories(settings.workDirectory()).toRealPath();
-        var parent = Files.createDirectories(root.resolve(run.runId()));
+        var parent = Files.createDirectories(root.resolve(attempt.gpu().workRelativePath().split("/")[0]));
         if (!parent.toRealPath().equals(parent)) throw new IllegalArgumentException("실행 작업 경로가 변경되었습니다.");
-        return Files.createDirectory(parent.resolve(attempt.attemptId()));
+        return Files.createDirectory(parent.resolve(attempt.gpu().workRelativePath().split("/")[1]));
     }
 }

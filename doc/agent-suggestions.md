@@ -73,6 +73,7 @@ ML-S01~04는 사용자 승인으로 구현했다. 상세는 [이미지 분류 �
 - ML-O41 · 입력 준비 선점 유효기간 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
 - ML-O42 · 비동기 접수와 결과 조회 권한 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
 - ML-O43 · 보호 출력 크기 한도 — [ADR-110](decisions/ADR-110-input-preparation-and-access.md) 채택·미구현.
+- ML-O45 · 실행 시도별 GPU 메모리 통계와 OOM 근거 — Docker GPU 시도는 호스트 수집기가 GPU UUID의 프로세스별 사용량을 컨테이너 ID와 대조해 해당 시도의 메모리 사용량·관측 최고치·실패 직전 가용량을 기록한다. 0.5초 주기와 24시간당 약 35~50MB/시도 예상치는 실측 후 결정하며, NVML 조회와 버퍼링 파일 기록의 CPU·디스크 부하 및 PID·컨테이너 매핑 정확도를 검증한다. Python의 CUDA OOM 오류, 종료 코드와 컨테이너 OOMKilled 정보를 함께 보존해 GPU OOM 확인·의심·원인 불명을 구분한다. 컨테이너 OOMKilled만으로 GPU OOM으로 판정하지 않는다.
 - ML-O44 · 임대 전 파일 접근 검사 — [ADR-111](decisions/ADR-111-processor-access.md)에서 폐기. 실제 입력 복사 중 오류 시 실패 처리합니다.
 - ML-O05 · GPU 작업의 전체 동시 실행 제한 — 학습·추론별 동시 수와 스테이지 내부 병렬도만으로는 GPU 메모리를 보장할 수 없다. GPU 작업을 실제 도입할 때 GPU별 실행 슬롯부터 적용하고 복잡한 메모리 예약·별도 실행 서버는 필요가 확인된 뒤 검토한다.
 

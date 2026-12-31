@@ -135,7 +135,7 @@ public class GpuReservationService {
                     .map(StageExecutionProperties.RuntimeSpec::executable).findFirst().orElse(null)
                 : null;
         var gpu = new GpuAttemptRow(owner.hostId(), owner.instanceId(), null, group.os().name(), group.type().name(),
-                null, null, null, null, null, null, root, job.run().runId() + "/" + attemptId, monitor);
+                null, null, null, null, null, null, root, "stage-" + job.run().runId() + "/attempt-" + attemptId, monitor);
         runs.insertAttemptRow(new AttemptRow(attemptId, p.processorRunId(), job.number(), "RUNNING",
                 null, "", "", null, now, null, gpu, now, now, actor, actor));
         for (var input : job.inputs()) {

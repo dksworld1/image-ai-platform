@@ -203,7 +203,7 @@ public class StageExecutionService {
                 docker.launchCpu(run,plan.processorRunId(),attemptId,launch);
                 return finishDockerCpu(run,plan,attemptId);
             }
-            var requestedDirectory=settings.workDirectory().toAbsolutePath().normalize().resolve(runId).resolve(attemptId);Files.createDirectories(requestedDirectory);var directory=requestedDirectory.toRealPath();
+            var requestedDirectory=settings.workDirectory().toAbsolutePath().normalize().resolve("stage-"+runId).resolve("attempt-"+attemptId);Files.createDirectories(requestedDirectory);var directory=requestedDirectory.toRealPath();
             var inputManifest=materialize(directory,inputs);
             var request=ProcessorRequest.create(directory,plan.plugin().contractVersion(),ProcessorRequest.object(plan.parametersJson()),inputManifest,
                     ports,definitions.processorOutputs(plan.plugin().processorVersionId()),dao);

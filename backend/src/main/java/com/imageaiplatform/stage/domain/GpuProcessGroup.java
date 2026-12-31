@@ -119,7 +119,8 @@ public class GpuProcessGroup implements PluginExecutionRuntime {
         var gpu = attempt.gpu();
         if (!settings.workRootKey().equals(gpu.workRootKey()) || gpu.workRelativePath() == null
                 || !gpu.workRelativePath().matches("[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+")
-                || !gpu.workRelativePath().endsWith("/" + attempt.attemptId()))
+                || (!gpu.workRelativePath().endsWith("/attempt-" + attempt.attemptId())
+                && !gpu.workRelativePath().endsWith("/" + attempt.attemptId())))
             throw new IOException("작업 루트 또는 실행 시도 경로가 일치하지 않습니다.");
         var dir = settings.workDirectory().toRealPath().resolve(gpu.workRelativePath());
         if (!dir.toRealPath().equals(dir)) throw new IOException("작업 경로가 변경되었습니다.");
