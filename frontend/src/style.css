@@ -518,3 +518,47 @@ a.primary-action:hover { background: var(--accent-strong); color: var(--on-accen
 .prediction-modal-metadata ul { columns: 2; padding-left: 20px; }
 .prediction-modal-navigation { position: sticky; bottom: 0; background: var(--surface); padding-top: 12px; margin-bottom: 0; }
 @media (max-width: 700px) { .prediction-modal-content { grid-template-columns: minmax(0,1fr); } .prediction-original { height: 28dvh; } }
+
+/* 학습·추론 공용 아티팩트 탐색 */
+.training-input-dialog[data-grid="true"] { width: calc(100vw - 48px); padding: 18px; }
+.training-input-dialog[data-grid="true"] form { gap: 10px; max-height: calc(100dvh - 88px); }
+.training-input-dialog[data-grid="true"] form > button { align-self: flex-start; }
+.artifact-grid, .artifact-grid .dataset-file-grid { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.artifact-grid { gap: 10px; }
+.artifact-grid .dataset-file-grid { min-height: 128px; }
+.artifact-grid .dataset-table-scroll { margin: 0; overflow: auto; scrollbar-width: none; }
+.artifact-grid .dataset-file-grid-horizontal-scroll { flex: none; }
+.artifact-grid .dataset-table thead { position: sticky; top: 0; z-index: 1; }
+.artifact-grid .dataset-table th, .artifact-grid .dataset-table td { padding: 10px 12px; font-size: 14px; }
+.artifact-grid thead th { position: relative; }
+.artifact-grid tbody tr { cursor: pointer; }
+.artifact-grid tbody tr:is(:hover,[aria-selected=true]) > * { background: var(--selected); }
+.artifact-grid small, .provenance-dialog small { display: block; margin-top: 4px; color: var(--muted); }
+.artifact-grid tbody button { padding: 3px 5px; color: var(--accent-strong); font-weight: 600; }
+.artifact-filters, .artifact-grid nav, .provenance-dialog :is(nav,header,article) { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.artifact-grid nav { justify-content: flex-end; }
+.artifact-filters > input { flex: 1 1 105px; width: 105px; }
+.artifact-filters > input[type=search] { flex: 3 1 235px; }
+.artifact-filters label { flex-direction: row; align-items: center; }
+.artifact-filters :is(input,select), .artifact-grid button { padding: 7px 9px; font-size: 14px; }
+.run-lineage { margin: 0 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 16px; }
+.run-flow { display: grid; grid-template-columns: 1fr auto minmax(100px, .65fr) auto 1fr; gap: 12px; align-items: center; margin-top: 8px; overflow-wrap: anywhere; }
+.run-flow > div { display: grid; gap: 4px; max-height: 128px; overflow: auto; }
+.run-flow > strong, .run-flow b { text-align: center; color: var(--accent-strong); }
+.run-flow button { text-align: left; padding: 7px 10px; font-size: 14px; }
+.run-flow small { color: var(--muted); }
+.dataset-detail-modal.provenance-dialog { width: min(900px, calc(100vw - 32px)); overflow-wrap: anywhere; }
+.provenance-dialog :is(header,article) { justify-content: space-between; padding-block: 12px; border-bottom: 1px solid var(--border); }
+.provenance-dialog nav { margin-top: 12px; }
+.provenance-dialog button { padding: 7px 12px; font: inherit; color: var(--text); background: var(--surface-subtle); border: 1px solid var(--control-border); border-radius: 7px; cursor: pointer; }
+.provenance-dialog button[aria-pressed=true], .provenance-dialog button:hover, .run-flow button:hover { color: var(--accent-strong); background: var(--selected); border-color: var(--accent); }
+.provenance-dialog a { color: var(--accent-strong); }
+.provenance-dialog dl { display: grid; grid-template-columns: 100px minmax(0,1fr); gap: 8px; background: var(--surface-subtle); padding: 16px; }
+.provenance-dialog dd { margin: 0; }
+.provenance-dialog dt { color: var(--muted); }
+@media (max-width: 720px), (max-height: 630px) {
+  .training-input-dialog[data-grid="true"] form { max-height: none; }
+  .artifact-grid .dataset-table-scroll { max-height: 40dvh; }
+  .run-flow { grid-template-columns: minmax(0,1fr); max-height: 180px; overflow: auto; }
+  .run-flow b { display: none; }
+}

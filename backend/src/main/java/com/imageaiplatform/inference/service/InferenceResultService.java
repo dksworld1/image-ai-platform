@@ -39,7 +39,7 @@ public class InferenceResultService {
         final String port=predictions.imagePort();
         var input=detail.inputs().stream().filter(i->i.portName().equals(port)).findFirst().orElseThrow(()->new IllegalArgumentException("예측 결과의 이미지 입력 포트가 없습니다."));
         var identifiers=new HashMap<String,String>();
-        if(input.datasetId()!=null&&"images".equals(input.kind())) datasets.entries(input.datasetId(),input.versionId()).stream().filter(e->"images".equals(e.kind())).forEach(e->identifiers.put(e.originalFilename(),e.entryId()));
+        if(input.datasetId()!=null&&("images".equals(input.kind())||"both".equals(input.kind()))) datasets.entries(input.datasetId(),input.versionId()).stream().filter(e->"images".equals(e.kind())).forEach(e->identifiers.put(e.originalFilename(),e.entryId()));
         else if(input.artifactId()!=null) artifacts.files(input.artifactId()).forEach(f->identifiers.put(f.internalName(),f.fileId()));
         var rows=new ArrayList<ImageResult>();var seen=new HashSet<String>();
         for(var row:predictions.images()) {
@@ -54,7 +54,7 @@ public class InferenceResultService {
         var detail=inference.detail(id);
         if(results(id).images().stream().noneMatch(r->r.imagePort().equals(port)&&imageId.equals(r.imageId()))) throw new NoSuchElementException("이 추론 결과의 이미지가 아닙니다.");
         Input input=detail.inputs().stream().filter(i->i.portName().equals(port)).findFirst().orElseThrow();
-        if(input.datasetId()!=null&&"images".equals(input.kind())) {
+        if(input.datasetId()!=null&&("images".equals(input.kind())||"both".equals(input.kind()))) {
             var entry=datasets.entries(input.datasetId(),input.versionId()).stream().filter(e->"images".equals(e.kind())&&e.entryId().equals(imageId)).findFirst().orElseThrow();
             imageType(entry.mediaType());return new ImageContent(entry.mediaType(),entry.sizeBytes(),datasets.content(input.datasetId(),input.versionId(),"images",imageId).contents());
         }

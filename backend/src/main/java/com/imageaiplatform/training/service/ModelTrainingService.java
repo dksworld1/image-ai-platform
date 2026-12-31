@@ -1,6 +1,9 @@
 package com.imageaiplatform.training.service;
 
 import com.imageaiplatform.artifact.service.ArtifactService;
+import com.imageaiplatform.artifact.service.ProvenanceService;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import com.imageaiplatform.auth.service.AuthorizationService;
 import com.imageaiplatform.pipeline.dao.PipelineDao;
 import com.imageaiplatform.pipeline.dao.PipelineExecutionDao;
@@ -18,6 +21,7 @@ import com.imageaiplatform.stage.service.StageExecutionService;
 import com.imageaiplatform.stage.service.StageService;
 import com.imageaiplatform.training.dao.ModelTrainingDao;
 import com.imageaiplatform.training.domain.ModelTraining.*;
+import com.imageaiplatform.training.domain.TrainingLineage;
 import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -41,6 +45,7 @@ public class ModelTrainingService {
     private final StageDao stageDao;
     private final StageService stages;
     private final ArtifactService artifacts;
+    private final ProvenanceService provenance;
     private final AuthorizationService authorization;
     private final ModelPreparation preparation;
     private final ModelTrainingPreparationService inputPreparation;
@@ -59,6 +64,7 @@ public class ModelTrainingService {
             StageDao stageDao,
             StageService stages,
             ArtifactService artifacts,
+            ProvenanceService provenance,
             AuthorizationService authorization,
             ModelPreparation preparation,
             ModelTrainingPreparationService inputPreparation,
@@ -73,6 +79,7 @@ public class ModelTrainingService {
         this.stageDao = stageDao;
         this.stages = stages;
         this.artifacts = artifacts;
+        this.provenance = provenance;
         this.authorization = authorization;
         this.preparation = preparation;
         this.inputPreparation = inputPreparation;
@@ -285,6 +292,25 @@ public class ModelTrainingService {
         }
         return new Detail(item,execution,files,dao.inputs(id));
     }
+    @PreAuthorize("@authorizationService.hasPermission('model:training:read')")
+    @Transactional(value="appTransactionManager",readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public TrainingLineage lineage(String id) {
+        var run=accessible(id);
+        var permissions=authorization.effectivePermissions(actor());
+        if(!permissions.containsAll(Set.of("stage:execution:read","stage:definition:read","pipeline:artifact:read"))
+                || (run.pipelineRunId()!=null && !permissions.contains("pipeline:definition:read")))
+            throw new AccessDeniedException("학습 실행 계통 조회 권한이 없습니다.");
+        if(run.pipelineRunId()==null && run.stageRunId()==null)
+            return new TrainingLineage(null,List.of(),List.of(),List.of(),List.of(),List.of());
+
+        var pipeline=run.pipelineRunId()==null?null:dao.lineagePipeline(run);
+        if(run.pipelineRunId()!=null && pipeline==null)throw new NoSuchElementException("연결된 파이프라인 실행이 없습니다.");
+        var ports=dao.lineagePorts(run);
+        var ids=ports.stream().map(TrainingLineage.Port::artifactId).distinct().toList();
+        return new TrainingLineage(pipeline,dao.lineageStages(run),dao.lineageProcessors(run),
+                dao.lineageAttempts(run),ports,provenance.forExecution(run.workspaceId(),ids));
+    }
+
     @PreAuthorize("@authorizationService.hasPermission('model:training:read')")
     public ArtifactService.FileContent output(String id,String artifactId,String fileId){
         require(outputs(accessible(id)).stream().anyMatch(o->o.artifactId().equals(artifactId)),

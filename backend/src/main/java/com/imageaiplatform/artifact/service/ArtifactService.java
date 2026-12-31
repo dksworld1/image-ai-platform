@@ -54,6 +54,16 @@ public class ArtifactService {
         if (value != null && value.length() > 2000) throw new IllegalArgumentException("Description is too long.");
         return value == null || value.isBlank() ? null : value;
     }
+    @Transactional(value="appTransactionManager",propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void recordOutput(String id,String outputId) {
+        dao.recordOutput(id,outputId,actor());
+    }
+
+    @Transactional(value="appTransactionManager",propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void recordSnapshot(String id,String dataset,String version,String kind,String label) {
+        dao.recordSnapshot(id,dataset,version,kind,label,actor());
+    }
+
     private void member(String workspaceId) {
         if (!workspaces.isMemberOfAll(List.of(workspaceId))) throw new AccessDeniedException("Active workspace membership is required.");
     }

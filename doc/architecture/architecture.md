@@ -31,7 +31,7 @@ V45부터 라벨셋과 버전별 라벨 정의가 표시 설정과 속성 정의
 
 ## 아티팩트와 파일 — 2026-11-21
 
-`artifact` 모듈은 service/dao/domain 경계를 사용합니다. 아티팩트 생명주기는 프로세스 내부 서비스에서 관리합니다. [ADR-051](../decisions/ADR-051-in-process-artifact-lifecycle.md) ArtifactService는 WorkspaceService로 활성 공간 멤버십을 확인하고 @PreAuthorize로 pipeline:artifact 기능 권한을 검사합니다. MyBatisArtifactDao는 명시적인 appSqlSessionTemplate과 appTransactionManager를 사용하며 활성 테이블은 artifact와 artifact_file입니다.
+`artifact` 모듈은 service/dao/domain 경계를 사용합니다. 아티팩트 생명주기는 프로세스 내부 서비스에서 관리합니다. [ADR-051](../decisions/ADR-051-in-process-artifact-lifecycle.md) ArtifactService는 WorkspaceService로 활성 공간 멤버십을 확인하고 @PreAuthorize로 pipeline:artifact 기능 권한을 검사합니다. MyBatisArtifactDao는 명시적인 appSqlSessionTemplate과 appTransactionManager를 사용하며 활성 테이블은 artifact, artifact_file, artifact_provenance입니다. [ADR-137](../decisions/ADR-137-artifact-provenance.md)에 따라 읽기 전용 ArtifactController와 ProvenanceService가 생성 계통·사용 이력을 제공합니다. 원본 변환과 시도 출력의 출처는 해당 업무 트랜잭션에서 함께 저장합니다.
 
 ArtifactService는 storage 모듈의 ArtifactStorage 인터페이스를 사용합니다. 구현체 LocalFileStorage는 루트 키를 로컬 경로로 해석하고 파일 입출력과 실측 크기·SHA-256 계산을 담당합니다. ArtifactService는 파일 검증 결과를 메타데이터와 비교해 아티팩트를 확정하고, DB 롤백 시 저장 파일 삭제를 요청합니다. [ADR-050](../decisions/ADR-050-artifact-storage-interface.md)
 
@@ -263,7 +263,7 @@ app.training.max-concurrent-runs 기본 2개의 전용 실행 풀에 요청자�
 
 ## 모델 추론 실행
 
-모델 추론 업무 모듈은 공개 스테이지의 외부 입력 선언에 따라 포트별 데이터셋 버전·아티팩트를 연결한다. `model_inference_run/input`에 접수와 고정 참조를 저장한 뒤 인증 컨텍스트를 넘긴 JVM 풀에서 기존 StageExecutionService를 호출한다. 학습과 같은 엔진·프로세서 시도·입출력 계통을 재사용한다. 상세 결과는 포트별 최종 산출물과 실행 로그이며 이미지 분류 결과 표·모달은 ADR-069에서 추가했다. 탐지·분할 시각화는 후속이다. [ADR-068](../decisions/ADR-068-stage-first-model-inference.md)을 따른다.
+새 추론은 공개 버전과 장치 정책, 포트별 입력을 저장한다. 기존 입력 준비 서비스가 원본을 아티팩트로 확정하고 PipelineExecutionService.startLinked로 파이프라인 접수와 추론 이력 연결을 함께 커밋한다. PipelineChanged 커밋 후 이벤트로 종료 상태를 반영하고 누락 시 복구 스케줄러가 보완한다. 기존 단일 스테이지 API도 유지한다. [ADR-136](../decisions/ADR-136-inference-pipeline.md)을 따른다.
 
 ## 실제 이미지 분류 · 2026-12-15
 
@@ -276,6 +276,8 @@ LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬
 [실행 컨텍스트](../plans/backend/pipeline-stage-dispatch.md)는 공개 버전과 실행별 DB 행으로 구성합니다. 상위 정책과 입력은 PipelineExecutionContext에 담고, 정상 접수와 복구가 동일한 경로로 StageContext와 ProcessorContext를 재구성합니다.
 
 [ADR-134](../decisions/ADR-134-pipeline-events.md)에 따라 접수와 스테이지 종료가 커밋되면 Spring 이벤트 리스너가 실행 조율 풀에 작업을 제출합니다. PipelineRunService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지를 접수하고 커밋 후 실행합니다. 학습 이력도 변경 이벤트로 동기화합니다. 복구 스케줄러는 진행이나 종료 반영이 필요한 후보만 다시 처리합니다. 저장 구조는 [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.
+
+[ADR-138](../decisions/ADR-138-pipeline-failure.md)에 따라 PipelineExecutionService는 일시적인 DB 장애만 복구 대상으로 유지합니다. 스테이지 접수 오류로 진행 트랜잭션이 롤백되면 PipelineRunService의 별도 트랜잭션에서 실행 상태를 재검사하고 실패 사유를 기록합니다. 학습과 추론은 종료 이벤트를 통해 같은 사유를 전달받습니다.
 
 ## GPU 할당
 

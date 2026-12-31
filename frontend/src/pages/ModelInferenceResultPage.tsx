@@ -1,3 +1,4 @@
+import { RunLineage } from './ArtifactLineage'
 import { useWorkspaceId } from '../layout/AppLayout'
 import { useEffect, useState } from 'react'
 import { downloadInferenceFile, inferenceRequest, type InferenceDetail, type InferenceResults } from '../api/modelInference'
@@ -40,6 +41,8 @@ export default function ModelInferenceResultPage({ accessToken }: { accessToken:
     {!detail && !error && <p role="status">추론 실행을 불러오는 중입니다.</p>}
     {item && <>
       <p role="status" className={`training-status training-status-${item.run.status.toLowerCase()}`}>{statusName(item.run.status)}</p>
+      {detail && <RunLineage key={item.run.runId} workspaceId={item.run.workspaceId} accessToken={accessToken}
+        inputs={detail.inputArtifacts} files={detail.files} name={item.pipelineName || item.stageName} />}
       <div role="tablist" aria-label="추론 상세" className="model-training-tabs">{(['results', 'execution'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={tab === value} aria-controls={`inference-detail-${value}`} id={`inference-detail-tab-${value}`} onClick={() => setTab(value)}>{value === 'results' ? '추론 결과' : '실행 정보'}</button>)}</div>
       {tab === 'results' ? <div role="tabpanel" id="inference-detail-results" aria-labelledby="inference-detail-tab-results" className="prediction-results-panel">
         {resultError && <p role="alert">{resultError}</p>}
@@ -47,6 +50,9 @@ export default function ModelInferenceResultPage({ accessToken }: { accessToken:
         {item.run.error && <p role="alert">{item.run.error}</p>}
       </div> : <div role="tabpanel" id="inference-detail-execution" aria-labelledby="inference-detail-tab-execution">
       <dl className="model-training-summary">
+        {item.pipelineName && <><dt>추론 파이프라인</dt><dd>{item.pipelineName} · v{item.pipelineVersionNumber}</dd>
+          <dt>파이프라인 실행 ID</dt><dd>{item.run.pipelineRunId ?? '대기 중'}</dd>
+          <dt>추론 장치</dt><dd>{item.run.useGpu == null ? '프로세서별 기본값' : item.run.useGpu ? 'GPU' : 'CPU'}</dd></>}
         <dt>추론 스테이지</dt><dd>{item.stageName} · v{item.stageVersionNumber}</dd>
         <dt>접수 시각</dt><dd>{new Date(item.run.createdAt).toLocaleString('ko-KR')}</dd>
         <dt>시작 / 종료</dt><dd>{item.run.startedAt ? new Date(item.run.startedAt).toLocaleString('ko-KR') : '-'} / {item.run.finishedAt ? new Date(item.run.finishedAt).toLocaleString('ko-KR') : '-'}</dd>

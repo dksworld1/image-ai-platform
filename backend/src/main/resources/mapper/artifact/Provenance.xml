@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="provenance">
+  <sql id="execution">
+    LEFT JOIN processor_run pr ON pr.processor_run_id=pa.processor_run_id
+    LEFT JOIN stage_processor_node n ON n.processor_node_id=pr.processor_node_id
+    LEFT JOIN stage_run sr ON sr.run_id=pr.run_id AND sr.workspace_id=#{workspace}
+    LEFT JOIN stage_version sv ON sv.stage_version_id=sr.stage_version_id
+    LEFT JOIN stage s ON s.stage_id=sv.stage_id
+    LEFT JOIN pipeline_run r ON r.pipeline_run_id=<choose><when test="downstream == true">COALESCE(sr.pipeline_run_id,e.pipeline_id)</when><otherwise>sr.pipeline_run_id</otherwise></choose>
+      AND r.workspace_id=#{workspace}
+    LEFT JOIN pipeline_version pv ON pv.pipeline_version_id=r.pipeline_version_id AND #{pipeline}
+    LEFT JOIN pipeline p ON p.pipeline_id=pv.pipeline_id
+    LEFT JOIN model_training_run t ON #{training} AND t.workspace_id=#{workspace}
+      AND (t.pipeline_run_id=r.pipeline_run_id OR (t.pipeline_run_id IS NULL AND t.stage_run_id=sr.run_id))
+    LEFT JOIN model_inference_run i ON #{inference} AND i.workspace_id=#{workspace}
+      AND (i.pipeline_run_id=r.pipeline_run_id OR (i.pipeline_run_id IS NULL AND i.stage_run_id=sr.run_id))
+  </sql>
+
+  <select id="summaries" resultType="com.imageaiplatform.artifact.domain.Provenance$Summary">
+    SELECT a.artifact_id,a.data_type,
+      CASE WHEN ap.origin_type='DATASET_VERSION' AND dv.version_id IS NULL THEN NULL ELSE a.description END AS description,
+      a.schema_name,a.schema_version,a.created_at,COALESCE(u.username,a.created_by) AS creator,
+      COALESCE(ap.origin_type,'UNKNOWN') AS origin_type,ap.recorded_via,
+      dv.dataset_id,dv.version_id,CASE WHEN dv.version_id IS NOT NULL THEN ap.dataset_name END AS dataset_name,
+      CASE WHEN dv.version_id IS NOT NULL THEN ap.dataset_version_no END AS dataset_version_no,
+      CASE WHEN dv.version_id IS NOT NULL THEN ap.dataset_kind END AS dataset_kind,
+      lv.label_version_id,CASE WHEN lv.label_version_id IS NOT NULL THEN ap.label_name END AS label_name,
+      CASE WHEN lv.label_version_id IS NOT NULL THEN ap.label_version_no END AS label_version_no,
+      t.run_id AS training_id,t.name AS training_name,i.run_id AS inference_id,i.name AS inference_name,
+      COALESCE(t.created_at,i.created_at,r.created_at,sr.created_at) AS submitted_at,
+      COALESCE(t.finished_at,i.finished_at,r.finished_at,sr.finished_at) AS finished_at,
+      r.pipeline_run_id,p.name AS pipeline_name,pv.version_no AS pipeline_version,
+      sr.run_id AS stage_run_id,s.name AS stage_name,sv.version_no AS stage_version,n.label,
+      pr.processor_version_id,pa.attempt_id,po.port_name,
+      CASE WHEN r.pipeline_run_id IS NOT NULL THEN
+        (SELECT LISTAGG(o.output_name,', ') WITHIN GROUP(ORDER BY o.output_name)
+         FROM pipeline_run_output ro JOIN pipeline_output o ON o.pipeline_output_id=ro.pipeline_output_id
+         WHERE ro.pipeline_run_id=r.pipeline_run_id AND ro.artifact_id=a.artifact_id AND #{pipeline})
+      ELSE
+        (SELECT LISTAGG(o.output_name,', ') WITHIN GROUP(ORDER BY o.output_name)
+         FROM stage_run_output ro JOIN stage_output o ON o.stage_output_id=ro.stage_output_id
+         WHERE ro.run_id=sr.run_id AND ro.artifact_id=a.artifact_id)
+      END AS final_ports,p.pipeline_id,s.stage_id,proc.processor_id,pr.processor_run_id,
+      <choose>
+        <when test="id != null or ids != null">
+          CASE WHEN ap.origin_type='PROCESSOR_OUTPUT' THEN
+            (SELECT MIN(f.internal_name) FROM artifact_file f
+             WHERE f.artifact_id=a.artifact_id AND f.deleted_at IS NULL HAVING COUNT(*)=1)
+          END
+        </when>
+        <otherwise>NULL</otherwise>
+      </choose> AS file_name
+    FROM artifact a
+    LEFT JOIN auth_user u ON u.user_key=a.created_by
+    LEFT JOIN artifact_provenance ap ON ap.artifact_id=a.artifact_id
+    LEFT JOIN dataset d ON #{dataset} AND d.dataset_id=ap.dataset_id AND d.workspace_id=a.workspace_id
+    LEFT JOIN dataset_version dv ON dv.dataset_id=d.dataset_id AND dv.version_id=ap.dataset_version_id AND dv.is_deleted=FALSE
+    LEFT JOIN dataset_label_version lv ON lv.version_id=dv.version_id AND lv.label_version_id=ap.label_version_id AND lv.is_deleted=FALSE
+    LEFT JOIN processor_attempt_output ao ON #{execution} AND ao.attempt_output_id=ap.attempt_output_id
+    LEFT JOIN processor_output po ON po.processor_output_id=ao.processor_output_id
+    LEFT JOIN processor_attempt pa ON pa.attempt_id=ao.attempt_id
+    <include refid="execution"/>
+    LEFT JOIN processor_version proc ON proc.processor_version_id=pr.processor_version_id
+    WHERE a.workspace_id=#{workspace} AND a.status='AVAILABLE'
+    <if test="id != null">AND a.artifact_id=#{id}</if>
+    <if test="after != null">AND (a.created_at &lt; #{at} OR (a.created_at=#{at} AND a.artifact_id &lt; #{after}))</if>
+    <if test="ids != null">
+      AND a.artifact_id IN <foreach item="key" collection="ids" open="(" close=")" separator=",">#{key}</foreach>
+    </if>
+    <if test="filter != null">
+      <if test="filter.dataType != null">AND a.data_type=#{filter.dataType}</if>
+      <if test="filter.schemaName != null">AND a.schema_name=#{filter.schemaName}</if>
+      <choose>
+        <when test="filter.originType == 'TRAINING'">AND t.run_id IS NOT NULL</when>
+        <when test="filter.originType == 'INFERENCE'">AND i.run_id IS NOT NULL</when>
+        <when test="filter.originType != null">AND COALESCE(ap.origin_type,'UNKNOWN')=#{filter.originType}</when>
+      </choose>
+      <if test="filter.creator != null">AND LOWER(COALESCE(u.username,a.created_by)) LIKE LOWER(CONCAT('%',#{filter.creator},'%'))</if>
+      <if test="filter.from != null">AND a.created_at &gt;= #{filter.from}</if>
+      <if test="filter.until != null">AND a.created_at &lt; #{filter.until}</if>
+      <if test="filter.finalOnly == true">
+        AND ((#{pipeline} AND EXISTS(SELECT 1 FROM pipeline_run_output ro WHERE ro.pipeline_run_id=r.pipeline_run_id AND ro.artifact_id=a.artifact_id))
+          OR (sr.pipeline_run_id IS NULL AND EXISTS(SELECT 1 FROM stage_run_output so WHERE so.run_id=sr.run_id AND so.artifact_id=a.artifact_id)))
+      </if>
+      <if test="filter.q != null">
+        AND LOCATE(LOWER(#{filter.q}),LOWER(CONCAT_WS(' ',a.artifact_id,a.data_type,a.schema_name,t.name,i.name,p.name,s.name,n.label,po.port_name,
+          CASE WHEN dv.version_id IS NOT NULL THEN ap.dataset_name END,
+          CASE WHEN lv.label_version_id IS NOT NULL THEN ap.label_name END,
+          CASE WHEN ap.origin_type='DATASET_VERSION' AND dv.version_id IS NULL THEN NULL ELSE a.description END))) &gt; 0
+      </if>
+    </if>
+    ORDER BY a.created_at DESC,a.artifact_id DESC LIMIT #{maxRows}
+  </select>
+
+  <select id="fileItems" resultType="com.imageaiplatform.artifact.domain.Provenance$FileInfo">
+    SELECT file_id,internal_name,size_bytes,checksum_algorithm,checksum
+    FROM artifact_file WHERE artifact_id=#{id} AND deleted_at IS NULL AND file_id &gt; #{fileCursor}
+    ORDER BY file_id LIMIT #{maxRows}
+  </select>
+
+  <select id="stats" resultType="com.imageaiplatform.artifact.domain.Provenance$Stats">
+    SELECT COUNT(*),COALESCE(SUM(size_bytes),0) FROM artifact_file WHERE artifact_id=#{value} AND deleted_at IS NULL
+  </select>
+
+  <select id="links" resultType="com.imageaiplatform.artifact.domain.Provenance$Link">
+    SELECT e.edge_id,a.artifact_id,a.data_type,e.input_port,e.output_port,pa.attempt_id,
+           COALESCE(pa.status,r.status),n.label,s.name AS stage_name,r.pipeline_run_id,p.name AS pipeline_name,
+           t.run_id AS training_id,t.name AS training_name,i.run_id AS inference_id,i.name AS inference_name,
+           COALESCE(pa.started_at,r.started_at)
+    FROM (
+      <choose>
+        <when test="downstream">
+          SELECT ai.attempt_input_id || ':' || COALESCE(ao.attempt_output_id,'') AS edge_id,ao.artifact_id,
+                 pi.port_name AS input_port,po.port_name AS output_port,ai.attempt_id,CAST(NULL AS VARCHAR(36)) AS pipeline_id
+          FROM processor_attempt_input ai JOIN processor_input pi ON pi.processor_input_id=ai.processor_input_id
+          LEFT JOIN processor_attempt_output ao ON ao.attempt_id=ai.attempt_id
+          LEFT JOIN processor_output po ON po.processor_output_id=ao.processor_output_id
+          WHERE ai.artifact_id=#{id}
+          UNION ALL
+          SELECT ri.pipeline_run_input_id,NULL,ip.input_name,NULL,NULL,ri.pipeline_run_id
+          FROM pipeline_run_input ri JOIN pipeline_input ip ON ip.pipeline_input_id=ri.pipeline_input_id
+          WHERE ri.artifact_id=#{id} AND #{pipeline} AND NOT EXISTS(
+            SELECT 1 FROM stage_run st JOIN processor_run proc ON proc.run_id=st.run_id
+            JOIN processor_attempt att ON att.processor_run_id=proc.processor_run_id
+            JOIN processor_attempt_input used ON used.attempt_id=att.attempt_id
+            WHERE st.pipeline_run_id=ri.pipeline_run_id AND used.artifact_id=ri.artifact_id)
+        </when>
+        <otherwise>
+          SELECT ai.attempt_input_id AS edge_id,ai.artifact_id,pi.port_name AS input_port,po.port_name AS output_port,ai.attempt_id
+          FROM artifact_provenance ap JOIN processor_attempt_output ao ON ao.attempt_output_id=ap.attempt_output_id
+          JOIN processor_output po ON po.processor_output_id=ao.processor_output_id
+          JOIN processor_attempt_input ai ON ai.attempt_id=ao.attempt_id
+          JOIN processor_input pi ON pi.processor_input_id=ai.processor_input_id
+          WHERE ap.artifact_id=#{id}
+        </otherwise>
+      </choose>
+    ) e
+    LEFT JOIN artifact a ON a.artifact_id=e.artifact_id AND a.workspace_id=#{workspace} AND a.status='AVAILABLE'
+    LEFT JOIN processor_attempt pa ON pa.attempt_id=e.attempt_id
+    <include refid="execution"/>
+    WHERE (sr.run_id IS NOT NULL OR r.pipeline_run_id IS NOT NULL)
+    <if test="cursor != null">AND e.edge_id &gt; #{cursor}</if>
+    ORDER BY e.edge_id LIMIT #{maxRows}
+  </select>
+</mapper>

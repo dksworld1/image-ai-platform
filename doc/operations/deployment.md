@@ -711,7 +711,7 @@ V36은 processor.family_id와 processor_version.module_id/module_version을 추�
 
 app.stage-execution.plugin-root(기본 ./plugins) 아래 버전 폴더에 manifest.yaml과 코드·리소스를 배치합니다. 등록 요청의 codeRef는 루트 기준 상대경로입니다. 폴더를 추가해도 루트가 같으면 설정 변경과 재기동이 필요 없습니다. 새로운 배포물·버전은 새 폴더와 code-ref로 준비하고 사용 중인 공개 배포물을 덮어쓰지 않습니다. 활성 공간 운영자가 processor:catalog:register 권한으로 POST /api/processors/register에 workspaceId·codeRef·runtimeRef를 지정합니다. 등록 UI와 기동 자동 탐색은 제공하지 않습니다.
 
-실행 환경은 등록 요청에서 명시해 DB runtime_ref에 저장합니다. 서버의 app.stage-execution.runtimes에 대응하는 executable이 있어야 합니다. manifest.yaml의 runtimeRef는 생략 가능하며, 있어도 참고값으로만 읽고 선택에 사용하지 않습니다. 등록한 DB 환경이 잘못됐을 때 매니페스트로 자동 대체하지 않습니다. 새 환경을 적용하려면 새 프로세서 버전으로 등록합니다.
+실행 환경은 등록 요청에서 명시해 DB runtime_ref에 저장합니다. 네이티브 모드는 app.stage-execution.runtimes에서 대응하는 executable을 찾습니다. Docker 모드는 이미지 루트 아래에 사전 등록한 이미지의 태그 또는 다이제스트를 포함하는 상대 참조를 사용합니다. manifest.yaml의 runtimeRef는 생략 가능하며, 있어도 참고값으로만 읽고 선택에 사용하지 않습니다. 등록한 DB 환경이 잘못됐을 때 매니페스트로 자동 대체하지 않습니다. 새 환경을 적용하려면 새 프로세서 버전으로 등록합니다.
 
 common R__12는 processor:catalog:register 권한만 추가하며 local 전용 seed가 admin에 부여합니다. local에는 최상위 manifest.yaml이 있는 이미지 회전 샘플을 새 UUID로 등록합니다. 기존 복사 예시가 있는 DB는 해당 버전을 DRAFT로 전환해 참조를 보존하며 실행 대상에서 제외합니다. 이미 local 예시가 등록된 공간에 같은 모듈을 등록하면 409가 정상입니다.
 
@@ -754,6 +754,8 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 
 ## 모델 추론 실행
 
+- 새 추론 화면 배포 시 app V64를 먼저 적용한다. 사용자에게 pipeline:definition:read 권한이 필요하다. 파이프라인 접수 이후 실행은 공통 엔진이 관리하며 추론 풀 크기는 입력 준비와 기존 단일 스테이지 실행에 적용된다.
+
 - app V40으로 `model_inference_run`, `model_inference_input`을 생성한다. DDL은 migration, 권한 DML은 common `R__14_model_inference_permissions.sql`, local admin 연결은 `R__local_zz_model_inference_permissions.sql`로 분리한다. 운영 역할에 권한을 자동 연결하지 않는다.
 - `application.yaml`의 `app.inference.max-concurrent-runs: 2`가 추론 실행 풀의 동시 실행 개수다. 학습 실행 풀과 독립이며 스테이지 내부 프로세서 병렬도는 기존 설정을 사용한다.
 - 기존 DB 접속·외부 YAML·실행 환경 배포 설정을 그대로 사용한다. 선택할 추론 스테이지는 공개 상태여야 하고, 해당 플러그인과 런타임이 서버에 배포되어 있어야 한다. 학습 모델 등의 입력 아티팩트는 AVAILABLE이어야 한다.
@@ -772,8 +774,9 @@ Chromium headless에서 이미지 버전별 연관 라벨 필터·미입력 차�
 
 2026-12-15, 사용자 과제 1~4 구현. [계약·출처·검증](../plans/backend/model-classification-workflow.md), [ADR-069](../decisions/ADR-069-image-classification-workflow.md).
 
-- DB code_ref에 `local/image-classification-train-v1`, `local/image-classification-infer-v1`, `local/image-classification-evaluate-v1`을 저장한다. DB runtimeRef=local-python이 실제 Python을 결정한다.
-- 선택형 [PyTorch 학습 샘플](../../backend/plugins/local/image-classification-train-torch-v1/manifest.yaml)은 독립 계열이며 자동 등록하지 않는다. Docker 모드에서 `codeRef=local/image-classification-train-torch-v1`, `runtimeRef=pytorch:torch251-cu124-v1`로 등록할 수 있다. [학습 의존성](../../backend/plugins/local/image-classification-train-torch-v1/requirements.txt)은 Pillow와 torch다. 기본 `device=cuda`에는 GPU 지원 PyTorch가 필요하다. CPU에서 직접 시험할 때는 `device=cpu`를 명시한다. 기존 추론·평가 플러그인은 각자의 의존성을 그대로 사용한다. 로컬 PyTorch 2.2.2+cu121에서 직접 호출로 숫자 이미지 240장 학습, 60장 검증, 독립 100장 추론·평가를 확인했다. Docker 및 Java 실행기 경유 검증은 제외했다.
+- 로컬 Docker 모드에서 `local/image-classification-infer-v1`은 `pytorch:torch251-cu124-v1`, `local/image-classification-evaluate-v1`은 scikit-learn을 포함한 `pytorch-sklearn:torch251-cu124-v1`을 사용한다. 두 이미지를 [빌드 절차](../../backend/script/docker/README.md)에 따라 `image-ai` 루트에 미리 등록한다. 두 프로세서의 기본 장치는 CPU다. 네이티브 학습 예제 `local/image-classification-train-v1`은 `local-python`을 유지한다.
+- 기존 local DB는 app 공통 V66 이후 local seed `V67__classification_docker_runtimes.sql`이 기본 두 공간의 추론·평가 샘플 중 ID·모듈·코드 경로가 일치하고 `runtime_ref`가 `local-python`인 행만 이관한다. 신규 DB는 뒤이어 실행되는 로컬 반복 seed에서 같은 값을 등록한다. 기존에 다른 이미지로 지정한 값과 운영 DB는 유지한다. 아직 첫 스테이지가 접수되지 않은 RUNNING 실행은 복구 시 변경된 값을 사용할 수 있다.
+- [PyTorch 학습 샘플](../../backend/plugins/local/image-classification-train-torch-v1/manifest.yaml)은 local 전용 `R__local_zz_torch_training.sql`이 등록한다. Docker 모드에서 `codeRef=local/image-classification-train-torch-v1`, `runtimeRef=pytorch:torch251-cu124-v1`을 사용한다. [학습 의존성](../../backend/plugins/local/image-classification-train-torch-v1/requirements.txt)은 Pillow와 torch다. 기본 `device=cuda`에는 GPU 지원 PyTorch가 필요하다. CPU에서 직접 시험할 때는 `device=cpu`를 명시한다.
 - local 전용 `R__local_zz_image_classification.sql`은 공통 공간 두 곳에 프로세서·버전·포트·스테이지·연결·공개 버전을 등록한다. 이미 있는 행/공개 버전을 덮어쓰지 않는다. 새 DDL이나 기동 스캔은 없다. 운영에는 자동 등록하지 않으며 운영자는 해당 배포 경로·실행 환경을 준비하고 기존 매니페스트 등록/스테이지 저장·공개 API로 등록한다.
 - 운영 Python에 모듈별 requirements.txt를 설치해야 한다. 학습/평가는 Pillow·NumPy·scikit-learn, 추론은 Pillow·NumPy를 사용한다. 코드가 실행 중 pip 설치나 외부 모델 다운로드를 수행하지 않는다. 이번 검증 환경은 Pillow 12.3.0, NumPy 2.3.5, scikit-learn 1.8.0이다.
 - 예측/지표 JSON 조회는 5MB 이하이며 기존 파일 다운로드는 유지한다. 취소·로그 전문·서버 중단 복구·GPU 작업 제한은 추가하지 않았다.
@@ -816,3 +819,7 @@ app DB 마이그레이션 V53은 파이프라인 실행·입력·출력 테이�
 ## GPU 실행 감시 복구
 
 백엔드 갱신 시 앱 DB에 V56을 적용합니다. Windows에서는 진행 중인 시도가 끝날 때까지 예약 당시 Python 실행 파일과 작업 디렉터리를 유지합니다. V56 이전 Windows 시도는 백엔드에서 `python` 명령을 실행할 수 있어야 합니다. 조회 실패 시 임대를 유지하므로 실행 경로를 복구한 뒤 다음 감시 주기를 확인합니다.
+
+## 아티팩트 계통 적용
+
+app V65로 출처 테이블과 인덱스를 생성한 뒤 app 공통 seed V66으로 기존 실행 참조를 이관한다. 이전 버전의 실행기가 출처 없이 새 출력을 기록하지 않도록 실행을 마친 후 배포한다. 기존 파일 이동이나 환경 설정 추가는 없다. 이관 시점에 확인한 원본명은 BACKFILL로 구분한다. 복수 후보와 단순 재사용만 있는 항목은 출처 미확인으로 유지한다. [설계와 검증](../plans/backend/artifact-provenance.md)을 참조한다.

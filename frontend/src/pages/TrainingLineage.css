@@ -1,0 +1,116 @@
+.training-trace {
+  container-type: inline-size;
+  color: var(--text-secondary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin: 6px 0 12px;
+}
+.training-trace > header, .trace-title, .trace-stage > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.training-trace > header { justify-content: space-between; margin-bottom: 12px; }
+.training-trace h2 { margin: 0; font-size: 19px; color: var(--text); }
+.training-trace > p, .training-trace > header span, .training-trace small, .trace-path small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.training-trace > p { margin: 12px 0; }
+.trace-head, .trace-stage, .training-trace > footer {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.trace-head, .training-trace > footer { padding: 16px 18px; }
+.trace-head { border-top: 3px solid var(--accent); }
+.trace-title strong, .trace-stage > summary strong { font-size: 16px; color: var(--text); }
+.trace-title b, .trace-title code { color: var(--accent-strong); }
+.trace-title code { font-size: 13px; }
+.training-trace .training-status { font-size: 12px; font-weight: 600; }
+.trace-ids {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 292px), 1fr));
+  gap: 9px 18px;
+  margin: 14px 0;
+}
+.trace-ids dt { font-size: 12px; font-weight: 600; color: var(--muted); }
+.trace-ids dd { font: 13px/1.6 Consolas, monospace; margin: 2px 0 0; user-select: all; }
+.trace-stage { margin: 0 0 12px; }
+.trace-stage > summary {
+  list-style: none;
+  padding: 13px 18px;
+  background: var(--surface-subtle);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.trace-stage[open] > summary { border-radius: 11px 11px 0 0; border-bottom: 1px solid var(--border); }
+.trace-stage > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: 0 3px 4px auto;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+}
+.trace-stage[open] > summary::after { transform: rotate(225deg); margin-block: 4px 0; }
+.trace-number {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+}
+.trace-body { padding: 0 18px 16px; }
+.trace-body article {
+  margin-block: 14px;
+  padding: 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-subtle);
+  border-radius: 0 8px 8px 0;
+}
+.trace-attempt { padding: 12px 0 0; margin-top: 12px; border-top: 1px solid var(--divider); }
+.trace-attempt strong { font-size: 14px; }
+.trace-ports { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 6px; }
+.trace-attempt .trace-ports { margin-top: 8px; }
+.trace-ports b { font-size: 13px; }
+.trace-ports > div, .trace-path li > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+:is(.training-trace, .trace-path) .trace-chip {
+  display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  text-align: left;
+  gap: 4px 9px;
+  padding: 7px 10px;
+  background: var(--field);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.trace-chip > span:first-child { color: var(--accent-strong); font-weight: 600; }
+.trace-chip > code { color: var(--muted); font-size: 12px; }
+.trace-kind { background: var(--surface-subtle); padding: 2px 6px; border-radius: 4px; }
+:is(.training-trace, .trace-path) .trace-chip:is(:hover, :focus-visible, :disabled) {
+  color: var(--text);
+  background: var(--highlight);
+  border-color: var(--accent);
+}
+.trace-path .trace-chip:disabled { cursor: default; }
+.trace-path h3 { font-size: 15px; margin-bottom: 10px; }
+.trace-path p { font-size: 13px; color: var(--muted); }
+.trace-path ol { padding: 0; list-style: none; }
+.trace-path li { padding: 12px; background: var(--surface-subtle); margin-block: 6px; border-radius: 8px; font-size: 14px; }
+.trace-path li > div:nth-child(2) { padding: 8px 0 8px 12px; border-left: 2px solid var(--accent); margin-left: 8px; }
+.training-receipt { margin: 4px 0 18px; }
+.training-receipt summary { color: var(--accent-strong); cursor: pointer; }
+@container (max-width: 640px) {
+  .trace-ports { grid-template-columns: 1fr; }
+  .trace-head, .trace-body, .trace-stage > summary, .training-trace > footer { padding-inline: 10px; }
+  .trace-ids { grid-template-columns: 1fr; }
+  .trace-body article { padding-inline: 8px; }
+}

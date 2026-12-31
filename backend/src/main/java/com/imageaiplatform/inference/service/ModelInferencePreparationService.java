@@ -6,6 +6,7 @@ import com.imageaiplatform.dataset.service.LabelArtifactService;
 import com.imageaiplatform.inference.dao.ModelInferenceDao;
 import com.imageaiplatform.inference.domain.ModelInference.*;
 import com.imageaiplatform.stage.dao.StageDao;
+import com.imageaiplatform.pipeline.dao.PipelineDao;
 import com.imageaiplatform.stage.domain.StageDefinition;
 import com.imageaiplatform.stage.domain.StageExecution;
 import com.imageaiplatform.stage.service.DatasetInputArtifactService;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ModelInferencePreparationService {
     private final ModelInferenceDao dao;
+    private final PipelineDao pipelines;
     private final StageDao stageDao;
     private final StageService stages;
     private final ModelPreparation preparation;
@@ -34,6 +36,7 @@ public class ModelInferencePreparationService {
     private final DatasetVersionService datasets;
 
     public ModelInferencePreparationService(ModelInferenceDao dao,
+            PipelineDao pipelines,
             StageDao stageDao,
             StageService stages,
             ModelPreparation preparation,
@@ -42,6 +45,7 @@ public class ModelInferencePreparationService {
             ArtifactService artifacts,
             DatasetVersionService datasets) {
         this.dao = dao;
+        this.pipelines = pipelines;
         this.stageDao = stageDao;
         this.stages = stages;
         this.preparation = preparation;
@@ -54,11 +58,27 @@ public class ModelInferencePreparationService {
     @Transactional(value="appTransactionManager", isolation=Isolation.REPEATABLE_READ)
     public Run accept(Request request, String actor, String name) {
         member(request.workspaceId());
-        var version=stageDao.version(request.stageVersionId());
-        require(version!=null&&"PUBLISHED".equals(version.status()),"공개된 스테이지 버전을 선택해 주세요.");
-        var stage=stages.get(version.stageId(),version.stageVersionId());
-        if(!stage.stage().workspaceId().equals(request.workspaceId())) throw new AccessDeniedException("같은 공간의 스테이지를 선택해 주세요.");
-        var ports=ports(stage.definition());
+        String stageVersionId;
+        List<Port> ports;
+        if(request.pipelineVersionId()!=null) {
+            String id=request.pipelineVersionId();
+            var version=pipelines.version(id);
+            require(version!=null && "PUBLISHED".equals(version.status()),"공개된 추론 파이프라인 버전을 선택해 주세요.");
+            if(!request.workspaceId().equals(pipelines.pipeline(version.pipelineId()).workspaceId()))
+                throw new AccessDeniedException("같은 공간의 파이프라인만 실행할 수 있습니다.");
+            ports=pipelines.inputs(id).stream().map(p->new Port(p.inputName(),null,true)).toList();
+            require(ports.stream().map(Port::name).collect(Collectors.toSet()).containsAll(Set.of("images","model")),
+                    "images와 model 입력이 필요합니다.");
+            var node=predictionNode(id);
+            stageVersionId=pipelines.nodes(id).stream().filter(n->node.equals(n.stageNodeId())).findFirst().orElseThrow().stageVersionId();
+        } else {
+            var version=stageDao.version(request.stageVersionId());
+            require(version!=null&&"PUBLISHED".equals(version.status()),"공개된 스테이지 버전을 선택해 주세요.");
+            var stage=stages.get(version.stageId(),version.stageVersionId());
+            if(!stage.stage().workspaceId().equals(request.workspaceId())) throw new AccessDeniedException("같은 공간의 스테이지를 선택해 주세요.");
+            ports=ports(stage.definition());
+            stageVersionId=version.stageVersionId();
+        }
         require(ports.stream().map(Port::name).collect(Collectors.toSet()).containsAll(request.inputs().keySet()),"정의되지 않은 입력 포트입니다.");
         for(var port:ports) require(!Boolean.TRUE.equals(port.required())||request.inputs().containsKey(port.name()),"필수 입력 포트가 누락되었습니다: "+port.name());
         var time=now();var id=UUID.randomUUID().toString();var inputs=new ArrayList<Input>();
@@ -72,8 +92,8 @@ public class ModelInferencePreparationService {
             } else display=validateInput(request.workspaceId(),ref);
             inputs.add(new Input(id,entry.getKey(),ref.artifactId(),ref.datasetId(),ref.versionId(),ref.kind(),display,null,time,time,actor,actor));
         }
-        var value=new Run(id,request.workspaceId(),name,version.stageVersionId(),null,"QUEUED",
-                null,null,null, null,null,null, time,time,actor,actor);
+        var value=new Run(id,request.workspaceId(),name,stageVersionId,null,"QUEUED",
+                null,null,null, null,null,null, time,time,actor,actor,request.pipelineVersionId(),null,request.useGpu());
         dao.insert(value);inputs.forEach(dao::insertInput);return value;
     }
 
@@ -96,6 +116,11 @@ public class ModelInferencePreparationService {
         if(dao.resolveInput(values)!=1)throw new IllegalStateException("입력 준비 소유권이 변경되었습니다.");
     }
 
+    String predictionNode(String versionId) {
+        return pipelines.outputs(versionId).stream().filter(o->"predictions".equals(o.outputName())).findFirst()
+                .orElseThrow(()->new IllegalArgumentException("predictions 출력이 필요합니다.")).sourceStageNodeId();
+    }
+
     // 연결된 프로세서 포트 중 한 곳이라도 필수이면 외부 입력을 반드시 공급합니다.
     List<Port> ports(StageDefinition definition) {
         var required=new HashSet<String>();
@@ -114,11 +139,12 @@ public class ModelInferencePreparationService {
             require("AVAILABLE".equals(value.status()),"이용 가능한 아티팩트만 입력할 수 있습니다.");
             return value.dataType()+" · "+value.artifactId();
         }
-        require(ref.datasetId()!=null&&ref.versionId()!=null&&List.of("images","files").contains(ref.kind()==null?"":ref.kind()),"데이터셋·고정 버전·입력 종류(images/files)를 지정해 주세요.");
+        require(ref.datasetId()!=null&&ref.versionId()!=null&&List.of("images","files","both").contains(ref.kind()==null?"":ref.kind()),"데이터셋·고정 버전·입력 종류(images/files/both)를 지정해 주세요.");
         var dataset=datasets.targets().stream().filter(d->d.datasetId().equals(ref.datasetId())&&workspaceId.equals(d.workspaceId())).findFirst().orElseThrow(()->new AccessDeniedException("같은 공간의 데이터셋을 선택해 주세요."));
         var version=datasets.list(ref.datasetId()).stream().filter(v->v.versionId().equals(ref.versionId())).findFirst().orElseThrow(()->new NoSuchElementException("데이터셋 버전이 없습니다."));
-        require(datasets.entries(ref.datasetId(),ref.versionId()).stream().anyMatch(e->ref.kind().equals(e.kind())),"선택한 종류의 파일이 없는 버전입니다.");
-        return dataset.name()+" · v"+version.versionNumber()+" · "+("images".equals(ref.kind())?"이미지":"파일");
+        var kinds=datasets.entries(ref.datasetId(),ref.versionId()).stream().map(e->e.kind()).collect(Collectors.toSet());
+        require("both".equals(ref.kind())?kinds.containsAll(Set.of("images","files")):kinds.contains(ref.kind()),"선택한 종류의 파일이 없는 버전입니다.");
+        return dataset.name()+" · v"+version.versionNumber()+" · "+("images".equals(ref.kind())?"이미지":"both".equals(ref.kind())?"이미지와 파일":"파일");
     }
 
     void member(String workspaceId) { if(!Boolean.TRUE.equals(stageDao.isMember(workspaceId,actor()))) throw new AccessDeniedException("활성 워크스페이스 멤버십이 필요합니다."); }

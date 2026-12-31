@@ -21,6 +21,9 @@
 - [공개 파이프라인 학습과 포트별 입력 준비](decisions/ADR-133-training-port-inputs.md)
 - [파이프라인 진행 및 학습 완료 이벤트](decisions/ADR-134-pipeline-events.md)
 - [JVM별 단일 소비자와 GPU 가용 이벤트](decisions/ADR-135-gpu-allocation-queue.md)
+- [공개 파이프라인 기반 모델 추론](decisions/ADR-136-inference-pipeline.md)
+- [아티팩트 출처 보존과 양방향 조회](decisions/ADR-137-artifact-provenance.md)
+- [파이프라인 진행 오류의 실패 확정과 복구 범위](decisions/ADR-138-pipeline-failure.md)
 - [폐기된 아티팩트셋 테이블 정리](decisions/ADR-130-retire-artifact-sets.md)
 - [모델 학습의 파이프라인 자동 구성과 실행](decisions/ADR-129-training-pipeline.md)
 - [플러그인 루트와 상대경로](decisions/ADR-128-plugin-root.md)
@@ -115,6 +118,7 @@
 - [현재 라벨 버전 덮어쓰기](decisions/ADR-066-overwrite-label-version.md): 같은 버전 번호로 라벨 정의·매핑·속성 정정
 - [데이터셋 업무 개발 작업계획서](plans/dataset-development-plan.md): 사용자 지시용 작업 ID·상태·선행 조건·완료 기준
 - [실행 파이프라인 설계 데이터 모델링](plans/execution-pipeline-data-modeling.md): 아티팩트·파일 백엔드 구현. 스테이지 입출력·파이프라인·분산 실행·프로비넌스는 설계 제안
+- [아티팩트 식별과 생성 계통 조회](plans/backend/artifact-provenance.md) · 승인 및 구현 완료
 - [워크스페이스 설계 제안](plans/workspace-design-proposal.md): 가입 승인·멤버 역할·공간별 데이터셋 접근 범위 검토
 - [워크스페이스 테이블 설계](db-schema/tables/workspace/README.md): V10·local 초기 공간 구현, 관리 화면·API·실제 DB 적용은 후속
 - [다중 공간 데이터셋 결정](decisions/ADR-033-dataset-multiple-workspaces.md): 가입 공간 통합 목록·다중 공간 생성·local 두 공간, 관리 화면은 후속

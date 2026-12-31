@@ -153,7 +153,9 @@ public class StageRunService {
                     (String)config.get("schemaName"),(String)config.get("schemaVersion"),"스테이지 실행 출력",null,
                     Boolean.TRUE.equals(config.get("protected"))).artifactId():old.artifactId();
             artifacts.commitOutput(artifact,plan.output());
-            if(old==null)dao.insertAttemptOutputRow(new AttemptOutputRow(id(),attemptId,port.portId(),artifact,at,at,actor,actor));
+            String outputId=old==null?id():old.attemptOutputId();
+            if(old==null)dao.insertAttemptOutputRow(new AttemptOutputRow(outputId,attemptId,port.portId(),artifact,at,at,actor,actor));
+            artifacts.recordOutput(artifact,outputId);
             registered.put(port.portName(),artifact);
         }
         return registered;

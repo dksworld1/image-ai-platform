@@ -1,6 +1,7 @@
 package com.imageaiplatform.training.dao.impl;
 import com.imageaiplatform.training.dao.ModelTrainingDao;
 import com.imageaiplatform.training.domain.ModelTraining.*;
+import com.imageaiplatform.training.domain.TrainingLineage;
 import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.session.SqlSession;
@@ -29,4 +30,9 @@ public class MyBatisModelTrainingDao implements ModelTrainingDao {
     @Override public Integer failPreparation(Map<String,Object> v){return session.update("modelTraining.failPreparation",v);}
     @Override public Item item(String id){return session.selectOne("modelTraining.item",id);}
     @Override public List<Item> list(String space){return session.selectList("modelTraining.list",space);}
+    @Override public TrainingLineage.Pipeline lineagePipeline(Run run) { return session.selectOne("trainingLineage.lineagePipeline",run); }
+    @Override public List<TrainingLineage.Stage> lineageStages(Run run) { return session.selectList("trainingLineage.lineageStages",run); }
+    @Override public List<TrainingLineage.Processor> lineageProcessors(Run run) { return session.selectList("trainingLineage.lineageProcessors",run); }
+    @Override public List<TrainingLineage.Attempt> lineageAttempts(Run run) { return session.selectList("trainingLineage.lineageAttempts",run); }
+    @Override public List<TrainingLineage.Port> lineagePorts(Run run) { return session.selectList("trainingLineage.lineagePorts",run); }
 }

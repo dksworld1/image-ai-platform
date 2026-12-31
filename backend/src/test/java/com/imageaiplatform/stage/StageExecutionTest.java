@@ -137,7 +137,7 @@ class StageExecutionTest {
     JdbcTemplate jdbc;MockMvc mvc;final ObjectMapper json=new ObjectMapper();String input;
     @BeforeEach void setup(){
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"pipeline_run_output","pipeline_run_input","gpu_lease","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"pipeline_run_output","pipeline_run_input","gpu_lease","stage_run_output","artifact_provenance","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"})jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('executor','Executor')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'executor',permission_code FROM auth_permission");
         for(var user:new String[]{"owner","outsider","unprivileged"}){
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -429,7 +429,8 @@ class StageExecutionTest {
             var id=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);
             for(int i=0;i<600;i++) {
                 for(var a:runDao.attempts(id)) {
-                    if(Files.exists(ROOT.resolve("work").resolve(id).resolve(a.attemptId()).resolve("entered"))) {
+                    if(a.gpu().workRelativePath()!=null && Files.exists(stageSettings.workDirectory()
+                            .resolve(a.gpu().workRelativePath()).resolve("entered"))) {
                         Files.writeString(ROOT.resolve("attempt"),a.attemptId());
                         Files.createFile(ready);
                         Thread.sleep(120000);
@@ -443,7 +444,8 @@ class StageExecutionTest {
         jdbc=new JdbcTemplate(source);
         var id=jdbc.queryForObject("SELECT run_id FROM stage_run",String.class);
         var first=Files.readString(ROOT.resolve("attempt"));
-        assertThat(runDao.attempts(id)).singleElement().satisfies(a->assertThat(a.attemptId()).isEqualTo(first));
+        var attempts=runDao.attempts(id);
+        assertThat(attempts).singleElement().satisfies(a->assertThat(a.attemptId()).isEqualTo(first));
         if(this instanceof Contender) {
             var name=System.getProperty("contender");
             var candidate=runDao.recoverableRuns().getFirst();
@@ -459,7 +461,7 @@ class StageExecutionTest {
             execution.recover(candidate);
             if("0".equals(Files.readString(ROOT.resolve(name+".claim")))) return;
         }
-        Files.createFile(ROOT.resolve("work").resolve(id).resolve(first).resolve("continue"));
+        Files.createFile(stageSettings.workDirectory().resolve(attempts.getFirst().gpu().workRelativePath()).resolve("continue"));
         for(int i=0;i<600;i++) {
             if(this instanceof Contender winner && i%20==0) winner.docker.sweep(registry.current().hostId());
             if(jdbc.queryForObject("SELECT COUNT(*) FROM processor_attempt WHERE container_cleanup_reason='REMOVED'",Integer.class)==2

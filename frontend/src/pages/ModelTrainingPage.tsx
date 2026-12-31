@@ -1,7 +1,7 @@
 import { useWorkspaceId } from '../layout/AppLayout'
 import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { trainingRequest, isActiveTraining, type TrainingItem } from '../api/modelTraining'
-import TrainingPipelineRun from './TrainingPipelineRun'
+import ModelPipelineRun from './ModelPipelineRun'
 import DatasetFileGridScroll from './DatasetFileGridScroll'
 
 const PipelineEditorPage = lazy(() => import('./PipelineEditorPage'))
@@ -92,7 +92,7 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
     {error && <p role="alert">{error}</p>}
     {tab === 'pipeline' ? <div role="tabpanel" id="training-panel-pipeline" aria-labelledby="training-tab-pipeline" className="training-pipeline">
       {workspaceId ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}>
-        <PipelineEditorPage accessToken={accessToken} trainingEditor={pipelineEditor} />
+        <PipelineEditorPage accessToken={accessToken} mode="training" editorRef={pipelineEditor} />
       </Suspense> : <p>워크스페이스를 선택해 주세요.</p>}
     </div> : tab === 'history' ? <div role="tabpanel" id="training-panel-history" aria-labelledby="training-tab-history" className="model-training-history">
       <div className="model-training-toolbar"><p>학습 이름을 선택하면 입력과 실행 결과를 확인할 수 있습니다.</p><button type="button" disabled={loading || !workspaceId} onClick={() => { setError(''); setAttempt(value => value + 1) }}>새로고침</button><button type="button" disabled={!workspaceId} onClick={() => changeTab('new')}>새 학습 시작</button></div>
@@ -100,7 +100,7 @@ export default function ModelTrainingPage({ accessToken }: { accessToken: string
       {loading && <p role="status">학습 이력을 갱신하고 있습니다.</p>}
       <RunTable rows={history?.workspaceId === workspaceId ? history.rows : []} workspaceId={workspaceId} focusId={focusId} />
     </div> : <div role="tabpanel" id="training-panel-new" aria-labelledby="training-tab-new" className="model-training-new">
-      {workspaceId ? <TrainingPipelineRun key={workspaceId} accessToken={accessToken} workspaceId={workspaceId} setPending={setPending}
+      {workspaceId ? <ModelPipelineRun key={workspaceId} accessToken={accessToken} workspaceId={workspaceId} setPending={setPending}
         onAccepted={id => { setFocusId(id); setTab('history'); location('history', id) }} /> : <p>워크스페이스를 선택해 주세요.</p>}
     </div>}
   </section>

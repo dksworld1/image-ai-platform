@@ -35,6 +35,7 @@ public class DatasetInputArtifactService {
                 throw new IllegalStateException("데이터셋 입력을 고정할 수 없습니다.",failure);
             }
         }
+        artifacts.recordSnapshot(artifact.artifactId(),dataset,version,kind,null);
         artifacts.completeArtifact(artifact.artifactId());
         return artifact.artifactId();
     }

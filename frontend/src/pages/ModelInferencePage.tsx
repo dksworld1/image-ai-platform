@@ -1,18 +1,26 @@
 import { useWorkspaceId } from '../layout/AppLayout'
-import { useEffect, useRef, useState, type PointerEvent, type SubmitEvent } from 'react'
-import { inferenceRequest, inferenceReady, type InferenceItem, type InferenceStage, type InputRef } from '../api/modelInference'
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { inferenceRequest, type InferenceItem } from '../api/modelInference'
 import { isActiveTraining } from '../api/modelTraining'
 import { statusName } from './ModelTrainingPage'
 import DatasetFileGridScroll from './DatasetFileGridScroll'
-import InferenceInputPicker from './InferenceInputPicker'
+import ModelPipelineRun from './ModelPipelineRun'
 const formatTime = (value: string) => new Date(value).toLocaleString('ko-KR')
+const PipelineEditorPage = lazy(() => import('./PipelineEditorPage'))
+const tabs = [
+  { key: 'history', label: '추론 이력' },
+  { key: 'new', label: '새 추론' },
+  { key: 'pipeline', label: '추론 파이프라인 만들기' },
+] as const
+type InferenceTab = typeof tabs[number]['key']
+
 function duration(item: InferenceItem) {
   if (!item.run.startedAt) return '-'
   const seconds = Math.max(0, Math.floor(((item.run.finishedAt ? new Date(item.run.finishedAt).getTime() : Date.now()) - new Date(item.run.startedAt).getTime()) / 1000))
   return `${Math.floor(seconds / 60)}분 ${seconds % 60}초`
 }
 function RunTable({ rows, workspaceId, focusId }: { rows: InferenceItem[]; workspaceId: string; focusId: string | null }) {
-  const columns = ['추론 이름', '상태', '추론 스테이지', '접수 시각', '소요 시간']
+  const columns = ['추론 이름', '상태', '파이프라인 / 스테이지', '접수 시각', '소요 시간']
   const [widths, setWidths] = useState([28, 12, 28, 22, 10])
   const drag = useRef<{ index: number; start: number; widths: number[] } | null>(null)
   function start(event: PointerEvent<HTMLSpanElement>, index: number) {
@@ -34,42 +42,32 @@ function RunTable({ rows, workspaceId, focusId }: { rows: InferenceItem[]; works
       <tbody>{rows.map(item => <tr key={item.run.runId} className={item.run.runId === focusId ? 'training-run-new' : undefined}>
         <th scope="row"><a className="dataset-name-button" href={`/model-inference/runs/${encodeURIComponent(item.run.runId)}?workspaceId=${encodeURIComponent(workspaceId)}`}>{item.run.name}</a></th>
         <td><span className={`training-status training-status-${item.run.status.toLowerCase()}`}>{statusName(item.run.status)}</span></td>
-        <td>{item.stageName}<small>v{item.stageVersionNumber}</small></td><td>{formatTime(item.run.createdAt)}</td><td>{duration(item)}</td>
+        <td>{item.pipelineName ?? item.stageName}<small>v{item.pipelineVersionNumber ?? item.stageVersionNumber}</small></td><td>{formatTime(item.run.createdAt)}</td><td>{duration(item)}</td>
       </tr>)}{!rows.length && <tr><td colSpan={columns.length}>추론 이력이 없습니다. 새 추론에서 실행을 시작하세요.</td></tr>}</tbody>
     </table>
   </DatasetFileGridScroll>
 }
 export default function ModelInferencePage({ accessToken }: { accessToken: string }) {
   const initial = new URLSearchParams(window.location.search)
-  const [tab, setTab] = useState<'history' | 'new'>(initial.get('tab') === 'new' ? 'new' : 'history')
+  const [tab, setTab] = useState<InferenceTab>(() => tabs.find(t => t.key === initial.get('tab'))?.key ?? 'history')
+  const pipelineEditor = useRef<{ canLeave: () => boolean }>(null)
   const workspaceId = useWorkspaceId()
-  const [stages, setStages] = useState<InferenceStage[]>([])
-  const [stageId, setStageId] = useState('')
-  const [inputs, setInputs] = useState<Record<string, InputRef>>({})
-  const [name, setName] = useState('모델 추론')
   const [history, setHistory] = useState<{ workspaceId: string; rows: InferenceItem[] } | null>(null)
   const [loading, setLoading] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(initial.get('focus'))
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const submitting = useRef(false)
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([])
-  const selectedStage = stages.find(stage => stage.stageVersionId === stageId)
-  function location(nextTab: 'history' | 'new', focus = focusId) {
+  function location(nextTab: InferenceTab, focus = focusId) {
     const query = new URLSearchParams({ tab: nextTab }); if (workspaceId) query.set('workspaceId', workspaceId); if (focus && nextTab === 'history') query.set('focus', focus)
     window.history.replaceState(null, '', '/model-inference?' + query.toString())
   }
-  function changeTab(next: 'history' | 'new') { setTab(next); setError(''); location(next) }
-  useEffect(() => {
-    if (!workspaceId || tab !== 'new') return
-    const controller = new AbortController(); setStages([]); setStageId(''); setInputs({}); setLoading(true)
-    inferenceRequest<InferenceStage[]>(accessToken, '/stages?workspaceId=' + encodeURIComponent(workspaceId), controller.signal).then(rows => {
-      if (!controller.signal.aborted) setStages(rows)
-    }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '스테이지 조회 실패') })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [accessToken, workspaceId, tab])
+  function changeTab(next: InferenceTab) {
+    if (next === tab || (pipelineEditor.current && !pipelineEditor.current.canLeave())) return
+    setTab(next); setError(''); location(next)
+    tabButtons.current[tabs.findIndex(t => t.key === next)]?.focus()
+  }
   useEffect(() => {
     if (!workspaceId || tab !== 'history') return
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined; setLoading(true)
@@ -80,39 +78,28 @@ export default function ModelInferencePage({ accessToken }: { accessToken: strin
     }).catch(reason => { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : '추론 이력 조회 실패'); setLoading(false) } })
     return () => { controller.abort(); clearTimeout(timer) }
   }, [accessToken, workspaceId, tab, attempt])
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (submitting.current || !inferenceReady(selectedStage, inputs)) return
-    submitting.current = true; setPending(true); setError('')
-    try {
-      const item = await inferenceRequest<InferenceItem>(accessToken, '/runs', undefined, { workspaceId, name, stageVersionId: stageId, inputs })
-      setFocusId(item.run.runId); setTab('history'); location('history', item.run.runId); setAttempt(value => value + 1)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '추론 접수 실패') }
-    finally { submitting.current = false; setPending(false) }
-  }
   return <section className="model-training-page" aria-labelledby="model-inference-title">
     <div className="model-training-heading"><div><p className="page-location">모델 / 모델 추론</p><h1 id="model-inference-title">모델 추론</h1></div></div>
-    <div role="tablist" aria-label="모델 추론" className="model-training-tabs">{(['history', 'new'] as const).map((value, index) => <button key={value} type="button" ref={node => { tabButtons.current[index] = node }} role="tab" id={`inference-tab-${value}`} aria-controls={`inference-panel-${value}`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} disabled={pending}
-      onClick={() => changeTab(value)} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index; changeTab(next === 0 ? 'history' : 'new'); tabButtons.current[next]?.focus() } }}>{value === 'history' ? '추론 이력' : '새 추론'}</button>)}</div>
+    <div role="tablist" aria-label="모델 추론" className="model-inference-tabs">{tabs.map(({ key, label }, index) => <button key={key} type="button" ref={node => { tabButtons.current[index] = node }} role="tab" id={`inference-tab-${key}`} aria-controls={`inference-panel-${key}`} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} disabled={pending}
+      onClick={() => changeTab(key)} onKeyDown={event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+        changeTab(tabs[next].key)
+      }}>{label}</button>)}</div>
     {error && <p role="alert">{error}</p>}
-    {tab === 'history' ? <div role="tabpanel" id="inference-panel-history" aria-labelledby="inference-tab-history" className="model-training-history">
+    {tab === 'pipeline' ? <div role="tabpanel" id="inference-panel-pipeline" aria-labelledby="inference-tab-pipeline" className="training-pipeline">
+      {workspaceId ? <Suspense fallback={<p>파이프라인 편집기를 불러오는 중입니다.</p>}>
+        <PipelineEditorPage accessToken={accessToken} mode="inference" editorRef={pipelineEditor} />
+      </Suspense> : <p>워크스페이스를 선택해 주세요.</p>}
+    </div> : tab === 'history' ? <div role="tabpanel" id="inference-panel-history" aria-labelledby="inference-tab-history" className="model-training-history">
       <div className="model-training-toolbar"><p>접수한 추론 상태와 산출물을 확인하세요. 진행 중인 추론은 자동으로 갱신합니다.</p><button type="button" disabled={loading || !workspaceId} onClick={() => { setError(''); setAttempt(value => value + 1) }}>새로고침</button><button type="button" disabled={!workspaceId} onClick={() => changeTab('new')}>새 추론 시작</button></div>
       {focusId && <p role="status">추론을 접수했습니다. 목록에서 진행 상태를 확인할 수 있습니다.</p>}
       {loading && <p role="status">추론 이력을 갱신하고 있습니다.</p>}
       <RunTable rows={history?.workspaceId === workspaceId ? history.rows : []} workspaceId={workspaceId} focusId={focusId} />
     </div> : <div role="tabpanel" id="inference-panel-new" aria-labelledby="inference-tab-new" className="model-training-new">
-      <form className="model-training-form" onSubmit={submit} aria-busy={pending}><fieldset disabled={pending || !workspaceId}>
-        <legend>추론 입력 설정</legend>
-        <label>추론 스테이지 <select required aria-label="추론 스테이지" value={stageId} onChange={event => { setStageId(event.target.value); setInputs({}); setError('') }}><option value="">먼저 스테이지를 선택하세요</option>{stages.map(stage => <option key={stage.stageVersionId} value={stage.stageVersionId}>{stage.name} · v{stage.versionNumber}</option>)}</select></label>
-        <label>추론 이름 <input required aria-label="추론 이름" maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
-        {loading && <p role="status">공개 스테이지를 불러오고 있습니다.</p>}
-        {!loading && !stages.length && <p>선택 가능한 공개 스테이지가 없습니다. <a href="/stages/image-processing">스테이지 편집</a>에서 추론 스테이지를 준비하세요.</p>}
-        <p className="model-training-help">선택한 스테이지의 포트별 입력을 연결하세요. 모델과 입력 형식은 해당 스테이지 규약에 맞춰 선택하며, 실행 매개변수는 저장된 스테이지 설정을 사용합니다.</p>
-        {selectedStage && <div className="inference-inputs">{selectedStage.inputs.map(port => <InferenceInputPicker key={`${workspaceId}:${stageId}:${port.name}`} port={port} workspaceId={workspaceId} accessToken={accessToken} onChange={(portName, value) => {
-          setInputs(current => { const next = { ...current }; if (value) next[portName] = value; else delete next[portName]; return next })
-        }} />)}{!selectedStage.inputs.length && <p>이 스테이지에는 외부 입력 포트가 없습니다.</p>}</div>}
-        <div className="model-training-actions"><button type="submit" disabled={!inferenceReady(selectedStage, inputs)}>{pending ? '추론 접수 중…' : '추론 실행'}</button><button type="button" onClick={() => changeTab('history')}>추론 이력으로</button></div>
-      </fieldset></form>
+      {workspaceId ? <ModelPipelineRun inference key={workspaceId} accessToken={accessToken} workspaceId={workspaceId} setPending={setPending}
+        onAccepted={id => { setFocusId(id); setTab('history'); location('history', id) }} /> : <p>워크스페이스를 선택해 주세요.</p>}
     </div>}
   </section>
 }

@@ -18,6 +18,8 @@ public class MyBatisModelInferenceDao implements ModelInferenceDao {
     @Override public List<Run> pending() { return session.selectList("modelInference.pending"); }
     @Override public Integer claimPreparation(Map<String,Object> v) { return session.update("modelInference.claimPreparation",v); }
     @Override public Integer resolveInput(Map<String,Object> v) { return session.update("modelInference.resolveInput",v); }
+    @Override public Integer linkPipeline(Map<String,Object> v) { return session.update("modelInference.linkPipeline",v); }
+    @Override public Run byPipeline(String id) { return session.selectOne("modelInference.byPipeline",id); }
     @Override public Integer linkStage(Map<String,Object> v) { return session.update("modelInference.linkStage",v); }
     @Override public Integer failPreparation(Map<String,Object> v) { return session.update("modelInference.failPreparation",v); }
     @Override public Item item(String id) { return session.selectOne("modelInference.item",id); }

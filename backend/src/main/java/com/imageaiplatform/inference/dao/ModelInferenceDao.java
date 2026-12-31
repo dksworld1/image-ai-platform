@@ -11,6 +11,8 @@ public interface ModelInferenceDao {
     List<Run> pending();
     Integer claimPreparation(Map<String,Object> values);
     Integer resolveInput(Map<String,Object> values);
+    Integer linkPipeline(Map<String,Object> values);
+    Run byPipeline(String id);
     Integer linkStage(Map<String,Object> values);
     Integer failPreparation(Map<String,Object> values);
     Item item(String id);

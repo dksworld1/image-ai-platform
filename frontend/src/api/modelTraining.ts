@@ -1,5 +1,5 @@
 import { authFetch } from '../authSession'
-import { pipelineRequest, type Definition, type Detail, type Pipeline, type Stage } from './pipelines'
+import { pipelineRequest, modelDefinition, type Detail, type Pipeline, type Stage } from './pipelines'
 export type TrainingSource =
   | { source: 'artifact'; artifactId: string }
   | { source: 'dataset'; datasetId: string; versionId: string; kind: 'images' | 'files' | 'both' }
@@ -19,22 +19,11 @@ export function hasTrainingInputs(inputs: string[]) {
 export function isTrainingStage(stage: Stage) {
   return stage.inputs.length === trainingInputs.length && hasTrainingInputs(stage.inputs.map(p => p.portName)) && stage.outputs.some(p => p.portName === 'model')
 }
-export function trainingDefinition(stage?: Stage): Definition {
-  return {
-    schemaVersion: 1, expectedRevision: 0, viewport: { x: 0, y: 0, zoom: 1 },
-    inputs: trainingInputs.map((name, i) => ({ key: name, name, description: null, position: { x: 40, y: 60 + i * 160 } })),
-    stageNodes: stage ? [{ key: 'train', stageVersionId: stage.stageVersionId, label: stage.name, position: { x: 360, y: 100 } }] : [],
-    stageEdges: [],
-    inputBindings: stage ? trainingInputs.map(name => ({ inputKey: name, targetStageNodeKey: 'train', targetPort: name })) : [],
-    outputs: stage ? stage.outputs.map(({ portName }, i) => ({
-      name: portName, sourceStageNodeKey: 'train', sourcePort: portName, position: { x: 720, y: 60 + i * 150 },
-    })) : [],
-  }
-}
+export const trainingDefinition = (stage?: Stage) => modelDefinition('train', trainingInputs, stage)
 export type TrainingFile = { portName: string; artifactId: string; fileId: string; name: string; sizeBytes: number }
-export type TrainingDetail = { item: TrainingItem; inputs: (TrainingSource & { portName: string; artifactId: string | null })[]; execution: null | { attempts: { attemptId: string; attemptNumber: number; status: string; stdoutText: string; stderrText: string; error: string | null }[] }; files: TrainingFile[] }
+export type TrainingDetail = { inputArtifacts?: Record<string, string>; item: TrainingItem; inputs: (TrainingSource & { portName: string; artifactId: string | null })[]; execution: null | { attempts: { attemptId: string; attemptNumber: number; status: string; stdoutText: string; stderrText: string; error: string | null }[] }; files: TrainingFile[] }
 export const isActiveTraining = (status: string) => status === 'QUEUED' || status === 'PREPARING' || status === 'RUNNING'
-export async function publishedTrainingPipelines(token: string, workspaceId: string, signal: AbortSignal) {
+export async function publishedModelPipelines(token: string, workspaceId: string, signal: AbortSignal, inference = false) {
   const get = <T,>(path: string) => pipelineRequest<T>(token, path, 'GET', undefined, signal)
   const list = await get<Pipeline[]>('?workspaceId=' + encodeURIComponent(workspaceId))
   const choices: Detail[] = []
@@ -45,7 +34,9 @@ export async function publishedTrainingPipelines(token: string, workspaceId: str
       if (version.status !== 'PUBLISHED') continue
       const detail = version.pipelineVersionId === latest.version.pipelineVersionId ? latest
         : await get<Detail>(path + '/versions/' + encodeURIComponent(version.pipelineVersionId))
-      if (hasTrainingInputs(detail.definition.inputs.map(i => i.name)) && detail.definition.outputs.some(o => o.name === 'model')) choices.push(detail)
+      const names = detail.definition.inputs.map(i => i.name)
+      const compatible = inference ? names.includes('images') && names.includes('model') : hasTrainingInputs(names)
+      if (compatible && detail.definition.outputs.some(o => o.name === (inference ? 'predictions' : 'model'))) choices.push(detail)
     }
   }
   return choices

@@ -1,8 +1,8 @@
 # 아티팩트·파일 테이블 정의
 
 - 종류: 현재 테이블 정의
-- 갱신일 · 2026-12-28
-- 구현 · app DB의 V26, V49, V60. [ADR-049](../../../decisions/ADR-049-artifact-file-unification.md)
+- 갱신일 · 2026-12-31
+- 구현 · app DB의 V26, V49, V60, V65 및 공통 seed V66. [ADR-049](../../../decisions/ADR-049-artifact-file-unification.md)
 
 모든 테이블에 created_at·updated_at(TIMESTAMP(6) WITH TIME ZONE NOT NULL), created_by·updated_by(VARCHAR(100) NOT NULL)를 둡니다. 작업자는 내부 user_key이며 시스템 작업자는 '0'입니다. 아래 표 외에 이 공통 컬럼이 포함됩니다. 모든 FK는 부모 삭제 연쇄 없이 참조를 보존합니다.
 
@@ -42,3 +42,11 @@ UNIQUE: (artifact_id, internal_name), (root_key, relative_path). 업로드가 �
 V49는 미보호 실행 출력을 작업 디렉터리에서 참조할 수 있도록 `relative_path`를 `VARCHAR(200)`에서 `VARCHAR(2048)`로 확장합니다. 기존 `artifact UUID / file UUID` 형식의 저장 경로는 보존됩니다. 출력 처리 구현 상태는 [GPU-08](../../../plans/gpu-execution-implementation-plan.md#gpu-08-아티팩트-저장과-중복-방지)을 참조합니다.
 
 V60에서 폐기된 셋 테이블 세 개를 정리합니다. 기존 셋이 있는 경우에만 `legacy_` 접두사를 붙여 보존합니다. [ADR-130](../../../decisions/ADR-130-retire-artifact-sets.md) · [아티팩트셋 테이블 이력](../../../archive/artifact-set/README.md)
+
+## artifact_provenance
+
+- artifact_id VARCHAR(36) PK 및 artifact FK. 부모에서 공간, 생성자, 생성 시각을 조회한다. 공통 감사 필드는 출처 기록 자체의 생성·변경 이력이다.
+- origin_type VARCHAR(24) NOT NULL과 recorded_via VARCHAR(16) NOT NULL(CAPTURED 또는 BACKFILL)을 둔다. 출처 미확인은 행이 없다.
+- PROCESSOR_OUTPUT은 attempt_output_id VARCHAR(36) UNIQUE 필수다. artifact_id와 함께 processor_attempt_output을 참조하는 복합 FK로 대상 일치를 보장한다. IMPORT는 실행·원본 필드가 없다.
+- DATASET_VERSION, LABEL_VERSION은 dataset_id, dataset_version_id(각 VARCHAR(36))를 보존한다. dataset_name VARCHAR(200), dataset_version_no INTEGER는 확보한 시점의 값이다. 전자는 dataset_kind VARCHAR(10)로 images/files/both를 기록하고 후자는 label_version_id VARCHAR(36)를 필수로 두며 label_name VARCHAR(200), label_version_no INTEGER를 기록한다. 원본 삭제를 차단하지 않도록 스냅샷 ID에는 FK가 없다.
+- [V65 DDL](../../../../backend/src/main/resources/db/migration/app/V65__artifact_provenance.sql)과 [V66 이관](../../../../backend/src/main/resources/db/seed/app/common/V66__backfill_artifact_provenance.sql)을 참조한다.

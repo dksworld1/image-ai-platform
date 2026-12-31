@@ -5,7 +5,8 @@ import type { Node, Edge, NodeProps, Connection, NodeChange, EdgeChange } from '
 import '@xyflow/react/dist/style.css'
 import { pipelineRequest } from '../api/pipelines'
 import type { Definition, Detail, Stage, Pipeline } from '../api/pipelines'
-import { hasTrainingInputs, isTrainingStage, trainingDefinition } from '../api/modelTraining'
+import { isInferenceStage, inferenceDefinition } from '../api/modelInference'
+import { isTrainingStage, trainingDefinition } from '../api/modelTraining'
 
 type CanvasData = { label: string; kind: 'stage' | 'input' | 'output'; stage?: Stage; description?: string | null }
 type CanvasNode = Node<CanvasData, 'flowItem'>
@@ -24,15 +25,23 @@ const point = (p: { x: number; y: number }) => ({ x: Number(p.x.toFixed(4)), y: 
 const nodeId = (kind: string, key: string) => `${kind}:${key}`
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
 
-type EditorProps = { accessToken: string; sample?: boolean; trainingEditor?: Ref<{ canLeave: () => boolean }> }
+type EditorProps = { accessToken: string; sample?: boolean; mode?: 'training' | 'inference'; editorRef?: Ref<{ canLeave: () => boolean }> }
 export default function PipelineEditorPage(props: EditorProps) {
   return <ReactFlowProvider><PipelineEditor {...props} /></ReactFlowProvider>
 }
-function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
+function PipelineEditor({ accessToken, sample, mode, editorRef }: EditorProps) {
   const flow = useReactFlow<CanvasNode>()
   const canvas = useRef<HTMLDivElement>(null)
   const workspaceId = useWorkspaceId()
-  const training = !!trainingEditor
+  const embedded = !!mode
+  const inference = mode === 'inference'
+  const title = inference ? '추론' : '학습'
+  const output = inference ? 'predictions' : 'model'
+  const secondInput = inference ? 'model' : 'labels'
+  const isTemplate = inference ? isInferenceStage : isTrainingStage
+  function validPorts(def: Definition) {
+    return ['images', secondInput].every(name => def.inputs.some(i => i.name === name)) && def.outputs.some(o => o.name === output)
+  }
   const [templateId, setTemplateId] = useState('')
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [stages, setStages] = useState<Stage[]>([])
@@ -53,11 +62,11 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
   const [outputName, setOutputName] = useState('')
   const generation = useRef(0)
   const autoOpened = useRef(false)
-  const readonly = detail ? !detail.canManage || (detail.version.status !== 'DRAFT') : !training
+  const readonly = detail ? !detail.canManage || (detail.version.status !== 'DRAFT') : !embedded
   const selectedNode = nodes.find(n => n.id === selected)
-  const pending = dirty || propertiesDirty || (training && !detail && !!(name || description))
+  const pending = dirty || propertiesDirty || (embedded && !detail && !!(name || description))
   const canLeave = () => !pending || window.confirm('저장하지 않은 변경을 버리고 이동할까요?')
-  useImperativeHandle(trainingEditor, () => ({ canLeave: () => (!busy || !nodes.length) && canLeave() }))
+  useImperativeHandle(editorRef, () => ({ canLeave: () => (!busy || !nodes.length) && canLeave() }))
 
   useEffect(() => {
     if (!workspaceId) return
@@ -67,11 +76,11 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
       .then(([list, catalog]) => {
         if (controller.signal.aborted) return
         setPipelines(list); setStages(catalog)
-        if (training) applyTemplate(catalog.find(isTrainingStage), catalog)
+        if (embedded) applyTemplate(catalog.find(isTemplate), catalog)
       })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) }).finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => controller.abort()
-  }, [accessToken, workspaceId, training])
+  }, [accessToken, workspaceId, mode])
   useEffect(() => {
     if (!pending) return
     const leave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
@@ -89,43 +98,43 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
     const es: Edge[] = def.stageEdges.map((e, i) => ({ id: `edge-${i}`, source: nodeId('stage', e.sourceStageNodeKey), sourceHandle: e.sourcePort, target: nodeId('stage', e.targetStageNodeKey), targetHandle: e.targetPort }))
     es.push(...def.inputBindings.map((b, i) => ({ id: `binding-${i}`, source: nodeId('input', b.inputKey), sourceHandle: 'value', target: nodeId('stage', b.targetStageNodeKey), targetHandle: b.targetPort })))
     es.push(...def.outputs.map((o, i) => ({ id: `output-${i}`, source: nodeId('stage', o.sourceStageNodeKey), sourceHandle: o.sourcePort, target: nodeId('output', o.name), targetHandle: 'value' })))
-    if (training) {
-      if (!def.outputs.some(o => o.name === 'model')) {
-        ns.push({ id: 'output:model', type: 'flowItem', position: { x: 720, y: 60 + def.outputs.length * 150 }, data: { kind: 'output', label: 'model' } })
+    if (embedded) {
+      if (!def.outputs.some(o => o.name === output)) {
+        ns.push({ id: 'output:' + output, type: 'flowItem', position: { x: 720, y: 60 + def.outputs.length * 150 }, data: { kind: 'output', label: output } })
       }
-      for (const n of ns) if (['input:images', 'input:labels', 'output:model'].includes(n.id)) n.deletable = false
+      for (const n of ns) if (['input:images', 'input:' + secondInput, 'output:' + output].includes(n.id)) n.deletable = false
     }
     setNodes(ns); setEdges(es); setDirty(false); setPropertiesDirty(false); setSelected(null)
-    if (training) void flow.fitView({ padding: 0.1, maxZoom: 1.1 })
+    if (embedded) void flow.fitView({ padding: 0.1, maxZoom: 1.1 })
     else void flow.setViewport(def.viewport)
   }
   function applyTemplate(stage?: Stage, catalog = stages) {
     setTemplateId(stage?.stageVersionId ?? '')
     setError(''); setMessage(''); setOutputName('')
-    loadGraph(trainingDefinition(stage), catalog)
+    loadGraph(inference ? inferenceDefinition(stage) : trainingDefinition(stage), catalog)
   }
   function updateLocation(d: Detail | null) {
     autoOpened.current = true
     const query = new URLSearchParams({ workspaceId })
-    if (training) query.set('tab', 'pipeline')
+    if (embedded) query.set('tab', 'pipeline')
     if (d) {
       query.set('pipelineId', d.pipeline.pipelineId)
       query.set('versionId', d.version.pipelineVersionId)
     }
-    window.history.replaceState(null, '', (training ? '/model-training?' : '/pipelines?') + query)
+    window.history.replaceState(null, '', (embedded ? '/model-' + mode + '?' : '/pipelines?') + query)
   }
   function install(d: Detail) {
-    const emptyDraft = training && d.version.status === 'DRAFT' && !d.definition.stageNodes.length && !d.definition.inputs.length
+    const emptyDraft = embedded && d.version.status === 'DRAFT' && !d.definition.stageNodes.length && !d.definition.inputs.length
     if (emptyDraft) {
-      applyTemplate(stages.find(isTrainingStage))
+      applyTemplate(stages.find(isTemplate))
       setDirty(true)
       setMessage('비어 있는 작성본입니다. 구성을 확인하고 저장해 주세요.')
-    } else if (training && (!hasTrainingInputs(d.definition.inputs.map(i => i.name)) || !d.definition.outputs.some(o => o.name === 'model'))) {
-      throw new Error('images·labels 입력과 model 출력이 있는 버전을 선택해 주세요. 다른 구성은 파이프라인 편집 메뉴에서 열 수 있습니다.')
+    } else if (embedded && !validPorts(d.definition)) {
+      throw new Error(`images·${secondInput} 입력과 ${output} 출력이 있는 버전을 선택해 주세요. 다른 구성은 파이프라인 편집 메뉴에서 열 수 있습니다.`)
     } else loadGraph(d.definition, stages)
     setVersionDescription(d.version.description ?? '')
     setDetail(d); updateLocation(d)
-    if (training) { setName(''); setDescription('') }
+    if (embedded) { setName(''); setDescription('') }
   }
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError(''); setMessage('')
@@ -217,10 +226,10 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
   }
   const versionUrl = (d: Detail) => `/${d.pipeline.pipelineId}/versions/${d.version.pipelineVersionId}`
   const versionPath = detail ? versionUrl(detail) : ''
-  async function createTrainingPipeline() {
+  async function createModelPipeline() {
     const definition = serialize()
-    if (!hasTrainingInputs(definition.inputs.map(i => i.name)) || !definition.outputs.some(o => o.name === 'model')) {
-      throw new Error('images·labels 입력과 model 출력을 확인해 주세요.')
+    if (!validPorts(definition)) {
+      throw new Error(`images·${secondInput} 입력과 ${output} 출력을 확인해 주세요.`)
     }
     const draft = await pipelineRequest<Detail>(accessToken, '', 'POST', { workspaceId, name: name.trim(), description: description.trim() || null })
     setPipelines(list => [draft.pipeline, ...list])
@@ -230,26 +239,26 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
     setName(''); setDescription('')
     definition.expectedRevision = draft.version.revision
     install(await pipelineRequest<Detail>(accessToken, versionUrl(draft) + '/definition', 'PUT', definition))
-    setMessage('학습 파이프라인을 작성본으로 저장했습니다.')
+    setMessage(title + ' 파이프라인을 작성본으로 저장했습니다.')
   }
-  const templates = stages.filter(isTrainingStage)
-  const picker = <label>{training ? '기존 파이프라인' : '파이프라인'} <select aria-label="파이프라인" value={detail?.pipeline.pipelineId ?? ''} disabled={busy} onChange={e => { if (e.target.value) void open(e.target.value) }}>
-    <option value="">{training ? '워크스페이스에서 불러오기' : '선택'}</option>
+  const templates = stages.filter(isTemplate)
+  const picker = <label>{embedded ? '기존 파이프라인' : '파이프라인'} <select aria-label="파이프라인" value={detail?.pipeline.pipelineId ?? ''} disabled={busy} onChange={e => { if (e.target.value) void open(e.target.value) }}>
+    <option value="">{embedded ? '워크스페이스에서 불러오기' : '선택'}</option>
     {pipelines.map(s => <option key={s.pipelineId} value={s.pipelineId}>{s.name}</option>)}
   </select></label>
   return <section className="stage-editor-page">
-    {training ? <header className="stage-page-heading">
-      <div><h2>{detail ? detail.pipeline.name : '학습 파이프라인 구성'}</h2>
-        <p>{detail ? detail.pipeline.description : '이미지와 라벨을 입력으로 받아 모델을 출력합니다. 스테이지를 추가하고 포트를 끌어 연결하세요.'}</p>
+    {embedded ? <header className="stage-page-heading">
+      <div><h2>{detail ? detail.pipeline.name : title + ' 파이프라인 구성'}</h2>
+        <p>{detail ? detail.pipeline.description : inference ? '이미지와 학습 모델을 입력으로 받아 예측 결과를 출력합니다. 스테이지를 추가하고 포트를 끌어 연결하세요.' : '이미지와 라벨을 입력으로 받아 모델을 출력합니다. 스테이지를 추가하고 포트를 끌어 연결하세요.'}</p>
       </div>
       {!detail ? <div className="stage-toolbar">{picker}</div> : <button disabled={busy} onClick={() => {
         if (!canLeave()) return
         setDetail(null); updateLocation(null); applyTemplate(templates[0])
       }}>새로 만들기</button>}
     </header> : <header className="stage-page-heading"><div><h1>파이프라인 편집</h1><p>스테이지를 배치하고 포트를 연결해 처리 흐름을 구성합니다.</p></div><span>{detail ? `v${detail.version.versionNo} · ${detail.version.status === 'DRAFT' ? '작성본' : '공개'}${pending ? ' · 저장하지 않은 변경' : ''}` : '파이프라인을 생성하거나 선택해 주세요.'}</span></header>}
-    {(!training || detail) && <div className="stage-toolbar">
+    {(!embedded || detail) && <div className="stage-toolbar">
       {picker}
-      {training && pending && <small>저장하지 않은 변경</small>}
+      {embedded && pending && <small>저장하지 않은 변경</small>}
       {detail && <><label>버전 <select aria-label="버전" disabled={busy} value={detail.version.pipelineVersionId} onChange={e => void open(detail.pipeline.pipelineId, e.target.value)}>{detail.versions.map(v => <option key={v.pipelineVersionId} value={v.pipelineVersionId}>v{v.versionNo} · {v.status === 'DRAFT' ? '작성본' : '공개'}</option>)}</select></label>
         <button disabled={busy} onClick={() => void open(detail.pipeline.pipelineId, detail.version.pipelineVersionId)}>다시 불러오기</button>
         {!readonly && <><button disabled={busy || propertiesDirty} onClick={() => void perform(async () => { install(await pipelineRequest<Detail>(accessToken, versionPath + '/definition', 'PUT', serialize())); setMessage('저장했습니다.') })}>저장</button><button disabled={busy || pending} onClick={() => { if (window.confirm('이 버전을 공개하고 고정할까요?')) void perform(async () => { install(await pipelineRequest<Detail>(accessToken, versionPath + '/publish', 'POST', { expectedRevision: detail.version.revision })); setMessage('공개했습니다.') }) }}>공개</button></>}
@@ -261,13 +270,13 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
         placeholder={readonly ? '설명 없음' : '이 버전의 변경 사항을 입력하세요.'}
         onChange={e => { setVersionDescription(e.target.value); setDirty(true) }} />
     </label>}
-    {training && !detail && <form className="training-pipeline-form" onSubmit={e => {
+    {embedded && !detail && <form className="training-pipeline-form" onSubmit={e => {
       e.preventDefault()
-      if (!busy && name.trim() && !propertiesDirty && stages.length) void perform(createTrainingPipeline)
+      if (!busy && name.trim() && !propertiesDirty && stages.length) void perform(createModelPipeline)
     }}>
-      <label>파이프라인 이름<input required maxLength={200} value={name} onChange={e => setName(e.target.value)} disabled={busy} placeholder="예) 숫자 이미지 분류 학습" /></label>
+      <label>파이프라인 이름<input required maxLength={200} value={name} onChange={e => setName(e.target.value)} disabled={busy} placeholder={'예) 숫자 이미지 분류 ' + title} /></label>
       <label>파이프라인 설명 (선택)<input maxLength={2000} value={description} onChange={e => setDescription(e.target.value)} disabled={busy} placeholder="v1 버전 설명에도 적용됩니다" /></label>
-      <label>자동 연결할 학습 스테이지<select value={templateId} disabled={busy || !templates.length} onChange={e => {
+      <label>자동 연결할 {title} 스테이지<select value={templateId} disabled={busy || !templates.length} onChange={e => {
         if ((dirty || propertiesDirty) && !window.confirm('캔버스의 변경을 버리고 다시 구성할까요?')) return
         applyTemplate(templates.find(s => s.stageVersionId === e.target.value))
       }}>
@@ -276,7 +285,7 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
       </select></label>
       <button disabled={busy || !name.trim() || !stages.length || propertiesDirty}>작성본 저장</button>
     </form>}
-    {!training && <form className="stage-create-form" onSubmit={e => { e.preventDefault(); if (!canLeave()) return; void perform(async () => { const d = await pipelineRequest<Detail>(accessToken, '', 'POST', { workspaceId, name, description: description || null }); setPipelines(s => [d.pipeline, ...s]); install(d); setName(''); setDescription(''); setMessage('파이프라인을 생성했습니다.') }) }}>
+    {!embedded && <form className="stage-create-form" onSubmit={e => { e.preventDefault(); if (!canLeave()) return; void perform(async () => { const d = await pipelineRequest<Detail>(accessToken, '', 'POST', { workspaceId, name, description: description || null }); setPipelines(s => [d.pipeline, ...s]); install(d); setName(''); setDescription(''); setMessage('파이프라인을 생성했습니다.') }) }}>
       <input aria-label="새 파이프라인 이름" placeholder="새 파이프라인 이름" maxLength={200} required value={name} onChange={e => setName(e.target.value)} disabled={busy} />
       <input aria-label="파이프라인 설명" placeholder="설명 (선택)" maxLength={2000} value={description} onChange={e => setDescription(e.target.value)} disabled={busy} />
       <button disabled={busy || !workspaceId}>파이프라인 생성</button>
@@ -284,7 +293,7 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
     {error && <p role="alert" className="stage-error">{error}</p>}{message && <p role="status">{message}</p>}
     <div className="stage-editor-body">
       <aside className="stage-palette"><h2>스테이지</h2><p>선택하면 캔버스에 추가됩니다.</p>{stages.map(p => <button key={p.stageVersionId} disabled={readonly || busy} onClick={() => addStage(p)}>{p.name} <small>v{p.versionNo}</small></button>)}{!busy && stages.length === 0 && <p>등록된 공개 스테이지가 없습니다. <a href="/stages/image-processing">이미지 처리 스테이지 편집</a>에서 먼저 공개해 주세요.</p>}
-        <h2>{training ? '추가 입출력' : '파이프라인 입출력'}</h2><input aria-label="입력 이름" maxLength={100} value={inputName} onChange={e => setInputName(e.target.value)} placeholder="입력 이름" disabled={readonly || busy} /><button disabled={readonly || busy} onClick={() => addBoundary('input', inputName)}>입력 추가</button>
+        <h2>{embedded ? '추가 입출력' : '파이프라인 입출력'}</h2><input aria-label="입력 이름" maxLength={100} value={inputName} onChange={e => setInputName(e.target.value)} placeholder="입력 이름" disabled={readonly || busy} /><button disabled={readonly || busy} onClick={() => addBoundary('input', inputName)}>입력 추가</button>
         <input aria-label="출력 이름" maxLength={100} value={outputName} onChange={e => setOutputName(e.target.value)} placeholder="출력 이름" disabled={readonly || busy} /><button disabled={readonly || busy} onClick={() => addBoundary('output', outputName)}>출력 추가</button>
         <p>출력은 스테이지 포트에 연결한 뒤 저장하세요. * 표시는 필수 입력입니다.</p><p>선택 후 Delete 키로 노드·연결을 제거할 수 있습니다.</p>
       </aside>
@@ -298,7 +307,7 @@ function PipelineEditor({ accessToken, sample, trainingEditor }: EditorProps) {
         {selectedNode.data.kind === 'stage' ? <><p><a href={`/stages/image-processing?stageId=${encodeURIComponent(selectedNode.data.stage!.stageId)}&versionId=${encodeURIComponent(selectedNode.data.stage!.stageVersionId)}`} target="_blank" rel="noreferrer">스테이지 정의 보기</a></p><label>표시 이름<input aria-label="스테이지 표시 이름" value={nodeLabel} onChange={e => { setNodeLabel(e.target.value); setPropertiesDirty(true) }} disabled={readonly || busy} maxLength={200} /></label><button disabled={readonly || busy || !propertiesDirty} onClick={applyProperties}>속성 적용</button></> : <p>{selectedNode.data.label}</p>}
         {!readonly && selectedNode.deletable !== false && <button disabled={busy} onClick={() => { setNodes(ns => ns.filter(n => n.id !== selected)); setEdges(es => es.filter(e => e.source !== selected && e.target !== selected)); setSelected(null); setPropertiesDirty(false); setDirty(true) }}>선택 노드 삭제</button>}
       </> : <p>노드를 클릭하면 표시 이름을 편집하고 참조 버전을 확인할 수 있습니다.</p>}
-        {training && <><h2>학습 입출력</h2><p>이미지 · images<br />라벨 · labels<br />학습 모델 · model</p>
+        {inference ? <><h2>추론 입출력</h2><p>이미지 · images<br />학습 모델 · model<br />예측 결과 · predictions</p><p>여기서는 추론 파이프라인을 저장하고 공개합니다. 새 추론에서 공개 버전과 포트별 입력을 선택해 실행합니다.</p></> : embedded && <><h2>학습 입출력</h2><p>이미지 · images<br />라벨 · labels<br />학습 모델 · model</p>
           <p>여기서는 파이프라인을 저장하고 공개합니다. 새 학습에서 공개 버전과 입력 아티팩트를 선택해 실행합니다.</p></>}
       </aside>
     </div>

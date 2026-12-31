@@ -10,6 +10,8 @@
 
 ## 문서 목록
 
+- [아티팩트 식별과 생성 계통 조회](backend/artifact-provenance.md) · 승인 및 구현 완료
+
 - [예정 개발 아이템](development-backlog.md) — 분야 구분 없이 관리하는 공통 개발 목록
 
 - [이미지 분류 학습·모델 선택·추론 결과·평가](backend/model-classification-workflow.md): 과제 1~4 사용자 승인·구현·실제 데이터 검증 완료.

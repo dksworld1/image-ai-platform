@@ -1,5 +1,6 @@
 package com.imageaiplatform.training.controller;
 import com.imageaiplatform.training.domain.ModelTraining.*;
+import com.imageaiplatform.training.domain.TrainingLineage;
 import com.imageaiplatform.training.service.ModelTrainingService;
 import com.imageaiplatform.stage.domain.StageConflictException;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +18,8 @@ public class ModelTrainingController {
     @PostMapping("/runs") @ResponseStatus(HttpStatus.ACCEPTED) public Item start(@RequestBody Request request){return service.start(request);}
     @GetMapping("/runs") public List<Item> list(@RequestParam String workspaceId){return service.list(workspaceId);}
     @GetMapping("/runs/{id}") public Detail detail(@PathVariable String id){return service.detail(id);}
+    @GetMapping("/runs/{id}/lineage")
+    public TrainingLineage lineage(@PathVariable String id){return service.lineage(id);}
     @GetMapping("/runs/{id}/artifacts/{artifactId}/files/{fileId}") public ResponseEntity<InputStreamResource> content(@PathVariable String id,@PathVariable String artifactId,@PathVariable String fileId){
         var content=service.output(id,artifactId,fileId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(content.file().sizeBytes())

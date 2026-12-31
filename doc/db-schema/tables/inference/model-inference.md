@@ -2,7 +2,7 @@
 
 - 데이터소스: app
 - 상태 · V40 구현. V50에서 입력 준비와 확정 아티팩트 참조 추가
-- 기준일 · 2026-12-24
+- 기준일 · 2026-12-31
 
 ## model_inference_run
 
@@ -11,7 +11,10 @@
 | run_id | VARCHAR(36) | 불가 | 실행 UUID·PK |
 | workspace_id | VARCHAR(36) | 불가 | workspace FK |
 | name | VARCHAR(200) | 불가 | 추론 이름 |
-| stage_version_id | VARCHAR(36) | 불가 | 선택한 공개 stage_version FK |
+| stage_version_id | VARCHAR(36) | 불가 | 공개 스테이지 또는 predictions 출력 스테이지 FK |
+| pipeline_version_id | VARCHAR(36) | 허용 | V64 공개 버전 FK |
+| pipeline_run_id | VARCHAR(36) | 허용 | V64 실행 FK, UNIQUE |
+| use_gpu | BOOLEAN | 허용 | V64 장치 정책, NULL이면 기본값 |
 | stage_run_id | VARCHAR(36) | 허용 | 완료 후 stage_run FK |
 | status | VARCHAR(20) | 불가 | `ck_model_inference_run_status`에서 QUEUED / PREPARING / RUNNING / SUCCEEDED / FAILED 허용 |
 | preparing_instance_id | VARCHAR(36) | 허용 | 입력 준비를 선점한 [JVM](../stage/java-instance.md) FK |
@@ -36,7 +39,7 @@
 | artifact_id | VARCHAR(36) | 조건부 | artifact FK |
 | dataset_id | VARCHAR(36) | 조건부 | dataset FK |
 | version_id | VARCHAR(36) | 조건부 | dataset_version FK |
-| kind | VARCHAR(10) | 조건부 | images 또는 files |
+| kind | VARCHAR(10) | 조건부 | images, files 또는 both |
 | resolved_artifact_id | VARCHAR(36) | 허용 | 준비 과정에서 확정한 포트별 artifact FK |
 | display_name | VARCHAR(1000) | 불가 | 접수 당시 데이터 이름·버전/아티팩트 표시 |
 | created_at | TIMESTAMP WITH TIME ZONE | 불가 | 접수 시각 |

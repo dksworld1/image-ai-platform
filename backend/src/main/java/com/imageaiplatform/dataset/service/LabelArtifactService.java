@@ -40,7 +40,9 @@ public class LabelArtifactService {
         payload.put("labelVersion",snapshot.version());payload.put("classes",snapshot.labels());payload.put("images",images);
         var artifact=artifacts.createArtifact(workspaceId,"labels","image-label-mapping","1","실행 시점 라벨 스냅샷",null,false);
         addFile(artifact.artifactId(),"labels.json","application/json",json.writeValueAsBytes(payload));
-        addFile(artifact.artifactId(),"labels.csv","text/csv",csv.toString().getBytes(StandardCharsets.UTF_8));artifacts.completeArtifact(artifact.artifactId());
+        addFile(artifact.artifactId(),"labels.csv","text/csv",csv.toString().getBytes(StandardCharsets.UTF_8));
+        artifacts.recordSnapshot(artifact.artifactId(),datasetId,versionId,null,labelId);
+        artifacts.completeArtifact(artifact.artifactId());
         return artifact;
     }
     private String checksum(String datasetId,String versionId,String imageId) {

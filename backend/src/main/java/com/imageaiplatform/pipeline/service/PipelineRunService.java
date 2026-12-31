@@ -7,6 +7,7 @@ import com.imageaiplatform.pipeline.domain.PipelineExecution.*;
 import com.imageaiplatform.pipeline.domain.PipelineExecutionContext;
 import com.imageaiplatform.stage.dao.GpuLeaseDao;
 import com.imageaiplatform.stage.dao.StageExecutionDao;
+import com.imageaiplatform.stage.domain.StageConflictException;
 import com.imageaiplatform.stage.domain.StageExecution;
 import com.imageaiplatform.stage.service.ProcessorAccessService;
 import com.imageaiplatform.stage.service.StageExecutionService;
@@ -31,6 +32,13 @@ public class PipelineRunService {
     private final ApplicationEventPublisher events;
     public record PipelineAccepted(String pipelineRunId, String actor) {}
     public record PipelineChanged(String pipelineRunId) {}
+    private static final class StageRejected extends RuntimeException {
+        private final String nodeId;
+        StageRejected(String nodeId,String label,RuntimeException cause) {
+            super("스테이지 접수 실패 ["+label+"] "+cause.getMessage(),cause);
+            this.nodeId=nodeId;
+        }
+    }
 
     public PipelineRunService(PipelineDao definitions,
             PipelineExecutionDao runs,
@@ -98,8 +106,8 @@ public class PipelineRunService {
 
         var existing=new HashMap<String,Stage>();
         for(var stage:runs.stages(id))existing.put(stage.stageNodeId(),stage);
-        if(existing.values().stream().anyMatch(n->"FAILED".equals(n.status()))) {
-            fail(id,"선행 스테이지 실행에 실패했습니다.");return;
+        for(var stage:existing.values())if("FAILED".equals(stage.status())) {
+            fail(id,stage.error()!=null?stage.error():"선행 스테이지 실행에 실패했습니다.");return;
         }
         var catalog=definitions.stages(context.workspaceId());
         int previousSize=existing.size();
@@ -128,8 +136,13 @@ public class PipelineRunService {
             }
             var stage=catalog.stream().filter(v->v.stageVersionId().equals(node.stageVersionId()))
                     .findFirst().orElseThrow();
-            var detail=execution.acceptPipeline(stage.stageId(),node.stageVersionId(),
-                    new StageExecution.Request(values),context,stageRunId->runs.link(stageRunId,id,node.stageNodeId()));
+            StageExecution.Detail detail;
+            try {
+                detail=execution.acceptPipeline(stage.stageId(),node.stageVersionId(),
+                        new StageExecution.Request(values),context,stageRunId->runs.link(stageRunId,id,node.stageNodeId()));
+            } catch(IllegalArgumentException | StageConflictException invalid) {
+                throw new StageRejected(node.stageNodeId(),node.label()!=null?node.label():node.clientKey(),invalid);
+            }
             existing.put(node.stageNodeId(),new Stage(node.stageNodeId(),detail.run().runId(),"RUNNING",null));
         }
         if(existing.size()!=previousSize) events.publishEvent(new PipelineChanged(id));
@@ -154,14 +167,34 @@ public class PipelineRunService {
         events.publishEvent(new PipelineChanged(id));
     }
 
+    /** advance 트랜잭션이 롤백된 후 별도 서비스 호출로 실패를 확정한다. */
+    public void failAfterRollback(String id,RuntimeException failure) {
+        var run=runs.lock(id);
+        if(run==null || !"RUNNING".equals(run.status()))return;
+        if(failure instanceof StageRejected rejected) {
+            // 롤백과 재잠금 사이에 다른 실행자가 이 노드를 접수했다면 이전 오류는 무효다.
+            var existing=runs.stages(id);
+            if(existing.stream().anyMatch(s->rejected.nodeId.equals(s.stageNodeId())))return;
+            fail(id,rejected.getMessage(),existing);
+        } else if(failure instanceof AccessDeniedException) {
+            fail(id,"PERMISSION_DENIED");
+        } else {
+            fail(id,"파이프라인을 진행할 수 없습니다. 파이프라인 실행 ID로 서버 로그를 확인하세요.");
+        }
+    }
+
     private void fail(String id,String error) {
+        fail(id,error,runs.stages(id));
+    }
+
+    private void fail(String id,String error,List<Stage> existing) {
         // 스테이지 시작 승인도 stage_run 행을 먼저 잠그므로 진행 중인 승인을 직렬화한다.
-        var stageIds=runs.stages(id).stream().map(Stage::runId).sorted().toList();
+        var stageIds=existing.stream().map(Stage::runId).sorted().toList();
         stageIds.forEach(locks::lockRun);
         var at=now();
         for(var stageId:stageIds)
             stages.skipWaiting(Map.of("id",stageId,"now",at,"actor","0"));
-        runs.finish(id,"FAILED",error,now(),"0");
+        runs.finish(id,"FAILED",error.substring(0,Math.min(error.length(),2000)),now(),"0");
         events.publishEvent(new com.imageaiplatform.stage.service.GpuAllocationQueue.WaitingCancelled(stageIds));
         events.publishEvent(new PipelineChanged(id));
     }

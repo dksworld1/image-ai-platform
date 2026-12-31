@@ -22,5 +22,18 @@ public final class ModelTraining {
     public record StageChoice(String stageId,String stageVersionId,String name,Integer versionNumber) {}
     public record Output(String portName,String artifactId) {}
     public record FileItem(String portName,String artifactId,String fileId,String name,Long sizeBytes) {}
-    public record Detail(Item item,StageExecution.Detail execution,List<FileItem> files,List<Input> inputs) {}
+    public record Detail(Item item,StageExecution.Detail execution,List<FileItem> files,List<Input> inputs) {
+        @com.fasterxml.jackson.annotation.JsonProperty("inputArtifacts")
+        public java.util.Map<String,String> inputArtifacts() {
+            var result=new java.util.LinkedHashMap<String,String>();
+            var run=item.run();
+            if(run.pipelineRunId()==null && run.stageRunId()==null)return result;
+            if(run.pipelineVersionId()==null) {
+                if(run.imageArtifactId()!=null)result.put("images",run.imageArtifactId());
+                if(run.labelArtifactId()!=null)result.put("labels",run.labelArtifactId());
+            }
+            for(var input:inputs)if(input.artifactId()!=null)result.put(input.portName(),input.artifactId());
+            return result;
+        }
+    }
 }

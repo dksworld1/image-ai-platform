@@ -56,6 +56,7 @@ class ModelInferenceTest {
                 return {'predictions':[{'path':path.as_posix()}]}
             """);
         Files.writeString(ROOT.resolve("fail.py"),"def run(inputs,parameters,work_directory):\n    raise ValueError('inference fixture failed')\n");
+        r.add("app.stage-execution.recovery-interval",()->"PT1H");
         r.add("app.stage-execution.plugin-root",()->ROOT.getParent().toString());
         r.add("app.stage-execution.runtimes[0].runtime-ref",()->"python");
         r.add("app.stage-execution.runtimes[0].executable", TestPython::executable);
@@ -65,6 +66,8 @@ class ModelInferenceTest {
     }
     @Autowired WebApplicationContext context; @Autowired @Qualifier("springSecurityFilterChain") Filter security;
     @Autowired @Qualifier("appDataSource") DataSource source; @Autowired JwtTokenService tokens; @Autowired ArtifactService artifacts;
+    @Autowired com.imageaiplatform.pipeline.service.PipelineExecutionService pipelines;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.imageaiplatform.pipeline.dao.PipelineExecutionDao pipelineRuns;
     @Autowired ModelInferenceDao inference; @Autowired JavaInstanceRegistry instances;
     @Autowired com.imageaiplatform.stage.dao.GpuLeaseDao leases;
     @Autowired com.imageaiplatform.stage.service.DatasetInputArtifactService datasetArtifacts;
@@ -73,7 +76,7 @@ class ModelInferenceTest {
     String token(String user) { return "Bearer "+tokens.issue(user).value(); }
     @BeforeEach void setup()throws Exception {
         jdbc=new JdbcTemplate(source);mvc=MockMvcBuilders.webAppContextSetup(context).addFilters(security).build();
-        for(var table:new String[]{"model_inference_input","model_inference_run","stage_run_output","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"}) jdbc.update("DELETE FROM "+table);
+        for(var table:new String[]{"model_inference_input","model_inference_run","pipeline_run_output","pipeline_run_input","stage_run_output","artifact_provenance","processor_attempt_output","processor_attempt_input","processor_attempt","processor_run","stage_run_input","stage_run","pipeline_run","pipeline_input_binding","pipeline_stage_edge","pipeline_output","pipeline_stage_node","pipeline_input","pipeline_version","pipeline","stage_input_binding","stage_processor_edge","stage_output","stage_processor_node","stage_input","stage_version","stage","processor_input","processor_output","processor_version","processor","dataset_version_draft","dataset_version_file","dataset_version_image","dataset_version","dataset_file_history","dataset_file","dataset_image_history","dataset_image","dataset","artifact_file","artifact","workspace_member","workspace","auth_user_role","auth_role_permission","auth_role","auth_user"}) jdbc.update("DELETE FROM "+table);
         jdbc.update("INSERT INTO auth_role(role_code,display_name) VALUES('all','All')");jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) SELECT 'all',permission_code FROM auth_permission");
         for(var user:List.of("owner","outsider","unprivileged")) {
             jdbc.update("INSERT INTO auth_user(user_key,user_id,username,password_hash) VALUES(?,?,?,'unused')",user,user,user);
@@ -156,7 +159,7 @@ class ModelInferenceTest {
         var created=OffsetDateTime.parse("2026-12-17T10:15:30.123456+09:00");
         var deadline=created.plusMinutes(2);
         var run=new Run("preparing","space","Prediction","sv",null,"PREPARING",instances.current().instanceId(),
-                UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner");
+                UUID.randomUUID().toString(),deadline,null,null,null,created,created,"owner","owner",null,null,null);
         inference.insert(run);
         var source=new Input(run.runId(),"source",null,"d",version,"images","Images",model,created,created,"owner","owner");
         var weights=new Input(run.runId(),"weights",model,null,null,null,"Weights",model,created,created,"owner","owner");
@@ -180,6 +183,110 @@ class ModelInferenceTest {
                 .andExpect(jsonPath("$.inputs[0].resolvedArtifactId").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.inputs[1].artifactId").value(model));
     }
+    JsonNode publishedPipelineRequest() throws Exception {
+        var draft=json.readTree(mvc.perform(post("/api/pipelines").header("Authorization",token("owner")).contentType("application/json")
+                .content("{\"workspaceId\":\"space\",\"name\":\"Infer pipeline\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var pv=draft.at("/version/pipelineVersionId").asText();
+        var path="/api/pipelines/"+draft.at("/pipeline/pipelineId").asText()+"/versions/"+pv;
+        var graph=(com.fasterxml.jackson.databind.node.ObjectNode)draft.get("definition");
+        var pos=json.createObjectNode().put("x",0).put("y",0);
+        graph.withArray("stageNodes").addObject().put("key","infer").put("label","Inference").put("stageVersionId","sv").set("position",pos);
+        for(var port:List.of("images","model")){
+            graph.withArray("inputs").addObject().put("key",port).put("name",port).set("position",pos);
+            graph.withArray("inputBindings").addObject().put("inputKey",port).put("targetStageNodeKey","infer").put("targetPort",port.equals("images")?"source":"weights");
+        }
+        graph.withArray("outputs").addObject().put("name","predictions").put("sourceStageNodeKey","infer").put("sourcePort","predictions").set("position",pos);
+        mvc.perform(put(path+"/definition").header("Authorization",token("owner")).contentType("application/json").content(graph.toString())).andExpect(status().isOk());
+        var request=json.createObjectNode().put("workspaceId","space").put("name","Prediction").put("pipelineVersionId",pv).put("useGpu",false);
+        var inputs=request.putObject("inputs");
+        inputs.putObject("images").put("datasetId","d").put("versionId",version).put("kind","images");
+        inputs.putObject("model").put("artifactId",model);
+        mvc.perform(post("/api/model-inference/runs").header("Authorization",token("owner")).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
+        mvc.perform(post(path+"/publish").header("Authorization",token("owner")).contentType("application/json")
+                .content("{\"expectedRevision\":1}")).andExpect(status().isOk());
+        return request;
+    }
+
+    @Test void invalidRuntimeFailsPipelineAndInferenceWithoutRetry() throws Exception {
+        var request=publishedPipelineRequest();
+        jdbc.update("UPDATE processor_version SET runtime_ref='missing' WHERE processor_version_id='pv'");
+        var result=completed(submit(request.toString()).at("/run/runId").asText());
+        assertThat(result.at("/item/run/status").asText()).isEqualTo("FAILED");
+        assertThat(result.at("/item/run/error").asText()).contains("Inference","등록되지 않은 실행 환경");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_run",Integer.class)).isZero();
+        assertThat(pipelines.recoverPending()).isZero();
+    }
+
+    @Test void temporaryLockFailureIsRetriedFromTheSameRun() throws Exception {
+        var request=publishedPipelineRequest();
+        Files.writeString(barrier.resolve("release"),"ready");
+        org.mockito.Mockito.doThrow(new org.springframework.dao.CannotAcquireLockException("lock timeout"))
+                .doCallRealMethod().when(pipelineRuns).lock(org.mockito.ArgumentMatchers.anyString());
+        var id=submit(request.toString()).at("/run/runId").asText();
+        org.mockito.Mockito.verify(pipelineRuns,org.mockito.Mockito.timeout(5000)).lock(org.mockito.ArgumentMatchers.anyString());
+        assertThat(pipelines.recoverPending()).isOne();
+        assertThat(completed(id).at("/item/run/status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stage_run",Integer.class)).isOne();
+    }
+
+    @Test void publishedPipelineRunsWithPinnedInputsAndRecordsOutputs() throws Exception {
+        var request=publishedPipelineRequest();
+        var pv=request.get("pipelineVersionId").asText();
+        Files.writeString(barrier.resolve("release"),"ready");
+        var id=submit(request.toString()).at("/run/runId").asText();
+        var result=completed(id);
+        assertThat(result.at("/item/run/status").asText()).as(result.toString()).isEqualTo("SUCCEEDED");
+        assertThat(result.at("/item/pipelineName").asText()).isEqualTo("Infer pipeline");
+        assertThat(result.at("/item/run/stageRunId").asText("")).isNotBlank();
+        assertThat(jdbc.queryForObject("""
+            SELECT COUNT(*) FROM model_inference_run r JOIN pipeline_run p ON p.pipeline_run_id=r.pipeline_run_id
+            JOIN pipeline_run_input i ON i.pipeline_run_id=p.pipeline_run_id
+            JOIN model_inference_input b ON b.run_id=r.run_id AND b.resolved_artifact_id=i.artifact_id
+            WHERE r.run_id=? AND p.pipeline_version_id=? AND p.use_gpu=FALSE
+            """,Integer.class,id,pv)).isEqualTo(2);
+        var file=result.at("/files/0");
+        assertThat(file.path("portName").asText()).isEqualTo("predictions");
+        var out=file.path("artifactId").asText();
+        mvc.perform(get("/api/artifacts").param("workspaceId","space").param("q","Prediction").param("originType","INFERENCE").param("finalOnly","true")
+                .header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].artifactId").value(out))
+                .andExpect(jsonPath("$.items[0].inferenceName").value("Prediction")).andExpect(jsonPath("$.items[0].finalPorts").value("predictions"));
+        mvc.perform(get("/api/artifacts/"+out+"/provenance").param("fileCursor","").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fileItems[0].checksum").isNotEmpty())
+                .andExpect(jsonPath("$.fileItems[0].relativePath").doesNotHaveJsonPath());
+        mvc.perform(get("/api/artifacts/"+out+"/provenance").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.links.length()").value(2))
+                .andExpect(jsonPath("$.artifact.recordedVia").value("CAPTURED"));
+        mvc.perform(get("/api/artifacts/"+model+"/provenance").param("direction","downstream").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.links[0].artifactId").value(out));
+
+        mvc.perform(get("/api/artifacts").param("workspaceId","space").param("ids",model,out).header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2));
+        mvc.perform(get("/api/artifacts/"+foreignModel+"/provenance").header("Authorization",token("owner")))
+                .andExpect(status().isForbidden());
+        var page=json.readTree(mvc.perform(get("/api/artifacts").param("workspaceId","space").param("limit","1").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        mvc.perform(get("/api/artifacts").param("workspaceId","space").param("cursor",page.get("nextCursor").asText())
+                .header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2));
+        jdbc.update("DELETE FROM auth_role_permission WHERE role_code='all' AND permission_code='model:inference:read'");
+        jdbc.update("UPDATE model_inference_run SET name='Private run'");
+        mvc.perform(get("/api/artifacts").param("workspaceId","space").param("q","Private run")
+                .header("Authorization",token("owner"))).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
+        jdbc.update("INSERT INTO auth_role_permission(role_code,permission_code) VALUES('all','model:inference:read')");
+        jdbc.update("DELETE FROM artifact_provenance");
+        var seed=new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("db/seed/app/common/V66__backfill_artifact_provenance.sql"));
+        seed.execute(jdbc.getDataSource());
+        seed.execute(jdbc.getDataSource());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM artifact_provenance WHERE recorded_via='BACKFILL'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT dataset_id FROM artifact_provenance WHERE origin_type='DATASET_VERSION'",String.class)).isEqualTo("d");
+        mvc.perform(get("/api/artifacts/"+out+"/provenance").header("Authorization",token("owner")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.links.length()").value(2));
+        mvc.perform(get("/api/model-inference/runs/"+id+"/artifacts/"+file.path("artifactId").asText()+"/files/"+file.path("fileId").asText())
+                .header("Authorization",token("owner"))).andExpect(status().isOk());
+    }
+
     @Test void dynamicPortsQueuePinnedInputsAndDownloadOutputs()throws Exception {
         var choices=json.readTree(mvc.perform(get("/api/model-inference/stages?workspaceId=space").header("Authorization",token("owner"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var ports=new HashMap<String,Boolean>();choices.at("/0/inputs").forEach(p->ports.put(p.get("name").asText(),p.get("required").asBoolean()));assertThat(ports).containsEntry("source",true).containsEntry("weights",true).containsEntry("truth",false);

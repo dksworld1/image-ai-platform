@@ -44,3 +44,16 @@ export async function pipelineRequest<T>(token: string, path: string, method = '
   }
   return response.json() as Promise<T>
 }
+
+export function modelDefinition(key: 'train' | 'infer', inputs: string[], stage?: Stage): Definition {
+  return {
+    schemaVersion: 1, expectedRevision: 0, viewport: { x: 0, y: 0, zoom: 1 },
+    inputs: inputs.map((name, i) => ({ key: name, name, description: null, position: { x: 40, y: 60 + i * 160 } })),
+    stageNodes: stage ? [{ key, stageVersionId: stage.stageVersionId, label: stage.name, position: { x: 360, y: 100 } }] : [],
+    stageEdges: [],
+    inputBindings: stage ? inputs.map(name => ({ inputKey: name, targetStageNodeKey: key, targetPort: name })) : [],
+    outputs: stage ? stage.outputs.map(({ portName }, i) => ({
+      name: portName, sourceStageNodeKey: key, sourcePort: portName, position: { x: 720, y: 60 + i * 150 },
+    })) : [],
+  }
+}

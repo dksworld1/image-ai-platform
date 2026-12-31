@@ -3,7 +3,7 @@
 - 종류: 승인된 과제 1~4의 구현·검증 기록
 - 승인 상태: 사용자 구현 지시
 - 구현 상태: 프런트·백엔드·Python 모듈 및 실제 데이터 검증 완료
-- 기준일: 2026-12-15
+- 기준일: 2027-01-01
 - 결정: [ADR-069](../../decisions/ADR-069-image-classification-workflow.md)
 
 ## 완료 범위
@@ -26,6 +26,10 @@
 | local/image-classification-evaluate-v1 | predictions, labels, model | metrics/metrics.json |
 
 각 모듈은 최상위 manifest.yaml과 processor.py를 갖고 공통 Python 실행 계약 2의 run(inputs, parameters=..., work_directory=...)를 사용한다. DB runtimeRef가 실행 환경을 결정한다. local 공통 공간 두 개에 명시적 seed로 등록하며 운영에 자동 등록하지 않는다.
+
+### 로컬 Docker 실행 환경 검증
+
+[로컬 이미지 매핑과 V67 이관](../../operations/deployment.md#이미지-분류-학습추론평가)을 적용한 뒤 기존 추론 실행 ID를 유지한 채 복구 스케줄러가 첫 스테이지를 접수했다. Docker에서 이미지 300건의 예측이 모두 성공한 것을 결과 파일에서 확인했다. 별도 회귀 테스트의 독립 표본 100건으로 평가 플러그인을 scikit-learn 이미지에서 직접 실행해 네이티브 결과와 정확도 및 혼동행렬이 같은지 확인했다. 평가 정확도는 0.82였다.
 
 학습의 기본값은 image_size=16, validation_fraction=0.2, random_seed=42, regularization_c=1.0이다. Pillow EXIF 방향 보정→회색조→BILINEAR 크기 변경→0~1 정규화를 적용한다. 이미지마다 정확히 한 라벨, 2개 이상의 클래스, 클래스별 3장 이상이 필요하며 실제 층화 분할에 충분한 표본 수도 필요하다. 중복 이미지 바이트는 거부한다. 모델은 fit 분할에만 학습하며 검증 분할로 재학습하지 않는다.
 

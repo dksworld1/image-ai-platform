@@ -591,7 +591,7 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 
 등록 매니페스트는 현재 contractVersion: "2"를 사용합니다. 입출력 포트의 name·description과 required를 선언하고 출력 required는 constraints_json에 저장합니다. required=true 출력은 파일 하나 이상, false는 빈 목록을 허용하되 모든 출력 키가 필요합니다. 실행 응답에서 빈 선택 출력은 artifactId나 출력 행을 생성하지 않습니다. 상세 내부 호출 규약은 [공통 실행 계약](../plans/backend/python-plugin-stage-design.md#파이썬-공통-실행-계약-2)을 따릅니다.
 
-## 모델 학습 — 2026-12-30
+## 모델 학습 — 2026-12-31
 
 | API | 권한 | 응답 |
 |---|---|---|
@@ -600,7 +600,17 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 | POST /api/model-training/runs | model:training:run 및 아래 실행 권한 | 202 Item, 비동기 접수 |
 | GET /api/model-training/runs?workspaceId={id} | model:training:read | 최신 접수순 Item 목록 |
 | GET /api/model-training/runs/{id} | model:training:read | Detail |
+| GET /api/model-training/runs/{id}/lineage | model:training:read 및 아래 계통 조회 권한 | TrainingLineage |
 | GET /api/model-training/runs/{id}/artifacts/{artifactId}/files/{fileId} | model:training:read 및 기존 출력 읽기 권한 | 해당 실행의 출력 파일 다운로드 |
+
+### 학습 실행 계통
+
+`{id}`는 학습 실행 ID다. 워크스페이스 접근 권한과 `stage:execution:read`, `stage:definition:read`, `pipeline:artifact:read`가 필요하며 파이프라인 실행이면 `pipeline:definition:read`도 확인한다. 한 시점의 실행 기록을 다음 항목으로 반환한다.
+
+- `pipeline`과 `stages`에는 정의 ID, 이름, 버전 ID와 번호, 실행 ID(`runId`), 상태와 시작·종료 시각이 있다. 스테이지에는 노드 ID와 표시 이름도 있다. 실제 시작 시각과 실행 ID 순으로 정렬한다.
+- `processors`는 `stageRunId`로 소속을 구분하고 프로세서 정의·버전·노드·실행 ID, 이름, 상태, GPU 사용 여부를 포함한다. `attempts`는 `processorRunId`별 시도 ID·번호·상태·시각·종료 코드를 제공한다.
+- `ports`는 `ownerType`(PIPELINE, STAGE, ATTEMPT), `ownerId`(해당 실행 또는 시도 ID), `output`(출력 여부), `portName`, `artifactId`의 목록이다. `artifacts`는 조회할 수 있는 아티팩트의 [계통 요약](#아티팩트-조회와-계통)이다. 중간 출력도 포함한다.
+- 과거 단일 스테이지 학습은 `pipeline`이 null이며 직접 연결된 스테이지 실행만 제공한다. 실행 연결 전에는 목록이 비어 있다.
 
 ### 공개 파이프라인 학습 접수
 
@@ -652,12 +662,12 @@ Detail은 item, execution(기존 StageExecution.Detail 또는 아직 실행 결�
 
 - `GET /api/model-inference/stages?workspaceId=...`: 같은 공간의 공개 스테이지 버전 목록. `[{stageId,stageVersionId,name,versionNumber,inputs:[{name,description,required}]}]`. 외부 포트가 연결된 프로세서 중 하나라도 required이면 필수다. 현재 별도 추론 타입 필터가 없으므로 공개 스테이지 전체를 제공한다.
 - `GET /api/model-inference/artifacts?workspaceId=...`: 같은 공간의 AVAILABLE 아티팩트 목록. 기존 Artifact 필드(artifactId,dataType,description,createdAt 등).
-- `POST /api/model-inference/runs`: `{workspaceId,name,stageVersionId,inputs:{포트명:InputRef}}` → HTTP 202 `Item`. InputRef는 `{artifactId}` 또는 `{datasetId,versionId,kind:"images"|"files"}`. 선택 포트는 키를 생략한다. 파라미터는 스테이지 버전 설정을 사용한다.
+- `POST /api/model-inference/runs`는 `{workspaceId,name,pipelineVersionId,useGpu,inputs:{포트명:InputRef}}`를 받아 HTTP 202와 Item을 반환한다. useGpu는 기본값(null), CPU(false), GPU(true) 중 선택한다. 같은 공간의 공개 버전에 images·model 입력과 predictions 출력이 필요하며 외부 입력 전체를 지정한다. InputRef는 `{artifactId}`, `{datasetId,versionId,kind:"images"|"files"|"both"}` 또는 라벨 참조다. 기존 단일 스테이지 호출은 pipelineVersionId 대신 stageVersionId를 지정하며 선택 포트를 생략할 수 있다.
 - `GET /api/model-inference/runs?workspaceId=...`: 접수 시각 역순 `Item[]`.
 - `GET /api/model-inference/runs/{id}`: `Detail={item,inputs,execution,files}`. inputs에는 portName·displayName·고정 참조 및 감사 필드가 있다. execution은 기존 StageExecution.Detail 또는 NULL, files는 `{portName,artifactId,fileId,name,sizeBytes}[]`.
 - `GET /api/model-inference/runs/{id}/artifacts/{artifactId}/files/{fileId}`: 해당 실행의 최종 출력만 첨부 파일로 다운로드한다.
 
-`Item={run,stageName,stageVersionNumber}`. run은 runId,workspaceId,name,stageVersionId,stageRunId,status,error,startedAt,finishedAt 및 감사 4컬럼이다. 상태는 QUEUED/RUNNING/SUCCEEDED/FAILED. stageRunId는 엔진 완료 시 연결되며 실행 준비 실패는 NULL일 수 있다.
+`Item={run,stageName,stageVersionNumber,pipelineName,pipelineVersionNumber}`. run에 pipelineVersionId, pipelineRunId, useGpu를 추가한다. 상태는 QUEUED → PREPARING → RUNNING → SUCCEEDED 또는 FAILED다. 파이프라인 실행의 stageRunId와 execution은 predictions 출력 스테이지를 가리키며 해당 실행이 없으면 null이다. files는 파이프라인 최종 출력만 제공한다.
 
 선택 목록/접수는 `model:inference:run`, 이력/상세/다운로드는 `model:inference:read`. 실제 하위 기능의 스테이지·아티팩트·데이터셋 권한도 필요하다. 모든 대상은 활성 공간 멤버십과 동일 공간 조건을 확인한다. 잘못된 필수/미정의 포트·입력 형식·미공개 스테이지는 400, 접근 거부는 403, 없는 실행·데이터셋 버전은 404. 형식 선언이 없는 외부 입력에 대해 모델·파일 내용의 의미적 호환성을 자동 판정하지 않는다.
 
@@ -686,3 +696,12 @@ labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한�
 | GET | /api/pipelines/runs/{runId} | 실행 상태, 고정 입력, 스테이지와 확정 출력 조회 |
 
 POST 본문은 `{"inputs":{"입력 이름":"AVAILABLE 아티팩트 ID"}}` 형식입니다. 실행에는 파이프라인 정의 조회와 기존 스테이지 실행 권한 및 활성 공간 멤버십이 필요합니다. 조회에는 스테이지 실행 조회 권한과 공간 멤버십이 필요합니다. [실행 결정](../decisions/ADR-113-pipeline-execution.md)을 따릅니다.
+
+## 아티팩트 조회와 계통
+
+활성 워크스페이스 멤버십과 pipeline:artifact:read가 필요하다. 실행, 정의, 학습, 추론, 데이터셋의 조회 권한에 따라 조인과 검색 범위를 제한한다. 파일 저장 경로는 반환하지 않는다.
+
+- GET /api/artifacts는 workspaceId가 필수다. q, originType(TRAINING, INFERENCE, DATASET_VERSION, LABEL_VERSION, PROCESSOR_OUTPUT, IMPORT, UNKNOWN), dataType, schemaName, creator, from(포함), until(미포함), finalOnly, ids(쉼표 구분, 최대 100개), cursor, limit(기본 50, 최대 100)을 지원한다. 시각은 오프셋 포함 ISO 8601이다. AVAILABLE만 최신 생성 시각·ID 내림차순으로 반환한다. 응답은 items와 nextCursor다.
+- GET /api/artifacts/{id}/provenance는 direction(upstream 기본, downstream), cursor, limit를 받는다. artifact는 원천·원본 버전·업무명·실행·시도·포트 요약이며 files는 파일 수와 총 바이트다. links는 한 단계의 시도·포트별 연결이다. 아직 출력이 없는 사용은 artifactId가 비어 있을 수 있다. nextCursor로 이어서 읽는다. fileCursor를 빈 문자열부터 지정하면 fileItems에 파일명·크기·체크섬을 포함하고 nextFileCursor로 이어서 읽는다.
+- 학습·추론 실행 상세의 inputArtifacts는 실행 연결 후 확정된 포트명별 아티팩트 ID다. 준비 중에는 빈 객체를 반환한다. 업무별 기존 아티팩트 목록 API는 유지한다.
+- 요약에는 권한 범위에서 pipelineId, stageId, processorId, processorRunId를 포함한다. 개별 상세와 ID 지정 조회에서 프로세서 출력의 유효 파일이 하나이면 fileName에 해당 이름을 반환한다.

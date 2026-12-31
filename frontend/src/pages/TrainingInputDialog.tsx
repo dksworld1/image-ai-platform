@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { fetchDatasetVersions, fetchVersionTargets, type DatasetVersion } from '../api/datasetVersions'
 import { fetchLabelVersions, type LabelVersion } from '../api/datasetLabels'
 import type { ImageDatasetTarget } from '../api/images'
-import type { InferenceArtifact } from '../api/modelInference'
+import { artifactTitle } from '../api/provenance'
+import ArtifactGrid from './ArtifactGrid'
 
 const sources = { artifact: '아티팩트', dataset: '데이터셋', labels: '라벨' }
 const scopes = { images: '이미지만', files: '데이터 파일만', both: '이미지와 데이터 파일 모두' }
@@ -13,15 +14,15 @@ type Scope = keyof typeof scopes
 export type TrainingInput = { summary: string } & TrainingSource
 type Props = {
   accessToken: string; workspaceId: string; port: string; initial?: TrainingInput
-  artifacts: InferenceArtifact[]; artifactError: string
   onApply: (value: TrainingInput) => void; onCancel: () => void
 }
 
-export default function TrainingInputDialog({ accessToken, workspaceId, port, initial, artifacts, artifactError, onApply, onCancel }: Props) {
+export default function TrainingInputDialog({ accessToken, workspaceId, port, initial, onApply, onCancel }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [source, setSource] = useState<Source>(initial?.source ?? 'artifact')
   const [artifactId, setArtifactId] = useState(initial?.source === 'artifact' ? initial.artifactId : '')
-  const [manual, setManual] = useState(!artifacts.length || (!!artifactId && !artifacts.some(a => a.artifactId === artifactId)))
+  const [manual, setManual] = useState(false)
+  const [summary, setSummary] = useState(initial?.source === 'artifact' ? initial.summary : '')
   const [datasetId, setDatasetId] = useState(initial && initial.source !== 'artifact' ? initial.datasetId : '')
   const [versionId, setVersionId] = useState(initial && initial.source !== 'artifact' ? initial.versionId : '')
   const [kind, setKind] = useState<Scope>(initial?.source === 'dataset' ? initial.kind : 'images')
@@ -34,7 +35,6 @@ export default function TrainingInputDialog({ accessToken, workspaceId, port, in
   const dataset = targets.find(t => t.datasetId === datasetId)
   const version = versions.find(v => v.versionId === versionId)
   const label = labels.find(l => l.labelVersionId === labelId)
-  const artifact = artifacts.find(a => a.artifactId === artifactId)
 
   useEffect(() => {
     const element = dialog.current!
@@ -69,7 +69,7 @@ export default function TrainingInputDialog({ accessToken, workspaceId, port, in
   function selection(): TrainingInput | undefined {
     if (source === 'artifact') {
       if (!artifactId.trim()) return
-      return { source, artifactId: artifactId.trim(), summary: `아티팩트 · ${artifact?.description || artifact?.dataType || '직접 입력'} · ${artifactId.trim()}` }
+      return { source, artifactId: artifactId.trim(), summary: summary || '아티팩트 · ' + artifactId.trim() }
     }
     if (!dataset || !version || loading || error) return
     const base = `${dataset.name} · v${version.versionNumber} ${version.name}`
@@ -77,7 +77,7 @@ export default function TrainingInputDialog({ accessToken, workspaceId, port, in
     if (label) return { source, datasetId, versionId, labelVersionId: labelId, summary: `라벨 · ${base} → v${label.versionNumber} ${label.name}` }
   }
   const value = selection()
-  return createPortal(<dialog ref={dialog} className="dataset-detail-modal training-input-dialog" aria-labelledby="training-input-title" onCancel={onCancel}>
+  return createPortal(<dialog ref={dialog} className="dataset-detail-modal training-input-dialog" data-grid={source === 'artifact' && !manual} aria-labelledby="training-input-title" onCancel={onCancel}>
     <form className="model-training-form" onSubmit={e => { e.preventDefault(); if (value) onApply(value) }}>
       <h2 id="training-input-title">{port} 입력 선택</h2>
       <div className="training-source-options" role="group" aria-label="입력 원본">
@@ -87,13 +87,12 @@ export default function TrainingInputDialog({ accessToken, workspaceId, port, in
         }}>{sources[key]}</button>)}
       </div>
       {source === 'artifact' ? <>
-        {artifactError && <p role="alert">{artifactError}</p>}
         {manual ? <label>아티팩트 ID<input required value={artifactId} onChange={e => setArtifactId(e.target.value)} /></label>
-          : <label>사용 가능한 아티팩트<select required value={artifactId} onChange={e => setArtifactId(e.target.value)}>
-            <option value="">아티팩트 선택</option>
-            {artifacts.map(a => <option key={a.artifactId} value={a.artifactId}>{a.dataType} · {a.description} · {new Date(a.createdAt).toLocaleString('ko-KR')} · {a.artifactId.slice(0, 8)}</option>)}
-          </select></label>}
-        {!!artifacts.length && <button type="button" onClick={() => { setManual(!manual); setArtifactId('') }}>{manual ? '목록에서 선택' : 'ID 직접 입력'}</button>}
+          : <ArtifactGrid accessToken={accessToken} workspaceId={workspaceId} selected={artifactId} onSelect={a => {
+            setArtifactId(a.artifactId)
+            setSummary([artifactTitle(a), a.finalPorts || a.outputPort || a.dataType, new Date(a.createdAt).toLocaleString('ko-KR'), a.artifactId.slice(0, 8)].join(' · '))
+          }} />}
+        <button type="button" onClick={() => { setManual(!manual); setArtifactId(''); setSummary('') }}>{manual ? '목록에서 선택' : 'ID 직접 입력'}</button>
       </> : <>
         {source === 'labels' && <p>먼저 데이터셋과 이미지 버전을 선택하세요. 해당 버전에 연결된 라벨만 표시됩니다.</p>}
         <label>데이터셋<select required value={datasetId} onChange={e => {

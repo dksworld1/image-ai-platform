@@ -46,4 +46,24 @@
   <select id="files" resultMap="ArtifactFile" useCache="false" flushCache="true">SELECT * FROM artifact_file WHERE artifact_id = #{id} ORDER BY internal_name, file_id</select>
   <select id="file" resultMap="ArtifactFile" useCache="false" flushCache="true">SELECT * FROM artifact_file WHERE artifact_id = #{artifactId} AND file_id = #{fileId}</select>
   <update id="artifactStatus">UPDATE artifact SET status = #{status}, updated_at = CURRENT_TIMESTAMP, updated_by = #{actor} WHERE artifact_id = #{id}</update>
+  <insert id="recordOutput">
+    INSERT INTO artifact_provenance(artifact_id,origin_type,attempt_output_id,recorded_via,created_at,updated_at,created_by,updated_by)
+    SELECT #{id},'PROCESSOR_OUTPUT',#{output},'CAPTURED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,#{actor},#{actor}
+    WHERE NOT EXISTS (SELECT 1 FROM artifact_provenance WHERE artifact_id=#{id})
+  </insert>
+  <select id="sameOutput" resultType="java.lang.Boolean">
+    SELECT COUNT(*)=1 FROM artifact_provenance WHERE artifact_id=#{id} AND attempt_output_id=#{output}
+  </select>
+  <insert id="recordSnapshot">
+    INSERT INTO artifact_provenance(artifact_id,origin_type,dataset_id,dataset_version_id,dataset_name,dataset_version_no,
+        dataset_kind,label_version_id,label_name,label_version_no,recorded_via,created_at,updated_at,created_by,updated_by)
+    SELECT a.artifact_id,CASE WHEN l.label_version_id IS NULL THEN 'DATASET_VERSION' ELSE 'LABEL_VERSION' END,
+        d.dataset_id,v.version_id,d.name,v.version_number,#{kind,jdbcType=VARCHAR},l.label_version_id,l.name,l.version_number,
+        'CAPTURED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,#{actor},#{actor}
+    FROM artifact a JOIN dataset d ON d.workspace_id=a.workspace_id AND d.dataset_id=#{dataset}
+    JOIN dataset_version v ON v.dataset_id=d.dataset_id AND v.version_id=#{version}
+    LEFT JOIN dataset_label_version l ON l.version_id=v.version_id AND l.label_version_id=#{label,jdbcType=VARCHAR}
+    WHERE a.artifact_id=#{id}
+    <if test="label != null">AND l.label_version_id IS NOT NULL</if>
+  </insert>
 </mapper>

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="trainingLineage">
+  <!-- 학습 이력에서 읽은 실행만 대상으로 한다. 과거 단일 스테이지 이력을 버전 ID로 확장하지 않는다. -->
+  <sql id="scope">
+    sr.workspace_id=#{workspaceId} AND
+    <choose>
+      <when test="pipelineRunId != null">sr.pipeline_run_id=#{pipelineRunId}</when>
+      <otherwise>sr.run_id=#{stageRunId}</otherwise>
+    </choose>
+  </sql>
+  <select id="lineagePipeline" resultType="com.imageaiplatform.training.domain.TrainingLineage$Pipeline">
+    SELECT p.pipeline_id,p.name,v.pipeline_version_id,v.version_no,r.pipeline_run_id,r.status,r.started_at,r.finished_at
+    FROM pipeline_run r JOIN pipeline_version v ON v.pipeline_version_id=r.pipeline_version_id
+    JOIN pipeline p ON p.pipeline_id=v.pipeline_id
+    WHERE r.pipeline_run_id=#{pipelineRunId} AND r.workspace_id=#{workspaceId} AND p.workspace_id=#{workspaceId}
+  </select>
+  <select id="lineageStages" resultType="com.imageaiplatform.training.domain.TrainingLineage$Stage">
+    SELECT s.stage_id,s.name,v.stage_version_id,v.version_no,sr.stage_node_id,n.label,
+           sr.run_id,sr.status,sr.started_at,sr.finished_at
+    FROM stage_run sr JOIN stage_version v ON v.stage_version_id=sr.stage_version_id
+    JOIN stage s ON s.stage_id=v.stage_id
+    LEFT JOIN pipeline_stage_node n ON n.stage_node_id=sr.stage_node_id
+    WHERE <include refid="scope"/>
+    ORDER BY sr.started_at,sr.run_id
+  </select>
+  <select id="lineageProcessors" resultType="com.imageaiplatform.training.domain.TrainingLineage$Processor">
+    SELECT sr.run_id,p.processor_id,p.name,v.processor_version_id,v.version_no,
+           pr.processor_node_id,n.label,pr.processor_run_id,pr.status,pr.use_gpu
+    FROM stage_run sr JOIN processor_run pr ON pr.run_id=sr.run_id
+    JOIN stage_processor_node n ON n.processor_node_id=pr.processor_node_id
+    JOIN processor_version v ON v.processor_version_id=pr.processor_version_id
+    JOIN processor p ON p.processor_id=v.processor_id
+    WHERE <include refid="scope"/>
+    ORDER BY sr.started_at,sr.run_id,
+      (SELECT MIN(pa.started_at) FROM processor_attempt pa WHERE pa.processor_run_id=pr.processor_run_id) NULLS LAST,
+      pr.created_at,pr.processor_run_id
+  </select>
+  <sql id="attempts">
+    FROM stage_run sr JOIN processor_run pr ON pr.run_id=sr.run_id
+    JOIN processor_attempt pa ON pa.processor_run_id=pr.processor_run_id
+  </sql>
+  <select id="lineageAttempts" resultType="com.imageaiplatform.training.domain.TrainingLineage$Attempt">
+    SELECT pa.processor_run_id,pa.attempt_id,pa.attempt_number,pa.status,pa.exit_code,pa.started_at,pa.finished_at
+    <include refid="attempts"/>
+    WHERE <include refid="scope"/>
+    ORDER BY pa.started_at,pa.attempt_number,pa.attempt_id
+  </select>
+  <!-- 입출력을 서로 조인하면 N개 입력과 M개 출력이 N*M행으로 증가한다. -->
+  <select id="lineagePorts" resultType="com.imageaiplatform.training.domain.TrainingLineage$Port">
+    <if test="pipelineRunId != null">
+      SELECT 'PIPELINE' AS owner_type,r.pipeline_run_id AS owner_id,FALSE AS is_output,i.input_name AS port_name,r.artifact_id
+      FROM pipeline_run_input r JOIN pipeline_input i ON i.pipeline_input_id=r.pipeline_input_id
+      WHERE r.pipeline_run_id=#{pipelineRunId}
+      UNION ALL
+      SELECT 'PIPELINE',r.pipeline_run_id,TRUE,o.output_name,r.artifact_id
+      FROM pipeline_run_output r JOIN pipeline_output o ON o.pipeline_output_id=r.pipeline_output_id
+      WHERE r.pipeline_run_id=#{pipelineRunId}
+      UNION ALL
+    </if>
+    SELECT 'STAGE' AS owner_type,sr.run_id AS owner_id,FALSE AS is_output,i.input_name AS port_name,r.artifact_id
+    FROM stage_run sr JOIN stage_run_input r ON r.run_id=sr.run_id
+    JOIN stage_input i ON i.stage_input_id=r.stage_input_id
+    WHERE <include refid="scope"/>
+    UNION ALL
+    SELECT 'STAGE',sr.run_id,TRUE,o.output_name,r.artifact_id
+    FROM stage_run sr JOIN stage_run_output r ON r.run_id=sr.run_id
+    JOIN stage_output o ON o.stage_output_id=r.stage_output_id
+    WHERE <include refid="scope"/>
+    UNION ALL
+    SELECT 'ATTEMPT',pa.attempt_id,FALSE,i.port_name,r.artifact_id
+    <include refid="attempts"/>
+    JOIN processor_attempt_input r ON r.attempt_id=pa.attempt_id
+    JOIN processor_input i ON i.processor_input_id=r.processor_input_id
+    WHERE <include refid="scope"/>
+    UNION ALL
+    SELECT 'ATTEMPT',pa.attempt_id,TRUE,o.port_name,r.artifact_id
+    <include refid="attempts"/>
+    JOIN processor_attempt_output r ON r.attempt_id=pa.attempt_id
+    JOIN processor_output o ON o.processor_output_id=r.processor_output_id
+    WHERE <include refid="scope"/>
+    ORDER BY 1,2,3,4
+  </select>
+</mapper>

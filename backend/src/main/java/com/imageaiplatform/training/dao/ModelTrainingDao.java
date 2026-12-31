@@ -1,5 +1,6 @@
 package com.imageaiplatform.training.dao;
 import com.imageaiplatform.training.domain.ModelTraining.*;
+import com.imageaiplatform.training.domain.TrainingLineage;
 import java.util.List;
 import java.util.Map;
 public interface ModelTrainingDao {
@@ -22,4 +23,9 @@ public interface ModelTrainingDao {
     Integer failPreparation(Map<String,Object> values);
     Item item(String runId);
     List<Item> list(String workspaceId);
+    TrainingLineage.Pipeline lineagePipeline(Run run);
+    List<TrainingLineage.Stage> lineageStages(Run run);
+    List<TrainingLineage.Processor> lineageProcessors(Run run);
+    List<TrainingLineage.Attempt> lineageAttempts(Run run);
+    List<TrainingLineage.Port> lineagePorts(Run run);
 }

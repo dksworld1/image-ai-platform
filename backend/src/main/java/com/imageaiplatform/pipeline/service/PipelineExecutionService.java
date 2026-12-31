@@ -5,11 +5,18 @@ import com.imageaiplatform.pipeline.domain.PipelineExecution.*;
 import com.imageaiplatform.stage.service.ProcessorAccessService;
 import com.imageaiplatform.stage.service.StageRunService.StageFinished;
 import com.imageaiplatform.stage.domain.StageExecutionCoordinator;
-import org.springframework.transaction.event.TransactionalEventListener;
-import org.springframework.transaction.event.TransactionPhase;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientException;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionTimedOutException;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -80,8 +87,28 @@ public class PipelineExecutionService {
         SecurityContextHolder.setContext(context);
         try { execution.advance(id); }
         catch(RuntimeException failure) {
-            log.warn("파이프라인 실행 {}을 다음 주기에 재확인합니다.",id,failure);
+            if(retryable(failure)) {
+                log.warn("파이프라인 실행 {}의 일시적 DB 장애를 다음 주기에 재확인합니다.",id,failure);
+                return;
+            }
+            log.error("파이프라인 진행 실패 | pipelineRunId={}",id,failure);
+            try {
+                execution.failAfterRollback(id,failure);
+            } catch(RuntimeException saveFailure) {
+                log.error("파이프라인 실패 상태 저장 오류 | pipelineRunId={}",id,saveFailure);
+            }
         } finally { SecurityContextHolder.setContext(previous); }
+    }
+
+    private static boolean retryable(Throwable failure) {
+        for(Throwable cause=failure;cause!=null;cause=cause.getCause()) {
+            if(cause instanceof TransientDataAccessException || cause instanceof RecoverableDataAccessException
+                    || cause instanceof CannotGetJdbcConnectionException || cause instanceof CannotCreateTransactionException
+                    || cause instanceof TransactionTimedOutException || cause instanceof SQLTransientException
+                    || cause instanceof SQLRecoverableException)
+                return true;
+        }
+        return false;
     }
 
     private Detail detail(String id) { return new Detail(runs.run(id),runs.inputs(id),runs.stages(id),runs.outputs(id)); }
