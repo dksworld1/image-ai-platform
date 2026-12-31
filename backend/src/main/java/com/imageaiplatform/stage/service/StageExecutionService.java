@@ -235,7 +235,11 @@ public class StageExecutionService {
     }
 
     private CompletableFuture<NodeResult> finishDockerCpu(RunRow run,ProcessorContext plan,String id) {
-        if(!docker.awaitCpu(id)) return CompletableFuture.completedFuture(new NodeResult(Map.of(),"Docker CPU 실행에 실패했습니다."));
+        var job=docker.awaitCpu(id);
+        if(!"FINALIZING".equals(job.status())) {
+            var error=job.error()==null || job.error().isBlank()?"Docker CPU 실행에 실패했습니다.":job.error();
+            return CompletableFuture.completedFuture(new NodeResult(Map.of(),error));
+        }
         return gpuExecutor.finalizeExisting(id,key->finalizeAttempt(run,plan,key));
     }
 

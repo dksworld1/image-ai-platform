@@ -25,13 +25,14 @@
       <arg column="container_absent_since" javaType="java.time.OffsetDateTime"/>
       <arg column="container_absence_count" javaType="java.lang.Integer"/>
       <arg column="container_last_checked_at" javaType="java.time.OffsetDateTime"/>
+      <arg column="error" javaType="java.lang.String"/>
     </constructor>
   </resultMap>
   <sql id="attemptColumns">
     a.attempt_id, a.execution_group_id, a.docker_daemon_id, a.docker_image_id, a.container_id,
     a.processor_run_id, a.status, a.owner_instance_id, a.execution_deadline_at,
     a.termination_requested_at, a.execution_finished_at, a.container_cleanup_reason,
-    a.container_absent_since, a.container_absence_count, a.container_last_checked_at
+    a.container_absent_since, a.container_absence_count, a.container_last_checked_at, a.error
   </sql>
   <sql id="jobs">
     SELECT <include refid="attemptColumns"/>, p.run_id, l.lease_id

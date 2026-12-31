@@ -267,7 +267,7 @@ ADR-109에 따라 아래 구성 선택과 변환은 스테이지 호출 전 업�
 
 ## 모듈 매니페스트 등록 — 2026-12-04
 
-2026-12-24부터 최상위 `gpuRequired`는 선택 Boolean입니다. 생략 시 `false`이며 명시한 null이나 문자열은 거부합니다. 등록 시 버전별로 DB에 고정합니다. `true` 버전은 GPU 임대 경로가 연결될 때까지 직접 실행을 거부합니다.
+2026-12-24부터 최상위 `gpuRequired`는 선택 Boolean입니다. 생략 시 `false`이며 명시한 null이나 문자열은 거부합니다. 등록 시 버전별로 DB에 고정합니다. [ADR-139](../../decisions/ADR-139-processor-device-policy.md)에 따라 CPU 전용 실행을 제외하고 `true`인 버전만 GPU를 임대합니다. 서버는 플러그인 매개변수를 장치에 맞춰 바꾸지 않습니다.
 
 사용자 지시로 다음 형식을 최종 적용했습니다. [ADR-061](../../decisions/ADR-061-processor-module-manifest.md), [등록 API](../../api/api.md#프로세서-매니페스트-등록--2026-12-04)를 따릅니다.
 

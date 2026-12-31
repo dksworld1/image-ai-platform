@@ -35,7 +35,9 @@
 
 ### 책임과 자원
 
-`StageExecutionService`가 프로세서 버전의 GPU 필요 여부를 읽고 임대를 요청합니다. `GpuLeaseService`가 DB 트랜잭션으로 예약을 승인합니다. `PythonScriptRunner`는 장치 식별자를 요청 JSON에 기록하고 JVM과 독립된 실행 그룹에서 Python을 시작하도록 요청합니다. Python 공통 실행기가 플러그인을 import하기 전에 자신의 프로세스에 `CUDA_VISIBLE_DEVICES`를 설정합니다. 스테이지 조정자는 기존 의존 관계와 병렬 수를 계속 관리합니다.
+[ADR-139](../../decisions/ADR-139-processor-device-policy.md)에 따라 `StageAdmissionService`가 파이프라인 정책과 프로세서 버전의 GPU 요청 여부로 장치를 결정합니다. `StageExecutionService`는 저장된 실행계획이 GPU인 경우에만 임대를 요청합니다. CPU 작업은 GPU 대기 큐에 넣지 않습니다. 스테이지 조정자는 기존 의존 관계와 병렬 수를 계속 관리합니다.
+
+네이티브 실행에서는 Python 공통 Runner가 플러그인을 import하기 전에 자신의 `CUDA_VISIBLE_DEVICES`를 GPU 임대 UUID 또는 CPU 실행용 빈 문자열로 설정합니다. Docker에서는 컨테이너 생성 시 장치를 할당하므로 Runner가 이 값을 설정하지 않습니다. 어느 방식이든 서버는 장치에 따라 플러그인 매개변수를 바꾸지 않습니다.
 
 각 Java 인스턴스는 자신에게 노출된 GPU만 후보로 사용합니다. 임대 키는 용도에 따라 구분합니다.
 
@@ -218,7 +220,7 @@ Java 기동 시 로컬 GPU의 `RUNNING` 임대를 한 번 조회합니다. PID �
 
 ### Python GPU 장치 전달
 
-Java는 승인된 임대의 `leaseId`, `deviceUuid`, `reservedMiB`를 요청 JSON의 `gpu` 객체에 기록합니다. 예를 들어 `deviceUuid`가 `GPU-...`이면 공통 실행기는 JSON을 읽은 뒤 CUDA 라이브러리나 플러그인을 import하기 전에 `os.environ["CUDA_VISIBLE_DEVICES"]`에 해당 UUID를 설정합니다. 단일 GPU가 노출되면 플러그인은 `cuda:0`으로 접근합니다. CPU 작업은 GPU를 노출하지 않도록 빈 문자열을 설정하는 방안을 제안합니다.
+네이티브 GPU 실행 시 Java는 승인된 임대의 `leaseId`, `deviceUuid`, `reservedMiB`를 요청 JSON의 `gpu` 객체에 기록합니다. 예를 들어 `deviceUuid`가 `GPU-...`이면 공통 실행기는 JSON을 읽은 뒤 CUDA 라이브러리나 플러그인을 import하기 전에 `os.environ["CUDA_VISIBLE_DEVICES"]`에 해당 UUID를 설정합니다. 단일 GPU가 노출되면 플러그인은 `cuda:0`으로 접근합니다. CPU 작업은 GPU를 노출하지 않도록 빈 문자열을 설정하는 방안을 제안합니다.
 
 설정은 Python 프로세스와 그 자식에게만 상속됩니다. Java 및 머신 전역 환경은 변경하지 않습니다. 임의 환경 변수 전달 기능은 추가하지 않습니다. 이 설정은 CUDA 장치 가시성을 조정하며 예약 메모리의 상한이나 OS 수준 접근 차단을 보장하지 않습니다.
 

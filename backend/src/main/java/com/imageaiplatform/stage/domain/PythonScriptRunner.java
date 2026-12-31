@@ -59,7 +59,8 @@ public class PythonScriptRunner {
                 if(resource==null)throw new IOException("공통 실행기 리소스가 없습니다.");
                 Files.copy(resource,bootstrap,StandardCopyOption.REPLACE_EXISTING);
             }
-            process=new ProcessBuilder(launch.executable(),bootstrap.toString(),"--entry",launch.entryPoint().toString(),"--request","request.json","--result","result.json")
+            process=new ProcessBuilder(launch.executable(),"-X","utf8",bootstrap.toString(),"--native-cpu",
+                    "--entry",launch.entryPoint().toString(),"--request","request.json","--result","result.json")
                     .directory(directory.toFile()).start();
             process.getOutputStream().close();
             Process running=process;

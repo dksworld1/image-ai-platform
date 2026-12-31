@@ -27,7 +27,7 @@
 - [폐기된 아티팩트셋 테이블 정리](decisions/ADR-130-retire-artifact-sets.md)
 - [모델 학습의 파이프라인 자동 구성과 실행](decisions/ADR-129-training-pipeline.md)
 - [플러그인 루트와 상대경로](decisions/ADR-128-plugin-root.md)
-- [실행 장치 정책과 복구](decisions/ADR-117-execution-device.md)
+- [프로세서 GPU 사용 조건과 매개변수 보존](decisions/ADR-139-processor-device-policy.md) · [이전 장치 정책](decisions/ADR-117-execution-device.md)
 - [DB 기반 파이프라인 실행 컨텍스트](decisions/ADR-118-pipeline-context.md)
 - [프로세서 실행환경 참조 재사용](decisions/ADR-116-runtime-ref.md)
 

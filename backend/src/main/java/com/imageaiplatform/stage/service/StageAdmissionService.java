@@ -99,12 +99,12 @@ public class StageAdmissionService {
         for(var node:d.processorNodes()){
             var plugin=dao.plugin(node.processorVersionId());
             require(plugin!=null,"공개된 프로세서 버전이 필요합니다.");
-            Boolean gpu=useGpu!=null ? useGpu : plugin.gpuRequired();
-            if(!"DOCKER".equals(mode) && Boolean.TRUE.equals(gpu) && settings.processGroup().resolve().isEmpty())
+            // 파이프라인은 GPU를 제한할 수 있다. 실제 사용은 프로세서가 요청한 경우에만 허용한다.
+            boolean gpu=!Boolean.FALSE.equals(useGpu) && Boolean.TRUE.equals(plugin.gpuRequired());
+            if(!"DOCKER".equals(mode) && gpu && settings.processGroup().resolve().isEmpty())
                 throw new StageConflictException("현재 OS와 GPU 실행 그룹 설정이 일치하지 않습니다.");
             var parameters=new LinkedHashMap<>(ProcessorRequest.object(plugin.parameterDefaultsJson()));
             parameters.putAll(node.parameters());
-            if(parameters.containsKey("device")) parameters.put("device",Boolean.TRUE.equals(gpu)?"cuda":"cpu");
             var nid=nodes.stream().filter(n->n.clientKey().equals(node.key())).findFirst().orElseThrow().processorNodeId();
             dao.insertProcessorRunRow(new ProcessorRunRow(id(),runId,nid,plugin.processorVersionId(),"WAITING",
                     ProcessorRequest.JSON.writeValueAsString(parameters),null,null,time,time,actor,actor,gpu));
@@ -129,7 +129,7 @@ public class StageAdmissionService {
             var nodeId=nodes.stream().filter(n->n.clientKey().equals(node.key())).findFirst().orElseThrow().processorNodeId();
             var processor=processors.stream().filter(p->p.processorNodeId().equals(nodeId)).findFirst().orElseThrow();
             var plugin=dao.runPlugin(processor.processorRunId());
-            if(pipeline!=null && pipeline.useGpu()!=null && !pipeline.useGpu().equals(plugin.gpuRequired()))
+            if(pipeline!=null && Boolean.FALSE.equals(pipeline.useGpu()) && Boolean.TRUE.equals(plugin.gpuRequired()))
                 throw new StageConflictException("저장된 프로세서 장치와 파이프라인 정책이 일치하지 않습니다.");
             plans.put(node.key(),new ProcessorContext(processor.processorRunId(),plugin,recovery?null:runner.resolve(plugin,"DOCKER".equals(run.executionMode())),processor.parametersJson(),"DOCKER".equals(run.executionMode())));
         }

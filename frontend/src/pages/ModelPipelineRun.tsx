@@ -73,8 +73,11 @@ export default function ModelPipelineRun({ inference = false, accessToken, works
         </select></label>
         <label>실행 이름<input maxLength={200} value={name} placeholder={defaultName} onChange={e => setName(e.target.value)} /></label>
         <label>{title} 장치<select value={device} onChange={e => setDevice(e.target.value)}>
-          <option value="default">프로세서별 기본값</option><option value="gpu">GPU</option><option value="cpu">CPU</option>
+          <option value="default">프로세서별 기본값</option><option value="gpu">GPU 허용</option><option value="cpu">CPU 전용</option>
         </select></label>
+        <p className="model-training-help">{device === 'cpu'
+          ? '모든 프로세서를 CPU로 실행합니다. CUDA를 지정한 경우 스테이지 편집에서 해당 프로세서의 매개변수를 CPU에 맞게 변경하세요.'
+          : 'GPU를 요청한 프로세서만 GPU를 사용합니다. 프로세서 매개변수는 자동으로 바뀌지 않습니다.'}</p>
         {choice && <>
           <p>{choice.version.description || choice.pipeline.description || '등록된 설명이 없습니다.'}</p>
           <p className="model-training-help">스테이지 {choice.definition.stageNodes.length}개 · {choice.definition.stageNodes.map(n => n.label).join(', ')}　|　출력 · {choice.definition.outputs.map(o => o.name).join(', ')}</p>

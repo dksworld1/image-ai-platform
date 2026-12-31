@@ -642,7 +642,7 @@ runtimeRef는 필수이며 서버에 등록된 실행 환경이어야 합니다.
 }
 ```
 
-name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다. 학습과 파이프라인 접수의 useGpu는 전체 실행에 적용합니다. true는 GPU, false는 CPU, 생략 또는 null은 각 프로세서의 매니페스트 gpuRequired를 따릅니다. run.useGpu는 이 정책을 그대로 반환합니다.
+name은 생략 시 모델 학습, 지정 시 공백 제거 후 1~200자입니다. 이미지는 같은 공간의 고정 데이터셋 버전이어야 하며 labelVersionId가 정확히 그 버전에 속해야 합니다. 라벨 관계는 기존 /api/datasets/{datasetId}/versions/{versionId}/label-versions 조회를 재사용합니다. 모든 이미지에 최소 한 라벨이 필요합니다. 공개 스테이지 외부 입력은 images/labels 두 개이고 model 출력이 있어야 합니다. 조회 항목은 stageId/stageVersionId/name/versionNumber입니다. 학습과 파이프라인 접수에서 useGpu=false는 CPU 전용입니다. true는 GPU 사용을 허용하며 기본값(생략 또는 null)과 마찬가지로 매니페스트의 gpuRequired가 true인 프로세서만 GPU를 사용합니다. run.useGpu는 접수한 정책을 그대로 반환합니다. 서버는 device 등 매개변수를 장치에 따라 변경하지 않습니다. CPU 전용 실행에서 플러그인이 CUDA를 요구하면 프로세서 설정을 수정해야 합니다.
 
 학습 이력의 run.pipelineRunId는 입력 준비가 끝나고 파이프라인 접수가 커밋되면 채워집니다. 접수 전과 이전 방식의 이력에서는 null입니다. run.stageRunId는 스테이지 로그 조회에 사용합니다. 새 학습의 파일은 파이프라인 출력에서 가져옵니다.
 
@@ -662,7 +662,7 @@ Detail은 item, execution(기존 StageExecution.Detail 또는 아직 실행 결�
 
 - `GET /api/model-inference/stages?workspaceId=...`: 같은 공간의 공개 스테이지 버전 목록. `[{stageId,stageVersionId,name,versionNumber,inputs:[{name,description,required}]}]`. 외부 포트가 연결된 프로세서 중 하나라도 required이면 필수다. 현재 별도 추론 타입 필터가 없으므로 공개 스테이지 전체를 제공한다.
 - `GET /api/model-inference/artifacts?workspaceId=...`: 같은 공간의 AVAILABLE 아티팩트 목록. 기존 Artifact 필드(artifactId,dataType,description,createdAt 등).
-- `POST /api/model-inference/runs`는 `{workspaceId,name,pipelineVersionId,useGpu,inputs:{포트명:InputRef}}`를 받아 HTTP 202와 Item을 반환한다. useGpu는 기본값(null), CPU(false), GPU(true) 중 선택한다. 같은 공간의 공개 버전에 images·model 입력과 predictions 출력이 필요하며 외부 입력 전체를 지정한다. InputRef는 `{artifactId}`, `{datasetId,versionId,kind:"images"|"files"|"both"}` 또는 라벨 참조다. 기존 단일 스테이지 호출은 pipelineVersionId 대신 stageVersionId를 지정하며 선택 포트를 생략할 수 있다.
+- `POST /api/model-inference/runs`는 `{workspaceId,name,pipelineVersionId,useGpu,inputs:{포트명:InputRef}}`를 받아 HTTP 202와 Item을 반환한다. useGpu는 기본값(null), CPU 전용(false), GPU 허용(true) 중 선택한다. CPU 전용을 제외하면 GPU를 요청한 프로세서만 GPU를 사용한다. 매개변수는 자동으로 변경하지 않는다. 같은 공간의 공개 버전에 images·model 입력과 predictions 출력이 필요하며 외부 입력 전체를 지정한다. InputRef는 `{artifactId}`, `{datasetId,versionId,kind:"images"|"files"|"both"}` 또는 라벨 참조다. 기존 단일 스테이지 호출은 pipelineVersionId 대신 stageVersionId를 지정하며 선택 포트를 생략할 수 있다.
 - `GET /api/model-inference/runs?workspaceId=...`: 접수 시각 역순 `Item[]`.
 - `GET /api/model-inference/runs/{id}`: `Detail={item,inputs,execution,files}`. inputs에는 portName·displayName·고정 참조 및 감사 필드가 있다. execution은 기존 StageExecution.Detail 또는 NULL, files는 `{portName,artifactId,fileId,name,sizeBytes}[]`.
 - `GET /api/model-inference/runs/{id}/artifacts/{artifactId}/files/{fileId}`: 해당 실행의 최종 출력만 첨부 파일로 다운로드한다.
@@ -692,7 +692,7 @@ labels.json 이미지에 SHA-256 checksum이 추가된다. CSV 열은 유지한�
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수. 선택 필드 useGpu는 true면 전체 GPU, false면 전체 CPU, 생략·null이면 각 프로세서 기본값. 202와 Location 반환 |
+| POST | /api/pipelines/{pipelineId}/versions/{versionId}/runs | 공개 버전 실행 접수. 선택 필드 useGpu가 false면 전체 CPU, true·생략·null이면 gpuRequired=true인 프로세서만 GPU 사용. 장치에 따른 매개변수 변경 없음. 202와 Location 반환 |
 | GET | /api/pipelines/runs/{runId} | 실행 상태, 고정 입력, 스테이지와 확정 출력 조회 |
 
 POST 본문은 `{"inputs":{"입력 이름":"AVAILABLE 아티팩트 ID"}}` 형식입니다. 실행에는 파이프라인 정의 조회와 기존 스테이지 실행 권한 및 활성 공간 멤버십이 필요합니다. 조회에는 스테이지 실행 조회 권한과 공간 멤버십이 필요합니다. [실행 결정](../decisions/ADR-113-pipeline-execution.md)을 따릅니다.

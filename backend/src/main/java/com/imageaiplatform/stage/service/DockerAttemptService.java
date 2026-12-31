@@ -57,11 +57,11 @@ public class DockerAttemptService {
         }
     }
 
-    public boolean awaitCpu(String id) {
+    public Job awaitCpu(String id) {
         while(true) {
             try {
                 var j=store.job(id);
-                if(!"RUNNING".equals(j.status()) && !"STARTING".equals(j.status())) return "FINALIZING".equals(j.status());
+                if(!"RUNNING".equals(j.status()) && !"STARTING".equals(j.status())) return j;
                 reconcileCpu(j,true);
             } catch(org.springframework.dao.TransientDataAccessException failure) {
                 log.warn("Docker CPU 상태 확인 재시도 {}",id,failure);

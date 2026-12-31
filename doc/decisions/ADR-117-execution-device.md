@@ -1,6 +1,6 @@
 # ADR-117: 실행 장치 정책과 복구
 
-- 상태: 채택
+- 상태 · [ADR-139](ADR-139-processor-device-policy.md)로 대체
 - 날짜: 2026-12-26
 - 관련 기록: [학습 흐름](../plans/backend/model-training-workflow.md)
 

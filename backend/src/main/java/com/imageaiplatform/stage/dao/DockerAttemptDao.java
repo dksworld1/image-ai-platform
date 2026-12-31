@@ -7,7 +7,7 @@ import java.util.List;
 public interface DockerAttemptDao {
     record Job(Target target,String run,String processor,String status,String owner,OffsetDateTime deadline,
                       OffsetDateTime requested,OffsetDateTime finished,String reason,OffsetDateTime since,
-                      Integer count,OffsetDateTime checked) {}
+                      Integer count,OffsetDateTime checked,String error) {}
 
     Job job(String id);
     Job lockJob(String id);

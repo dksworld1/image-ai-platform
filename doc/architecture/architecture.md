@@ -275,6 +275,8 @@ LabelArtifactService는 학습/평가의 라벨 스냅샷과 이미지 체크섬
 
 [실행 컨텍스트](../plans/backend/pipeline-stage-dispatch.md)는 공개 버전과 실행별 DB 행으로 구성합니다. 상위 정책과 입력은 PipelineExecutionContext에 담고, 정상 접수와 복구가 동일한 경로로 StageContext와 ProcessorContext를 재구성합니다.
 
+[ADR-139](../decisions/ADR-139-processor-device-policy.md)에 따라 CPU 전용 파이프라인은 모든 프로세서를 CPU로 실행합니다. 그 외에는 GPU를 요청한 프로세서만 임대를 받습니다. 서버는 장치에 따라 플러그인 매개변수를 바꾸지 않으며 복구할 때 저장된 장치와 매개변수를 재사용합니다.
+
 [ADR-134](../decisions/ADR-134-pipeline-events.md)에 따라 접수와 스테이지 종료가 커밋되면 Spring 이벤트 리스너가 실행 조율 풀에 작업을 제출합니다. PipelineRunService는 상위 실행 행을 잠그고 확정된 그래프와 스테이지 이력을 대조합니다. 준비된 스테이지를 접수하고 커밋 후 실행합니다. 학습 이력도 변경 이벤트로 동기화합니다. 복구 스케줄러는 진행이나 종료 반영이 필요한 후보만 다시 처리합니다. 저장 구조는 [테이블 정의](../db-schema/tables/pipeline/pipeline-execution.md)를 따릅니다.
 
 [ADR-138](../decisions/ADR-138-pipeline-failure.md)에 따라 PipelineExecutionService는 일시적인 DB 장애만 복구 대상으로 유지합니다. 스테이지 접수 오류로 진행 트랜잭션이 롤백되면 PipelineRunService의 별도 트랜잭션에서 실행 상태를 재검사하고 실패 사유를 기록합니다. 학습과 추론은 종료 이벤트를 통해 같은 사유를 전달받습니다.

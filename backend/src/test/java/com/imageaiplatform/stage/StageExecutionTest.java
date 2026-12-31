@@ -215,10 +215,18 @@ class StageExecutionTest {
 
     @Test void eventsAdvanceBranchesAndJoinWithoutScheduler() throws Exception {
         createBranchPipeline();
-        var id=startPipeline();
+        // GPU가 허용되어도 CPU 프로세서는 임대 없이 실행하고 import 전에 CUDA를 숨긴다.
+        Files.writeString(PLUGINS.resolve("cpu.py"),"""
+            import os
+            assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+            """+Files.readString(PLUGINS.resolve("copy.py")));
+        entry("cpu.py");
+        var id=startPipeline("\"useGpu\":true,");
         for(int i=0;i<400 && "RUNNING".equals(pipelineRuns.run(id).status());i++) Thread.sleep(50);
         assertThat(pipelineRuns.run(id).status()).isEqualTo("SUCCEEDED");
         assertThat(pipelineRuns.stages(id)).extracting(s->s.stageNodeId()).containsExactlyInAnyOrder("A","B","C","D");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM processor_run WHERE use_gpu=FALSE",Integer.class)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease",Integer.class)).isZero();
         assertThat(pipelineRuns.outputs(id)).hasSize(1);
     }
 
@@ -227,6 +235,9 @@ class StageExecutionTest {
         // 접수 커밋 직후 첫 워커 제출만 유실시킨다.
         doNothing().doCallRealMethod().when(coordinator).dispatch(any());
         jdbc.update("UPDATE processor_version SET gpu_required=TRUE WHERE processor_version_id='pv'");
+        jdbc.update("UPDATE stage_processor_node SET parameters_json=?", """
+                {"device":"cuda","accelerator":"custom"}
+                """);
         var id=startPipeline("\"useGpu\":false,");
         assertThat(pipelineRuns.stages(id)).isEmpty();
         assertThat(pipelineRuns.recoverable()).extracting(r->r.pipelineRunId()).contains(id);
@@ -255,6 +266,12 @@ class StageExecutionTest {
                     .isEqualTo(initial);
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pipeline_run_output WHERE pipeline_run_id=?",Integer.class,id)).isOne();
+        var plans=jdbc.queryForList("SELECT parameters_json FROM processor_run WHERE use_gpu=FALSE",String.class);
+        assertThat(plans).hasSize(8);
+        for(var plan:plans) {
+            assertThat(json.readTree(plan).path("device").asText()).isEqualTo("cuda");
+            assertThat(json.readTree(plan).path("accelerator").asText()).isEqualTo("custom");
+        }
         mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("owner"))).andExpect(status().isOk());
         mvc.perform(get("/api/pipelines/runs/"+id).header("Authorization",bearer("outsider"))).andExpect(status().isForbidden());
         pipelineExecution.recoverPending();
@@ -309,6 +326,22 @@ class StageExecutionTest {
     }
     @Autowired com.imageaiplatform.stage.domain.StageExecutionProperties stageSettings;
 
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="dockerIT",matches="true")
+    void dockerCpuPreservesCudaParameterAndReportsPluginGuidance() throws Exception {
+        createBranchPipeline();
+        var torchPlugin=Files.createDirectories(ROOT.resolve("torch-plugin"));
+        Files.copy(Path.of("plugins/local/image-classification-train-torch-v1/processor.py"),torchPlugin.resolve("processor.py"));
+        jdbc.update("UPDATE processor_version SET gpu_required=TRUE,code_ref='torch-plugin',entry_point='processor.py',runtime_ref='pytorch:torch251-cu124-v1' WHERE processor_version_id='pv'");
+        jdbc.update("UPDATE stage_processor_node SET parameters_json=?", "{\"device\":\"cuda\"}");
+        var id=startPipeline("\"useGpu\":false,");
+        for(int i=0;i<1500 && "RUNNING".equals(pipelineRuns.run(id).status());i++) Thread.sleep(50);
+        var result=pipelineRuns.run(id);
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.error()).contains("device=cuda","프로세서 설정","cpu");
+        assertThat(pipelineRuns.stages(id)).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM gpu_lease",Integer.class)).isZero();
+    }
 
     @Test @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="dockerIT",matches="true")
     void dockerCpuAndGpu() throws Exception {

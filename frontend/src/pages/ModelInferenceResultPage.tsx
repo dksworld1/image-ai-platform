@@ -52,7 +52,7 @@ export default function ModelInferenceResultPage({ accessToken }: { accessToken:
       <dl className="model-training-summary">
         {item.pipelineName && <><dt>추론 파이프라인</dt><dd>{item.pipelineName} · v{item.pipelineVersionNumber}</dd>
           <dt>파이프라인 실행 ID</dt><dd>{item.run.pipelineRunId ?? '대기 중'}</dd>
-          <dt>추론 장치</dt><dd>{item.run.useGpu == null ? '프로세서별 기본값' : item.run.useGpu ? 'GPU' : 'CPU'}</dd></>}
+          <dt>추론 장치 정책</dt><dd>{item.run.useGpu == null ? '프로세서별 기본값' : item.run.useGpu ? 'GPU 허용' : 'CPU 전용'}</dd></>}
         <dt>추론 스테이지</dt><dd>{item.stageName} · v{item.stageVersionNumber}</dd>
         <dt>접수 시각</dt><dd>{new Date(item.run.createdAt).toLocaleString('ko-KR')}</dd>
         <dt>시작 / 종료</dt><dd>{item.run.startedAt ? new Date(item.run.startedAt).toLocaleString('ko-KR') : '-'} / {item.run.finishedAt ? new Date(item.run.finishedAt).toLocaleString('ko-KR') : '-'}</dd>

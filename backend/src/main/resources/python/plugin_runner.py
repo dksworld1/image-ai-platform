@@ -105,6 +105,7 @@ def write_result(result_file, result):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--native-cpu", action="store_true")
     parser.add_argument("--entry", required=True)
     parser.add_argument("--request", required=True)
     parser.add_argument("--result", required=True)
@@ -112,6 +113,11 @@ def main():
     result_file = Path(args.result)
     result_file.unlink(missing_ok=True)
     request = json.loads(Path(args.request).read_text(encoding="utf-8"))
+    # Docker GPU 요청에도 gpu 필드가 없으므로 네이티브 CPU 실행만 명시적으로 구분한다.
+    if args.native_cpu:
+        if "gpu" in request:
+            raise ValueError("네이티브 CPU 실행에 GPU 임대를 지정할 수 없습니다.")
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
     result = execute(Path(args.entry).resolve(), request, Path.cwd())
     logger.info("Writing result.json")
     write_result(result_file, result)

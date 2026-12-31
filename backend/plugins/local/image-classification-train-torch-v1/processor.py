@@ -20,7 +20,7 @@ def run(inputs, *, parameters, work_directory):
     if not 1 <= epochs <= 10000 or not 0 < rate <= 1:
         raise ValueError('epochs(1~10000), learning_rate(0 초과 1 이하)를 확인하세요.')
     if device == 'cuda' and not torch.cuda.is_available():
-        raise RuntimeError('CUDA를 사용할 수 없습니다. GPU 할당과 PyTorch 설치를 확인하세요.')
+        raise RuntimeError('device=cuda로 설정했지만 CUDA를 사용할 수 없습니다. CPU 실행 시 프로세서 설정에서 device를 cpu로 변경하세요. GPU 실행 시 GPU 할당과 PyTorch 설치를 확인하세요.')
 
     label_file = next(f for f in inputs['labels'] if f['internalName'] == 'labels.json')
     labels = json.loads(Path(label_file['path']).read_text(encoding='utf-8'))
